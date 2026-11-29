@@ -7,7 +7,8 @@ from typing import Literal
 from uuid import UUID
 
 import database
-from aether_chat_upstream import HermesChat
+import httpx
+from aether_chat_upstream import ChatUnavailable, HermesChat
 from aether_observation import decode_observation
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -187,6 +188,31 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure):
         if request.headers.get("x-aether-features") == "screen-observation-v1":
             result["screen_observation"] = available
         return result
+
+    @router.post("/classify")
+    async def classify(request: Request):
+        _, profile, authorized = authorize(request)
+        service = getattr(request.app.state, "aether_chat", None)
+        if not profile or not service:
+            raise HTTPException(503, "Classification unavailable")
+        body = await request.json()
+        headers = body.get("headers") if isinstance(body, dict) else None
+        if not isinstance(headers, dict) or not 1 <= len(headers) <= 25 or any(
+            not key.isascii() or not key.isdigit() or len(key) > 20 or
+            not isinstance(row, dict) or set(row) != {"sender", "subject"} or
+            any(not isinstance(v, str) or len(v) > 300 for v in row.values())
+            for key, row in headers.items()
+        ):
+            raise HTTPException(422, "Invalid mail headers")
+        try:
+            selected = await service.upstream.classify(profile, headers)
+            if not authorized():
+                raise HTTPException(401, "Credential revoked")
+            if not isinstance(selected, list) or any(type(i) is not int or str(i) not in headers for i in selected):
+                raise ValueError("Invalid result")
+            return {"promotions": selected}
+        except (ValueError, ChatUnavailable, httpx.HTTPError, KeyError):
+            raise HTTPException(502, "Classification unavailable") from None
 
     @router.post("/send")
     async def send(request: Request):

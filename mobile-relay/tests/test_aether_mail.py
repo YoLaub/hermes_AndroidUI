@@ -85,3 +85,10 @@ def test_sort_job_accepts_sender_rules_and_scoped_status():
     assert MailCommand(**args, action='sort_status').job_id == 'sorting-001'
     with pytest.raises(ValueError):
         MailCommand(**args, action='sort_status', rules=cmd.rules)
+
+
+def test_whole_mailbox_promotion_job_has_fixed_destination():
+    args = dict(device_id='mac', action='sort_promotions', mailbox=['Inbox'], job_id='promos')
+    assert MailCommand(**args).action == 'sort_promotions'
+    with pytest.raises(ValueError):
+        MailCommand(**args, destination=['Trash'])
