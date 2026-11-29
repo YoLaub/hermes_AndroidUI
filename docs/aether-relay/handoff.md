@@ -280,3 +280,11 @@ source account/mailbox and a rules object mapping sender addresses to existing
 same-account destination paths. Poll status as needed. Running jobs resume when the
 paired client starts again. Repeat the identical start only for an interrupted job.
 An uncertain move is counted separately and never retried automatically.
+
+2026-11-29 — For “only obvious promotions to A_JETER”, start sort_promotions once with job_id,
+account and mailbox. AETHER owns the snapshot, checkpoints and batch loop. The paired
+Mac calls /api/aether/chat/classify for at most 25 sender/subject pairs; the relay
+authenticates the device and calls the custom WebUI /api/aether/classify-mail under
+its paired profile. Only the auxiliary text model is invoked; message bodies are
+not sent. Deploy the updated custom WebUI AND mobile-relay alongside the new Mac app.
+An existing top-level A_JETER is required. Start a fresh snapshot rather than an offset.

@@ -15,7 +15,7 @@ class SortGroup(BaseModel):
 
 class MailArguments(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    action: Literal['accounts', 'mailboxes', 'list', 'read', 'draft', 'mark_read', 'flag', 'move', 'create_mailbox', 'move_batch', 'trash_batch', 'sort_plan', 'sort_start', 'sort_status']
+    action: Literal['accounts', 'mailboxes', 'list', 'read', 'draft', 'mark_read', 'flag', 'move', 'create_mailbox', 'move_batch', 'trash_batch', 'sort_plan', 'sort_start', 'sort_status', 'sort_promotions']
     job_id: str = Field(default='', pattern=r'^[a-z0-9][a-z0-9_-]{0,63}$')
     rules: dict[str, list[str]] = Field(default_factory=dict, max_length=100)
     groups: list[SortGroup] = Field(default_factory=list, max_length=50)
@@ -38,6 +38,7 @@ class MailArguments(BaseModel):
             if not name or len(name) > 256 or any(ord(c) < 32 for c in name):
                 raise ValueError('Invalid mailbox path')
         allowed = {
+            'sort_promotions': {'job_id', 'account', 'mailbox'},
             'sort_start': {'job_id', 'account', 'mailbox', 'rules'},
             'sort_status': {'job_id'},
             'sort_plan': {'account', 'groups'},
@@ -66,8 +67,10 @@ class MailArguments(BaseModel):
                 raise ValueError('Select distinct messages and a different destination')
         if self.action in ('create_mailbox', 'move_batch', 'trash_batch', 'move') and not self.destination:
             raise ValueError('Destination required')
-        if self.action in ('sort_start', 'sort_status') and not self.job_id:
+        if self.action in ('sort_start', 'sort_status', 'sort_promotions') and not self.job_id:
             raise ValueError('Job ID required')
+        if self.action == 'sort_promotions' and (not self.mailbox or self.mailbox == ['A_JETER']):
+            raise ValueError('Select a source other than A_JETER')
         if self.action == 'sort_start':
             if not self.mailbox or not self.rules:
                 raise ValueError('Source and sender rules required')

@@ -136,6 +136,15 @@ class HermesChat:
         _ = parsed.port  # Validate malformed ports now, before a request.
         self.origin, self._password, self.transport = origin.rstrip("/"), password, transport
 
+    async def classify(self, profile, headers):
+        async with httpx.AsyncClient(base_url=self.origin, transport=self.transport, trust_env=False,
+                                     follow_redirects=False, timeout=120) as http:
+            login = await http.post("/api/auth/login", json={"password": self._password})
+            login.raise_for_status()
+            response = await http.post("/api/aether/classify-mail", json={"profile": identifier(profile), "headers": headers})
+            response.raise_for_status()
+            return response.json()["promotions"]
+
     async def turn(self, profile, session_id, message, *, observation=None, authorized=lambda: True):
         profile = identifier(profile)
         stream_id = None
