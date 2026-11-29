@@ -75,3 +75,13 @@ def test_sort_plan_preserves_groups_and_rejects_double_moves():
     assert MailCommand(**args).model_dump()['groups'] == [group]
     with pytest.raises(ValueError):
         MailCommand(**(args | {'groups': [group, group]}))
+
+
+def test_sort_job_accepts_sender_rules_and_scoped_status():
+    args = dict(device_id='mac', job_id='sorting-001')
+    cmd = MailCommand(**args, action='sort_start', mailbox=['Inbox'],
+                      rules={'alerts@example.org': ['Alerts']})
+    assert cmd.rules['alerts@example.org'] == ['Alerts']
+    assert MailCommand(**args, action='sort_status').job_id == 'sorting-001'
+    with pytest.raises(ValueError):
+        MailCommand(**args, action='sort_status', rules=cmd.rules)

@@ -273,3 +273,10 @@ Deploy with the updated Mac client. Trash is a move to the chosen Trash folder.
 Inspect partial results before any further mutation. Gaston routing is a profile setting.
 
 2026-11-20 — aether_apple_mail supports sort_plan on updated Macs. Submit all groups in one call for one local review (50 messages maximum across existing folders in one account). On timeout, check mailbox state before issuing a new plan. Older clients require an update.
+
+2026-11-29 — Whole-mailbox sorting uses sort_start and sort_status on
+aether_apple_mail. Deploy with an updated Mac. Supply a stable job_id, the exact
+source account/mailbox and a rules object mapping sender addresses to existing
+same-account destination paths. Poll status as needed. Running jobs resume when the
+paired client starts again. Repeat the identical start only for an interrupted job.
+An uncertain move is counted separately and never retried automatically.

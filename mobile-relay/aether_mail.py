@@ -15,7 +15,9 @@ class SortGroup(BaseModel):
 
 class MailArguments(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    action: Literal['accounts', 'mailboxes', 'list', 'read', 'draft', 'mark_read', 'flag', 'move', 'create_mailbox', 'move_batch', 'trash_batch', 'sort_plan']
+    action: Literal['accounts', 'mailboxes', 'list', 'read', 'draft', 'mark_read', 'flag', 'move', 'create_mailbox', 'move_batch', 'trash_batch', 'sort_plan', 'sort_start', 'sort_status']
+    job_id: str = Field(default='', pattern=r'^[a-z0-9][a-z0-9_-]{0,63}$')
+    rules: dict[str, list[str]] = Field(default_factory=dict, max_length=100)
     groups: list[SortGroup] = Field(default_factory=list, max_length=50)
     account: str = Field(default='', max_length=256)
     mailbox: list[str] = Field(default_factory=list, max_length=8)
@@ -36,6 +38,8 @@ class MailArguments(BaseModel):
             if not name or len(name) > 256 or any(ord(c) < 32 for c in name):
                 raise ValueError('Invalid mailbox path')
         allowed = {
+            'sort_start': {'job_id', 'account', 'mailbox', 'rules'},
+            'sort_status': {'job_id'},
             'sort_plan': {'account', 'groups'},
             'accounts': set(), 'mailboxes': {'account', 'mailbox', 'offset', 'limit'},
             'list': {'account', 'mailbox', 'query', 'offset', 'limit'},
@@ -62,6 +66,18 @@ class MailArguments(BaseModel):
                 raise ValueError('Select distinct messages and a different destination')
         if self.action in ('create_mailbox', 'move_batch', 'trash_batch', 'move') and not self.destination:
             raise ValueError('Destination required')
+        if self.action in ('sort_start', 'sort_status') and not self.job_id:
+            raise ValueError('Job ID required')
+        if self.action == 'sort_start':
+            if not self.mailbox or not self.rules:
+                raise ValueError('Source and sender rules required')
+            for sender, path in self.rules.items():
+                if not re.fullmatch(r'[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+', sender):
+                    raise ValueError('Expected exact sender address')
+                if not path or len(path) > 8 or path == self.mailbox or any(
+                    not name.strip() or len(name) > 256 or any(ord(c) < 32 for c in name) for name in path
+                ):
+                    raise ValueError('Invalid sorting destination')
         if self.action == 'sort_plan':
             seen = set()
             if not self.groups:
