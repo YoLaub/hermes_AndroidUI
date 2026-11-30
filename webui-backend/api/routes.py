@@ -5283,6 +5283,8 @@ def handle_post(handler, parsed) -> bool:
         return _handle_workspace_reorder(handler, body)
 
     # ── Approval (POST) ──
+    if parsed.path == "/api/aether/approval/respond":
+        return _handle_approval_respond(handler, dict(body, aether_single_action=True))
     if parsed.path == "/api/approval/respond":
         return _handle_approval_respond(handler, body)
 
@@ -8764,7 +8766,7 @@ def _handle_workspace_reorder(handler, body):
     return j(handler, {"ok": True, "workspaces": reordered})
 
 
-def _resolve_approval_legacy(sid: str, approval_id: str, choice: str) -> bool:
+def _resolve_approval_legacy(sid: str, approval_id: str, choice: str, *, single_action=False) -> bool:
     """Resolve an approval through the existing callback path.
 
     Slice 3b keeps the RuntimeAdapter as a protocol translator: it delegates to
@@ -8776,6 +8778,8 @@ def _resolve_approval_legacy(sid: str, approval_id: str, choice: str) -> bool:
     found_target = False
     with _lock:
         queue = _pending.get(sid)
+        if single_action and (not isinstance(queue, list) or not queue or queue[0].get("approval_id") != approval_id):
+            return False
         if isinstance(queue, list):
             if approval_id:
                 # Find and remove the specific entry by approval_id.
@@ -8812,7 +8816,7 @@ def _resolve_approval_legacy(sid: str, approval_id: str, choice: str) -> bool:
 
     if pending:
         keys = pending.get("pattern_keys") or [pending.get("pattern_key", "")]
-        if choice in ("once", "session"):
+        if choice in ("once", "session") and not single_action:
             for k in keys:
                 approve_session(sid, k)
         elif choice == "always":
@@ -8842,7 +8846,11 @@ def _handle_approval_respond(handler, body):
 
     from api.runtime_adapter import LegacyJournalRuntimeAdapter, runtime_adapter_enabled
 
-    if runtime_adapter_enabled():
+    if body.get("aether_single_action") is True:
+        if not approval_id or choice not in ("once", "deny"):
+            return bad(handler, "Invalid single action decision")
+        ok = _resolve_approval_legacy(sid, approval_id, choice, single_action=True)
+    elif runtime_adapter_enabled():
         adapter = LegacyJournalRuntimeAdapter(approval_delegate=_resolve_approval_legacy)
         ok = adapter.respond_approval(sid, approval_id, choice).accepted
     else:

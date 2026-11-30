@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 
@@ -145,10 +146,11 @@ class HermesChat:
             response.raise_for_status()
             return response.json()["promotions"]
 
-    async def turn(self, profile, session_id, message, *, observation=None, authorized=lambda: True):
+    async def turn(self, profile, session_id, message, *, observation=None, authorized=lambda: True, on_approval=None):
         profile = identifier(profile)
         stream_id = None
         finished = False
+        monitor = None
         cancel_requested = False
         total = 0
         async with httpx.AsyncClient(
@@ -209,6 +211,42 @@ class HermesChat:
                 if started.get("session_id") != session_id:
                     raise ChatUnavailable("Session mismatch")
                 stream_id = identifier(started["stream_id"])
+                if on_approval is not None:
+                    async def head():
+                        response = await http.get("/api/approval/pending", params={"session_id": session_id})
+                        response.raise_for_status()
+                        return response.json()["pending"]
+
+                    async def respond(entry, decision):
+                        if not authorized() or await head() != entry:
+                            raise ChatUnavailable("Approval expired")
+                        result = await post("/api/aether/approval/respond", {
+                            "session_id": session_id, "approval_id": entry["approval_id"],
+                            "choice": "once" if decision == "allow_once" else "deny",
+                            "aether_single_action": True,
+                        })
+                        if result.get("ok") is not True:
+                            raise ChatUnavailable("Approval expired")
+
+                    async def watch():
+                        while authorized():
+                            try:
+                                entry = await head()
+                                if entry:
+                                    aid = str(UUID(entry["approval_id"]))
+                                    prompt = "\n\n".join(v for v in (entry.get("description"), entry.get("command")) if isinstance(v, str) and v)
+                                    if not prompt or len(prompt) > 4000:
+                                        raise ValueError("Invalid approval")
+                                    async def decide(decision, item=entry):
+                                        await respond(item, decision)
+                                    on_approval(aid, prompt, decide)
+                                else:
+                                    on_approval(None, None, None)
+                            except (ValueError, KeyError, TypeError, httpx.HTTPError):
+                                on_approval(None, None, None)
+                            await asyncio.sleep(1.5)
+
+                    monitor = asyncio.create_task(watch())
                 delivered = ""
                 replay_position = None
                 async for name, data in follow_events(http, stream_id, session_id, authorized):
@@ -231,6 +269,8 @@ class HermesChat:
                         delivered += text
                         for offset in range(0, len(text), 2000):
                             yield "text", text[offset:offset + 2000]
+                    elif name == "approval" and on_approval is not None:
+                        continue
                     elif name in ("approval", "clarify"):
                         cancel_requested = True
                         yield "needs_action", ""
@@ -250,6 +290,10 @@ class HermesChat:
             except Exception:
                 raise ChatUnavailable("Hermes conversation unavailable") from None
             finally:
+                if monitor:
+                    monitor.cancel()
+                    await asyncio.gather(monitor, return_exceptions=True)
+                    on_approval(None, None, None)
                 if stream_id and not finished and cancel_requested:
                     try:
                         async with asyncio.timeout(5):

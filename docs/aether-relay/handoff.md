@@ -288,3 +288,10 @@ authenticates the device and calls the custom WebUI /api/aether/classify-mail un
 its paired profile. Only the auxiliary text model is invoked; message bodies are
 not sent. Deploy the updated custom WebUI AND mobile-relay alongside the new Mac app.
 An existing top-level A_JETER is required. Start a fresh snapshot rather than an offset.
+
+2026-11-30 — A Mac advertising X-Aether-Approval: once-v1 can review an active
+Hermes approval from its chat panel. The relay monitors the upstream session head
+while streaming and forwards one decision for its explicit approval ID. Deploy
+both mobile-relay and custom WebUI. The dedicated WebUI response route checks the
+queue head and does not add a session allowlist entry. Clarification prompts
+retain their existing behavior. In-flight approvals do not survive a relay restart.
