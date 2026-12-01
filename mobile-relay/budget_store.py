@@ -182,6 +182,10 @@ class BudgetStore:
     def _now(self) -> str:
         return _iso(self._clock())
 
+    def today(self) -> str:
+        """Today's date (UTC) as YYYY-MM-DD, from the store's clock."""
+        return self._clock().astimezone(timezone.utc).date().isoformat()
+
     # ── Reads ────────────────────────────────────────────────────────────────
 
     def tables(self) -> set:
@@ -212,6 +216,7 @@ class BudgetStore:
             return [dict(row) for row in found]
 
     def find_transactions(self, *, month: Optional[str] = None, account_id: Optional[str] = None,
+                          account_ids: Optional[list] = None,
                           category_id: Optional[str] = None, uncategorized: bool = False,
                           status: Optional[str] = None, label_contains: Optional[str] = None,
                           date_from: Optional[str] = None, date_to: Optional[str] = None,
@@ -225,6 +230,9 @@ class BudgetStore:
             if value is not None:
                 clauses.append(f"{column} = ?")
                 params.append(value)
+        if account_ids is not None:
+            clauses.append(f"account_id IN ({', '.join('?' for _ in account_ids)})" if account_ids else "0")
+            params.extend(account_ids)
         if uncategorized:
             clauses.append("category_id IS NULL")
         if label_contains:
