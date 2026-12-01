@@ -1,0 +1,134 @@
+package com.example.hermes.budget.agent
+
+import com.example.hermes.core.model.ApprovalRespondRequest
+import com.example.hermes.core.model.CancelStreamRequest
+import com.example.hermes.core.model.ChatMessage
+import com.example.hermes.core.model.ChatStartRequest
+import com.example.hermes.core.model.ChatStartResponse
+import com.example.hermes.core.model.ClarifyRespondRequest
+import com.example.hermes.core.model.HermesSseEvent
+import com.example.hermes.core.model.LoginRequest
+import com.example.hermes.core.model.NewSessionRequest
+import com.example.hermes.core.model.NewSessionResponse
+import com.example.hermes.core.model.SessionDetail
+import com.example.hermes.core.network.AuthInterceptor
+import com.example.hermes.core.network.HermesSseClient
+import com.example.hermes.core.network.RequestProfile
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * The WebUI calls of the Agent tab. Every request is pinned to the `mario` profile (request tag, so a profile cookie
+ * set by the server never switches it). On HTTP 401 the client logs in once with the stored password and retries.
+ * [transport] replaces the network in tests.
+ */
+class MarioClient(
+    private val webuiUrl: String,
+    private val password: suspend () -> String,
+    private val auth: AuthInterceptor,
+    transport: Interceptor? = null,
+) {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true; encodeDefaults = true }
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(auth)
+        .apply { transport?.let(::addInterceptor) }
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    private val sse = HermesSseClient(auth)
+
+    init {
+        auth.activeProfile = PROFILE
+    }
+
+    suspend fun login(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = json.encodeToString(LoginRequest.serializer(), LoginRequest(password()))
+            execute(post("/api/auth/login", body))
+            Unit
+        }
+    }
+
+    suspend fun newSession(): String {
+        val body = json.encodeToString(NewSessionRequest.serializer(), NewSessionRequest(profile = PROFILE))
+        val reply = json.decodeFromString(NewSessionResponse.serializer(), call { post("/api/session/new", body) })
+        return reply.sessionId.ifEmpty { throw IOException("the WebUI returned no session id") }
+    }
+
+    suspend fun history(sessionId: String): List<ChatMessage> {
+        val url = "$webuiUrl/api/session".toHttpUrl().newBuilder()
+            .addQueryParameter("session_id", sessionId).addQueryParameter("messages", "1")
+            .addQueryParameter("msg_limit", "200").build()
+        val text = call { Request.Builder().url(url).tag(RequestProfile::class.java, MARIO).get().build() }
+        val element = json.parseToJsonElement(text)
+        val session = (element as? JsonObject)?.get("session") ?: element
+        return json.decodeFromJsonElement<SessionDetail>(session).messages
+    }
+
+    /** Starts a turn and returns its stream id; read it with [stream]. */
+    suspend fun start(sessionId: String, text: String): String {
+        val body = json.encodeToString(ChatStartRequest.serializer(), ChatStartRequest(sessionId, text, profile = PROFILE))
+        val reply = json.decodeFromString(ChatStartResponse.serializer(), call { post("/api/chat/start", body) })
+        return reply.streamId ?: reply.activeStreamId ?: throw IOException(reply.error ?: "no stream id")
+    }
+
+    fun stream(streamId: String): Flow<HermesSseEvent> = sse.streamChatEvents(webuiUrl, streamId)
+
+    suspend fun cancel(streamId: String) {
+        call { post("/api/chat/cancel", json.encodeToString(CancelStreamRequest.serializer(), CancelStreamRequest(streamId))) }
+    }
+
+    suspend fun answer(sessionId: String, text: String) {
+        val body = json.encodeToString(ClarifyRespondRequest.serializer(), ClarifyRespondRequest(sessionId, text))
+        call { post("/api/clarify/respond", body) }
+    }
+
+    suspend fun approve(sessionId: String, approvalId: String, approved: Boolean) {
+        val body = json.encodeToString(
+            ApprovalRespondRequest.serializer(), ApprovalRespondRequest(sessionId, approvalId, approved)
+        )
+        call { post("/api/approval/respond", body) }
+    }
+
+    private fun post(path: String, body: String): Request = Request.Builder().url("$webuiUrl$path")
+        .tag(RequestProfile::class.java, MARIO).post(body.toRequestBody(jsonType)).build()
+
+    /** Runs the request; on 401 logs in once and runs it again. Returns the body. */
+    private suspend fun call(build: () -> Request): String = withContext(Dispatchers.IO) {
+        try {
+            execute(build())
+        } catch (unauthorized: Unauthorized) {
+            login().getOrThrow()
+            execute(build())
+        }
+    }
+
+    private fun execute(request: Request): String = http.newCall(request).execute().use { response ->
+        val text = response.body?.string().orEmpty()
+        if (response.code == 401) throw Unauthorized()
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        text
+    }
+
+    private class Unauthorized : IOException("HTTP 401")
+
+    companion object {
+        const val PROFILE = "mario"
+        private val MARIO = RequestProfile(PROFILE)
+    }
+}

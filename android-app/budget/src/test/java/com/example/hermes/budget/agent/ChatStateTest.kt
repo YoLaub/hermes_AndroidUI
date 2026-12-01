@@ -1,0 +1,96 @@
+package com.example.hermes.budget.agent
+
+import com.example.hermes.core.model.ApprovalPayload
+import com.example.hermes.core.model.ChatMessage
+import com.example.hermes.core.model.ClarifyPayload
+import com.example.hermes.core.model.HermesSseEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** How the conversation with Mario turns into what the Agent tab shows. */
+class ChatStateTest {
+
+    private fun ChatState.after(vararg events: HermesSseEvent) = events.fold(this) { state, e -> state.on(e) }
+
+    private val sent = ChatState().send("Ajoute 42,50 € de courses")
+
+    @Test
+    fun sendingAddsTheUserLineAndAnEmptyStreamingReply() {
+        assertEquals(listOf(Role.User, Role.Mario), sent.lines.map { it.role })
+        assertEquals("Ajoute 42,50 € de courses", sent.lines[0].text)
+        assertTrue(sent.streaming && sent.lines[1].text.isEmpty())
+    }
+
+    @Test
+    fun tokensAppendToTheReply() {
+        val state = sent.after(HermesSseEvent.Token("C'est "), HermesSseEvent.Token("noté."))
+        assertEquals("C'est noté.", state.lines.last().text)
+    }
+
+    @Test
+    fun toolsShowWhileRunningThenTheirOutcome() {
+        val running = sent.on(HermesSseEvent.ToolStarted("budget_add_transaction", "courses", null))
+        assertEquals(listOf(ToolLine("budget_add_transaction", "courses", ToolLine.Status.Running)),
+            running.lines.last().tools)
+        val done = running.on(HermesSseEvent.ToolCompleted("budget_add_transaction", "{\"rows\":1}", 0.2, false))
+        assertEquals(ToolLine.Status.Done, done.lines.last().tools.single().status)
+        assertEquals("{\"rows\":1}", done.lines.last().tools.single().preview)
+        val failed = running.on(HermesSseEvent.ToolCompleted("budget_add_transaction", "BUDGET_NOT_FOUND", 0.1, true))
+        assertEquals(ToolLine.Status.Failed, failed.lines.last().tools.single().status)
+    }
+
+    @Test
+    fun aCompletionWithoutNameClosesTheLastRunningTool() {
+        val state = sent.after(
+            HermesSseEvent.ToolStarted("a", null, null),
+            HermesSseEvent.ToolStarted("b", null, null),
+            HermesSseEvent.ToolCompleted(null, null, null, false),
+        )
+        assertEquals(listOf(ToolLine.Status.Running, ToolLine.Status.Done), state.lines.last().tools.map { it.status })
+    }
+
+    @Test
+    fun aQuestionWithQuickRepliesWaitsForTheUser() {
+        val state = sent.on(HermesSseEvent.ClarifyRequested(ClarifyPayload("Santé ou Beauté ?", listOf("Santé", "Beauté"))))
+        assertEquals(Pending.Question("Santé ou Beauté ?", listOf("Santé", "Beauté")), state.pending)
+        assertNull(state.answered().pending)
+    }
+
+    @Test
+    fun anApprovalRequestWaitsForTheUser() {
+        val state = sent.on(HermesSseEvent.ApprovalRequested(ApprovalPayload("ap1", "terminal", "ls", "list")))
+        assertEquals(Pending.Approval("ap1", "list"), state.pending)
+    }
+
+    @Test
+    fun theEndOfTheStreamStopsStreamingAndDropsAnEmptyReply() {
+        val ended = sent.on(HermesSseEvent.StreamEnd("s1"))
+        assertFalse(ended.streaming)
+        assertEquals(listOf(Role.User), ended.lines.map { it.role })
+    }
+
+    @Test
+    fun errorsStopStreamingAndAreShown() {
+        val state = sent.after(HermesSseEvent.Token("Je "), HermesSseEvent.Error("HTTP 502"))
+        assertFalse(state.streaming)
+        assertEquals("HTTP 502", state.error)
+        assertEquals("Je ", state.lines.last().text)
+        assertNull(state.send("encore").error)
+    }
+
+    @Test
+    fun historyKeepsUserAndMarioTextOnly() {
+        val state = ChatState.fromHistory(listOf(
+            ChatMessage(role = "user", content = "Bonjour"),
+            ChatMessage(role = "assistant", content = ""),
+            ChatMessage(role = "tool", content = "{...}"),
+            ChatMessage(role = "assistant", content = "Bonjour Yoann"),
+            ChatMessage(role = "system", content = "x"),
+        ))
+        assertEquals(listOf(Role.User to "Bonjour", Role.Mario to "Bonjour Yoann"), state.lines.map { it.role to it.text })
+        assertFalse(state.streaming)
+    }
+}

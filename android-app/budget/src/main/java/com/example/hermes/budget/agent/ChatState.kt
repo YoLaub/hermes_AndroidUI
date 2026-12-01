@@ -1,0 +1,89 @@
+package com.example.hermes.budget.agent
+
+import com.example.hermes.core.model.ChatMessage
+import com.example.hermes.core.model.HermesSseEvent
+
+enum class Role { User, Mario }
+
+data class ToolLine(val name: String, val preview: String?, val status: Status) {
+    enum class Status { Running, Done, Failed }
+}
+
+data class Line(val role: Role, val text: String, val tools: List<ToolLine> = emptyList())
+
+/** Mario is waiting for the user: a question with quick replies (clarify) or a tool approval. */
+sealed interface Pending {
+    data class Question(val question: String, val options: List<String>) : Pending
+    data class Approval(val id: String, val description: String) : Pending
+}
+
+/**
+ * What the Agent tab shows. Pure: each user action or stream event gives a new state. The reply being streamed is
+ * always the last line, from Mario.
+ */
+data class ChatState(
+    val lines: List<Line> = emptyList(),
+    val streaming: Boolean = false,
+    val pending: Pending? = null,
+    val error: String? = null,
+) {
+    fun send(text: String): ChatState =
+        copy(lines = lines + Line(Role.User, text) + Line(Role.Mario, ""), streaming = true, pending = null,
+            error = null)
+
+    fun answered(): ChatState = copy(pending = null)
+
+    fun on(event: HermesSseEvent): ChatState = when (event) {
+        is HermesSseEvent.Token -> reply { it.copy(text = it.text + event.text) }
+        is HermesSseEvent.ToolStarted ->
+            reply { it.copy(tools = it.tools + ToolLine(event.name, event.preview, ToolLine.Status.Running)) }
+        is HermesSseEvent.ToolCompleted -> reply { it.copy(tools = completed(it.tools, event)) }
+        is HermesSseEvent.ClarifyRequested ->
+            copy(pending = Pending.Question(event.payload.question, event.payload.options))
+        is HermesSseEvent.ApprovalRequested -> copy(
+            pending = Pending.Approval(
+                event.payload.id,
+                event.payload.description ?: event.payload.command ?: event.payload.tool.orEmpty(),
+            )
+        )
+        is HermesSseEvent.StreamEnd, is HermesSseEvent.Done -> finished()
+        is HermesSseEvent.Cancelled -> finished()
+        is HermesSseEvent.Error -> finished().copy(error = event.message)
+        else -> this
+    }
+
+    private fun reply(change: (Line) -> Line): ChatState {
+        val last = lines.lastOrNull()
+        val current = if (last?.role == Role.Mario) last else null
+        val updated = change(current ?: Line(Role.Mario, ""))
+        return copy(lines = (if (current != null) lines.dropLast(1) else lines) + updated)
+    }
+
+    private fun finished(): ChatState {
+        val last = lines.lastOrNull()
+        val emptyReply = last?.role == Role.Mario && last.text.isEmpty() && last.tools.isEmpty()
+        return copy(lines = if (emptyReply) lines.dropLast(1) else lines, streaming = false, pending = null)
+    }
+
+    private fun completed(tools: List<ToolLine>, event: HermesSseEvent.ToolCompleted): List<ToolLine> {
+        val index = tools.indexOfLast { it.status == ToolLine.Status.Running && (event.name == null || it.name == event.name) }
+        if (index < 0) return tools
+        val status = if (event.isError) ToolLine.Status.Failed else ToolLine.Status.Done
+        return tools.toMutableList().apply {
+            this[index] = this[index].copy(status = status, preview = event.preview ?: this[index].preview)
+        }
+    }
+
+    companion object {
+        fun fromHistory(messages: List<ChatMessage>): ChatState = ChatState(
+            lines = messages.mapNotNull { message ->
+                val role = when (message.role) {
+                    "user" -> Role.User
+                    "assistant" -> Role.Mario
+                    else -> return@mapNotNull null
+                }
+                message.content.takeIf { it.isNotBlank() }?.let { Line(role, it) }
+            }
+        )
+    }
+}
