@@ -178,6 +178,11 @@ class BudgetStore:
             os.makedirs(directory, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Additive migrations for files created by an earlier version.
+            pending_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_confirmation)")}
+            for column in ("question", "rejected_at"):
+                if column not in pending_columns:
+                    conn.execute(f"ALTER TABLE pending_confirmation ADD COLUMN {column} TEXT")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -264,15 +269,17 @@ class BudgetStore:
 
     # ── Pending confirmations ────────────────────────────────────────────────
 
-    def create_pending(self, tool: str, arguments: dict, impact: dict, actor: str = "hermes") -> str:
+    def create_pending(self, tool: str, arguments: dict, impact: dict, actor: str = "hermes",
+                       question: str = "") -> str:
         """Freezes a write that needs the user's validation; it can be executed once within 30 minutes."""
         pending_id = uuid.uuid4().hex
         now = self._clock()
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO pending_confirmation (id, tool, actor, arguments, impact, created_at, expires_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (pending_id, tool, actor, _dump(arguments), _dump(impact), _iso(now), _iso(now + CONFIRMATION_TTL)),
+                "INSERT INTO pending_confirmation (id, tool, actor, arguments, impact, question, created_at, expires_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (pending_id, tool, actor, _dump(arguments), _dump(impact), question, _iso(now),
+                 _iso(now + CONFIRMATION_TTL)),
             )
         return pending_id
 
@@ -287,6 +294,57 @@ class BudgetStore:
             return None
         return {"tool": row["tool"], "actor": row["actor"], "arguments": _load(row["arguments"]),
                 "impact": _load(row["impact"])}
+
+    def list_pending(self) -> list:
+        """Writes waiting for the user's validation (unused, unexpired), oldest first, with their frozen impact."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, tool, actor, impact, question, created_at, expires_at FROM pending_confirmation"
+                " WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at, id", (self._now(),)
+            ).fetchall()
+        return [{**dict(row), "impact": _load(row["impact"]), "question": row["question"] or ""} for row in rows]
+
+    def reject_pending(self, pending_id: str) -> bool:
+        """Closes a pending write without running it. False if it is unknown, used or expired."""
+        now = self._now()
+        with self._connect() as conn:
+            return conn.execute(
+                "UPDATE pending_confirmation SET used_at = ?, rejected_at = ? WHERE id = ? AND used_at IS NULL"
+                " AND expires_at > ?", (now, now, pending_id, now)
+            ).rowcount == 1
+
+    def change_groups(self, since: Optional[str] = None, limit: int = 50) -> list:
+        """Recent change groups, newest first: who, when, undone or not, row counts per entity and operation, and
+        the net effect on transaction amounts (for receipts)."""
+        clauses, params = [], []
+        if since:
+            clauses.append("created_at >= ?")
+            params.append(since)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            groups = conn.execute(
+                f"SELECT change_group_id, MIN(id) AS first FROM change_log {where} GROUP BY change_group_id"
+                " ORDER BY first DESC LIMIT ?", (*params, limit)
+            ).fetchall()
+            result = []
+            for group in groups:
+                entries = conn.execute(
+                    "SELECT * FROM change_log WHERE change_group_id = ? ORDER BY id", (group["change_group_id"],)
+                ).fetchall()
+                counts: dict = {}
+                amount = 0
+                for entry in entries:
+                    before, after = _load(entry["before"]), _load(entry["after"])
+                    op = "insert" if before is None else "delete" if after is None else "update"
+                    per_entity = counts.setdefault(entry["entity"], {})
+                    per_entity[op] = per_entity.get(op, 0) + 1
+                    if entry["entity"] == "transactions":
+                        amount += (after or {}).get("amount", 0) - (before or {}).get("amount", 0)
+                first = entries[0]
+                result.append({"change_group_id": group["change_group_id"], "actor": first["actor"],
+                               "created_at": first["created_at"], "undone": first["undone_at"] is not None,
+                               "counts": counts, "amount": amount})
+        return result
 
     def mark_pending_used(self, pending_id: str) -> None:
         with self._connect() as conn:

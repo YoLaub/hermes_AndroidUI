@@ -182,7 +182,7 @@ class Undo(Args):
 
 
 class Confirm(Args):
-    """Run a write the user validated in the chat, exactly as it was presented. Usable once, within 30 minutes."""
+    """Run a write the user validated in the Budget app, exactly as it was frozen. Once, within 30 minutes."""
     confirmation_id: str = Field(**ID)
 
 
@@ -218,9 +218,12 @@ MODELS: dict[str, type[Args]] = {
     "budget_query_transactions": QueryTransactions,
 }
 
+# Tools that only the Budget app may run: the user's own validation of a frozen write.
+APP_ONLY = {"budget_confirm"}
+
 TOOLS = [
     {"name": name, "description": " ".join((model.__doc__ or "").split()), "inputSchema": model.model_json_schema()}
-    for name, model in MODELS.items()
+    for name, model in MODELS.items() if name not in APP_ONLY
 ]
 
 
@@ -263,6 +266,8 @@ class BudgetTools:
     def call(self, profile: str, name: str, arguments: dict) -> dict:
         if str(profile or "").strip().lower() != BUDGET_PROFILE:
             raise BudgetError("PROFILE_DENIED", f"budget tools are reserved to the {BUDGET_PROFILE} profile")
+        if name in APP_ONLY:
+            raise BudgetError("INVALID_ARGUMENTS", "only the user confirms a validation, from the Budget app")
         return self.run(name, arguments)
 
     def run(self, name: str, arguments: dict) -> dict:
@@ -311,9 +316,12 @@ class BudgetTools:
         return self._write_one(Op.update(entity, args.id, values), f"{summary} updated")
 
     def _validation_required(self, tool: str, arguments: dict, impact: dict, question: str) -> None:
-        confirmation_id = self.store.create_pending(tool, arguments, impact, actor=self.actor)
-        raise BudgetError("BUDGET_VALIDATION_REQUIRED", question,
-                          {"confirmation_id": confirmation_id, "impact": impact, "question": question})
+        confirmation_id = self.store.create_pending(tool, arguments, impact, actor=self.actor, question=question)
+        next_step = "Nothing was written. The user validates or rejects it with the buttons of the Budget app; " \
+                    "you cannot confirm it yourself."
+        raise BudgetError("BUDGET_VALIDATION_REQUIRED", f"{question} {next_step}",
+                          {"confirmation_id": confirmation_id, "impact": impact, "question": question,
+                           "next": next_step})
 
     # ── Direct writes ────────────────────────────────────────────────────────
 

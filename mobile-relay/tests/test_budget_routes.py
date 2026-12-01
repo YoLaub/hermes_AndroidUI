@@ -152,6 +152,56 @@ def test_the_app_confirms_a_validation_mario_asked_for(client, app_auth, store, 
     assert store.changes(confirmed.json()["change_group_id"])[0]["actor"] == "hermes"  # Mario authored the rows
 
 
+def _mario_import(store, account, n=11):
+    mario = budget_tools.tools_for("hermes")
+    rows = [{"date": "2026-11-01", "amount": -100, "label": f"x{i}"} for i in range(n)]
+    with pytest.raises(budget_tools.BudgetError) as refused:
+        mario.call("mario", "budget_add_transactions_from_import",
+                   {"account_id": account, "source_ref": "r.csv", "rows": rows})
+    return refused.value.payload["confirmation_id"]
+
+
+def test_pending_validations_come_from_the_relay_with_their_frozen_impact(client, app_auth, store, account):
+    confirmation = _mario_import(store, account)
+    pending = client.get("/api/budget/pending", headers=app_auth).json()["pending"]
+    assert [p["id"] for p in pending] == [confirmation]
+    item = pending[0]
+    assert item["tool"] == "budget_add_transactions_from_import" and item["actor"] == "hermes"
+    assert item["impact"] == {"rows": 11, "from": "2026-11-01", "to": "2026-11-01", "amount": -1100}
+    assert item["question"] and item["expires_at"] > item["created_at"]
+    client.post(f"/api/budget/confirmations/{confirmation}", headers=app_auth)
+    assert client.get("/api/budget/pending", headers=app_auth).json()["pending"] == []
+
+
+def test_rejecting_a_validation_writes_nothing_and_closes_it(client, app_auth, store, account):
+    confirmation = _mario_import(store, account)
+    assert client.post(f"/api/budget/pending/{confirmation}/reject", headers=app_auth).status_code == 200
+    assert client.get("/api/budget/pending", headers=app_auth).json()["pending"] == []
+    late = client.post(f"/api/budget/confirmations/{confirmation}", headers=app_auth)
+    assert late.status_code == 404 and store.count("transactions") == 0
+    again = client.post(f"/api/budget/pending/{confirmation}/reject", headers=app_auth)
+    assert again.status_code == 404
+
+
+def test_recent_change_groups_for_receipts(client, app_auth, store, account):
+    mario = budget_tools.tools_for("hermes")
+    first = mario.call("mario", "budget_add_transaction",
+                       {"account_id": account, "date": "2026-11-02", "amount": -500, "label": "Pain"})
+    since = store.changes(first["change_group_id"])[0]["created_at"]
+    second = mario.call("mario", "budget_add_transactions_from_import", {"account_id": account, "source_ref": "t.jpg",
+                        "rows": [{"date": "2026-11-03", "amount": -100, "label": "a"},
+                                 {"date": "2026-11-03", "amount": -200, "label": "b"}]})
+    client.post(f"/api/budget/undo/{first['change_group_id']}", headers=app_auth)
+    groups = client.get("/api/budget/changes", params={"since": since}, headers=app_auth).json()["changes"]
+    assert [g["change_group_id"] for g in groups] == [second["change_group_id"], first["change_group_id"]]
+    assert groups[0]["actor"] == "hermes" and groups[0]["undone"] is False
+    assert groups[0]["counts"] == {"transactions": {"insert": 2}} and groups[0]["amount"] == -300
+    assert groups[1]["undone"] is True
+    later = client.get("/api/budget/changes", params={"since": "2999-01-01T00:00:00+00:00"}, headers=app_auth)
+    assert later.json()["changes"] == []
+    assert client.get("/api/budget/changes", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
 def test_undo_from_the_app(client, app_auth, store):
     group = store.apply("hermes", [Op.insert("category", {"name": "X", "color": "#0E6B68"})])
     undone = client.post(f"/api/budget/undo/{group}", headers=app_auth)

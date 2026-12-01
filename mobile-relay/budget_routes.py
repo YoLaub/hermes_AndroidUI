@@ -88,6 +88,24 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     def merge_categories(request: Request, body: JsonObject):
         return run(authorize(request), "budget_merge_categories", body)
 
+    @router.get("/pending")
+    def pending(request: Request):
+        return {"pending": authorize(request).store.list_pending()}
+
+    @router.post("/pending/{confirmation_id}/reject")
+    def reject(request: Request, confirmation_id: str):
+        if not authorize(request).store.reject_pending(confirmation_id):
+            return JSONResponse({"error_code": "BUDGET_NOT_FOUND",
+                                 "message": "confirmation unknown, already used or expired"}, status_code=404)
+        return {"rejected": confirmation_id}
+
+    @router.get("/changes")
+    def changes(request: Request, since: Optional[str] = None, limit: int = 50):
+        tools = authorize(request)
+        if not 1 <= limit <= 200:
+            raise HTTPException(400, "limit must be between 1 and 200")
+        return {"changes": tools.store.change_groups(since=since, limit=limit)}
+
     @router.post("/confirmations/{confirmation_id}")
     def confirm(request: Request, confirmation_id: str):
         return run(authorize(request), "budget_confirm", {"confirmation_id": confirmation_id})
