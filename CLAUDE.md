@@ -38,7 +38,7 @@ priorité, ne sacrifier aucun des deux sans le dire.
 
 ## Commandes
 - App : `cd android-app && ./gradlew test` · `./gradlew assembleDebug`
-- Relais : `_à décider_` (commande de test pytest à confirmer)
+- Relais : `cd mobile-relay && python3 -m pytest`
 - WebUI : `_à décider_`
 - Déploiement : `HERMES_MOBILE_CONTROL_DEPLOYMENT.md`
 
