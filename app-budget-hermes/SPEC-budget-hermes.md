@@ -83,11 +83,16 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 | `add_category_rule` | règle ponctuelle |
 | `undo(change_group_id)` | annule un groupe de modifications |
 | `list_categories`, `query_transactions`, `get_forecast` | lecture |
+| `upsert_account` | crée ou modifie un compte (ajout : aucun outil de la v0 ne créait les comptes) |
+| `confirm(confirmation_id)` | exécute, une seule fois et dans les 30 minutes, l'écriture gelée qu'une validation a présentée |
+
+Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transaction`), n'est listé et utilisable que pour le profil `mario`. `get_forecast` arrive avec l'étape 6.
 
 ### Règles d'autonomie
 
 - **Écriture directe** puis annulable : ajout d'opération, correction d'une opération, création de catégorie, mise à jour de description.
 - **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
+  Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. Après le « oui », Mario appelle `confirm`. Tant que les boutons de l'app (étape 7) n'existent pas, ce « oui » est relayé par Mario ; tout reste annulable 90 jours.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 
 ### Codes d'erreur des outils budget

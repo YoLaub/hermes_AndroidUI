@@ -17,6 +17,7 @@ BUDGET_DB_PATH = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
 CATEGORY_COLORS = ("#0E6B68", "#2F5FA7", "#B8741A", "#7A5AA6", "#5F6B78", "#98A2AD")
 ACTORS = ("user", "hermes")
 CHANGE_LOG_RETENTION = timedelta(days=90)
+CONFIRMATION_TTL = timedelta(minutes=30)
 
 _COLORS_SQL = ", ".join(f"'{c}'" for c in CATEGORY_COLORS)
 
@@ -105,6 +106,15 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+CREATE TABLE IF NOT EXISTS pending_confirmation (
+    id TEXT PRIMARY KEY,
+    tool TEXT NOT NULL,
+    arguments TEXT NOT NULL,
+    impact TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+);
 """
 
 ENTITIES = ("account", "category", "transactions", "recurring", "goal", "category_rule")
@@ -188,6 +198,81 @@ class BudgetStore:
         self._check_entity(entity)
         with self._connect() as conn:
             return self._row(conn, entity, entity_id)
+
+    def rows(self, entity: str, **equals) -> list:
+        """Every row of `entity` whose columns equal the given values (None matches NULL), oldest first."""
+        self._check_entity(entity)
+        unknown = set(equals) - self._columns[entity]
+        if unknown:
+            raise ValueError(f"unknown columns for {entity}: {sorted(unknown)}")
+        clauses = [f"{col} IS ?" for col in equals]
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            found = conn.execute(f"SELECT * FROM {entity}{where} ORDER BY created_at, id", tuple(equals.values()))
+            return [dict(row) for row in found]
+
+    def find_transactions(self, *, month: Optional[str] = None, account_id: Optional[str] = None,
+                          category_id: Optional[str] = None, uncategorized: bool = False,
+                          status: Optional[str] = None, label_contains: Optional[str] = None,
+                          date_from: Optional[str] = None, date_to: Optional[str] = None,
+                          limit: Optional[int] = None) -> list:
+        """Transactions matching every given filter, most recent date first."""
+        clauses, params = [], []
+        if month:
+            clauses.append("substr(date, 1, 7) = ?")
+            params.append(month)
+        for column, value in (("account_id", account_id), ("category_id", category_id), ("status", status)):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                params.append(value)
+        if uncategorized:
+            clauses.append("category_id IS NULL")
+        if label_contains:
+            escaped = label_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            clauses.append("label LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        if date_from:
+            clauses.append("date >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("date <= ?")
+            params.append(date_to)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        tail = " LIMIT ?" if limit is not None else ""
+        if limit is not None:
+            params.append(limit)
+        with self._connect() as conn:
+            found = conn.execute(f"SELECT * FROM transactions{where} ORDER BY date DESC, created_at DESC{tail}", params)
+            return [dict(row) for row in found]
+
+    # ── Pending confirmations ────────────────────────────────────────────────
+
+    def create_pending(self, tool: str, arguments: dict, impact: dict) -> str:
+        """Freezes a write that needs the user's validation; it can be executed once within 30 minutes."""
+        pending_id = uuid.uuid4().hex
+        now = self._clock()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO pending_confirmation (id, tool, arguments, impact, created_at, expires_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (pending_id, tool, _dump(arguments), _dump(impact), _iso(now), _iso(now + CONFIRMATION_TTL)),
+            )
+        return pending_id
+
+    def open_pending(self, pending_id: str) -> Optional[dict]:
+        """The frozen write if it is unused and not expired, else None."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM pending_confirmation WHERE id = ? AND used_at IS NULL AND expires_at > ?",
+                (pending_id, self._now()),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"tool": row["tool"], "arguments": _load(row["arguments"]), "impact": _load(row["impact"])}
+
+    def mark_pending_used(self, pending_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE pending_confirmation SET used_at = ? WHERE id = ?", (self._now(), pending_id))
 
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:
