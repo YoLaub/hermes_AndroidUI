@@ -63,6 +63,7 @@ fun OverviewScreen(
     onScope: (Scope) -> Unit,
     onRetry: () -> Unit,
     onSettings: () -> Unit,
+    onManageCategories: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -75,7 +76,7 @@ fun OverviewScreen(
             state.summary == null -> Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = BudgetColors.Accent)
             }
-            else -> Content(state.summary)
+            else -> Content(state.summary, onManageCategories)
         }
     }
 }
@@ -114,7 +115,7 @@ private fun ScopeFilter(scope: Scope, onScope: (Scope) -> Unit) {
 }
 
 @Composable
-private fun Content(summary: Summary) {
+private fun Content(summary: Summary, onManageCategories: () -> Unit) {
     Card {
         Text(stringResource(R.string.overview_balance), style = BudgetType.Secondary)
         Text(Money.format(summary.balance, signed = false), style = BudgetType.KeyFigure)
@@ -130,7 +131,7 @@ private fun Content(summary: Summary) {
                 style = BudgetType.Small)
         }
     }
-    summary.categories?.let { Categories(it) }
+    summary.categories?.let { Categories(it, onManageCategories) }
     summary.balanceCurve?.let { Curve(it) }
     summary.goals?.takeIf { it.isNotEmpty() }?.let { Goals(it) }
     Latest(summary.latest.take(if (summary.scope == Scope.Savings.wire) 2 else 3), summary.transactionCount)
@@ -150,9 +151,12 @@ private fun Flows(items: List<Pair<Int, Long>>) {
 }
 
 @Composable
-private fun Categories(spending: List<CategorySpend>) {
+private fun Categories(spending: List<CategorySpend>, onManage: () -> Unit) {
     Card {
-        Text(stringResource(R.string.overview_categories), style = BudgetType.BodyStrong)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.overview_categories), style = BudgetType.BodyStrong, modifier = Modifier.weight(1f))
+            TextButton(onClick = onManage) { Text(stringResource(R.string.overview_manage)) }
+        }
         if (spending.isEmpty()) {
             Text(stringResource(R.string.overview_no_spending), style = BudgetType.Secondary)
             return@Card

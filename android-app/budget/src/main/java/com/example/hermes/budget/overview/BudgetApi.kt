@@ -7,6 +7,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -47,6 +53,18 @@ data class Goal(
     @SerialName("saved_amount") val savedAmount: Long = 0,
     @SerialName("due_date") val dueDate: String? = null,
 )
+
+@Serializable
+data class Category(
+    val id: String,
+    val name: String,
+    val color: String,
+    val description: String = "",
+    @SerialName("monthly_budget") val monthlyBudget: Long? = null,
+    @SerialName("archived") val archivedFlag: Int = 0,
+) {
+    val archived: Boolean get() = archivedFlag != 0
+}
 
 @Serializable
 data class Impact(val rows: Int, val from: String? = null, val to: String? = null, val amount: Long = 0)
@@ -99,7 +117,11 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
     class TokenRejected : IOException("budget token rejected")
 
     /** The relay refused a write with one of the spec's codes (BUDGET_NOT_FOUND, BUDGET_UNDO_REFUSED...). */
-    class Refused(val code: String, message: String) : IOException("$code: $message")
+    class Refused(val code: String, message: String, val confirmationId: String? = null, val impact: Impact? = null) :
+        IOException("$code: $message")
+
+    @Serializable
+    private data class CategoryList(val categories: List<Category> = emptyList())
 
     @Serializable
     data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
@@ -111,7 +133,12 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
     private data class ChangeList(val changes: List<ChangeGroup> = emptyList())
 
     @Serializable
-    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "")
+    private data class ErrorBody(
+        @SerialName("error_code") val errorCode: String = "",
+        val message: String = "",
+        @SerialName("confirmation_id") val confirmationId: String? = null,
+        val impact: Impact? = null,
+    )
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val http = OkHttpClient.Builder()
@@ -146,6 +173,37 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         post("$relayUrl/api/budget/undo/$changeGroupId")
     }
 
+    suspend fun categories(): List<Category> =
+        json.decodeFromString(CategoryList.serializer(), get("$relayUrl/api/budget/categories")).categories
+
+    /** Category configuration, the app's only direct write (actor user on the relay). */
+    suspend fun createCategory(fields: Map<String, Any?>): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), send(write("$relayUrl/api/budget/categories", "POST", fields)))
+
+    suspend fun updateCategory(id: String, fields: Map<String, Any?>): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), send(write("$relayUrl/api/budget/categories/$id", "PATCH", fields)))
+
+    /** Runs directly up to 10 transactions; above, throws [Refused] with the confirmation to show. */
+    suspend fun mergeCategories(sources: List<String>, target: String): WriteReceipt = json.decodeFromString(
+        WriteReceipt.serializer(),
+        send(write("$relayUrl/api/budget/categories/merge", "POST", mapOf("source_ids" to sources, "target_id" to target))),
+    )
+
+    private fun write(url: String, method: String, fields: Map<String, Any?>): Request {
+        val body = JsonObject(fields.mapValues { (_, value) -> toJson(value) }).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        return Request.Builder().url(url).header("Authorization", "Bearer $token").method(method, body).build()
+    }
+
+    private fun toJson(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is String -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is List<*> -> JsonArray(value.map(::toJson))
+        else -> throw IllegalArgumentException("unsupported JSON value ${value::class.simpleName}")
+    }
+
     private suspend fun get(url: String): String =
         send(Request.Builder().url(url).header("Authorization", "Bearer $token").get().build())
 
@@ -161,7 +219,9 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
                 response.code == 401 -> throw TokenRejected()
                 !response.isSuccessful -> {
                     val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
-                    if (error != null && error.errorCode.isNotEmpty()) throw Refused(error.errorCode, error.message)
+                    if (error != null && error.errorCode.isNotEmpty()) {
+                        throw Refused(error.errorCode, error.message, error.confirmationId, error.impact)
+                    }
                     throw IOException("HTTP ${response.code}")
                 }
                 else -> body

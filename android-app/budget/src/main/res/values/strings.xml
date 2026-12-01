@@ -62,4 +62,26 @@
     <string name="validation_expires">Valable jusqu\'à %1$s (UTC). Rien n\'est écrit avant ta validation.</string>
     <string name="validation_confirm">Valider</string>
     <string name="validation_reject">Refuser</string>
+    <string name="back">Retour</string>
+    <string name="cancel">Annuler</string>
+    <string name="overview_manage">Gérer ›</string>
+    <string name="categories_title">Catégories</string>
+    <string name="categories_new">Nouvelle catégorie</string>
+    <string name="categories_edit">Modifier la catégorie</string>
+    <string name="categories_merge">Fusionner</string>
+    <string name="categories_merge_help">Coche les catégories à fusionner, puis choisis la catégorie cible.</string>
+    <string name="categories_merge_into">Fusionner %1$d dans %2$s</string>
+    <string name="categories_merge_validation">À valider : fusion de catégories</string>
+    <string name="categories_target">Cible</string>
+    <string name="categories_empty">Aucune catégorie. Crée-en une, ou demande à Mario.</string>
+    <string name="categories_archived">Archivée</string>
+    <string name="categories_budget_per_month">%1$s / mois</string>
+    <string name="categories_name">Nom</string>
+    <string name="categories_budget">Budget mensuel</string>
+    <string name="categories_budget_hint">Vide : pas de budget.</string>
+    <string name="categories_budget_error">Montant attendu, par exemple 400 ou 400,50.</string>
+    <string name="categories_description">Description</string>
+    <string name="categories_description_hint">Mario la lit à chaque classement.</string>
+    <string name="categories_archive">Archivée</string>
+    <string name="categories_save">Enregistrer</string>
 </resources>

@@ -32,6 +32,7 @@ import com.example.hermes.budget.BudgetViewModel
 import com.example.hermes.budget.R
 import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
+import com.example.hermes.budget.ui.categories.CategoriesScreen
 import com.example.hermes.budget.ui.overview.OverviewScreen
 import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
@@ -61,6 +62,11 @@ private fun Tabs(vm: BudgetViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.Agent) }
     val chat by vm.chat.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    var showCategories by rememberSaveable { mutableStateOf(false) }
+    if (showCategories) {
+        androidx.activity.compose.BackHandler { showCategories = false; vm.refreshOverview() }
+    }
     // Each visit to Aperçu reloads it: Mario may have written since.
     LaunchedEffect(tab) { if (tab == Tab.Overview) vm.refreshOverview() }
     Scaffold(
@@ -83,8 +89,13 @@ private fun Tabs(vm: BudgetViewModel) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undo, vm::confirm, vm::reject)
-                Tab.Overview -> OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview,
-                    vm::editConnection)
+                Tab.Overview -> if (showCategories) {
+                    CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
+                        onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)
+                } else {
+                    OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview, vm::editConnection,
+                        onManageCategories = { showCategories = true; vm.loadCategories() })
+                }
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.coming_soon), style = BudgetType.Secondary)
                 }

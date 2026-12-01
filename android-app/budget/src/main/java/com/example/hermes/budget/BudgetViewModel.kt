@@ -36,6 +36,15 @@ data class OverviewState(
     enum class Problem { NoToken, TokenRejected, Network }
 }
 
+/** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
+data class CategoriesState(
+    val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
+    val loading: Boolean = false,
+    val busy: Boolean = false,
+    val validation: com.example.hermes.budget.overview.PendingValidation? = null,
+    val message: String? = null,
+)
+
 sealed interface AppState {
     data object Loading : AppState
     data class Setup(val form: ConnectionForm, val saving: Boolean = false, val failure: String? = null) : AppState
@@ -63,6 +72,66 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private var overviewJob: Job? = null
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+
+    private val _categories = MutableStateFlow(CategoriesState())
+    val categories: StateFlow<CategoriesState> = _categories
+
+    fun loadCategories() {
+        val relay = api ?: run {
+            _categories.update { it.copy(message = "Ajoute le jeton budget dans la connexion.") }
+            return
+        }
+        _categories.update { it.copy(loading = true, message = null) }
+        viewModelScope.launch {
+            runCatching { relay.categories() }
+                .onSuccess { list -> _categories.update { it.copy(loading = false, categories = list) } }
+                .onFailure { error -> _categories.update { it.copy(loading = false, message = refusal(error, "Chargement impossible")) } }
+        }
+    }
+
+    /** Creates (id null) or updates a category; true when the relay accepted it. */
+    fun saveCategory(id: String?, fields: Map<String, Any?>, done: (Boolean) -> Unit) {
+        val relay = api ?: return done(false)
+        _categories.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { if (id == null) relay.createCategory(fields) else relay.updateCategory(id, fields) }
+            _categories.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Enregistrement impossible") }) }
+            if (result.isSuccess) loadCategories()
+            done(result.isSuccess)
+        }
+    }
+
+    fun mergeCategories(sources: List<String>, target: String, done: (Boolean) -> Unit) {
+        val relay = api ?: return done(false)
+        _categories.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { relay.mergeCategories(sources, target) }
+            val error = result.exceptionOrNull()
+            if (error is BudgetApi.Refused && error.code == "BUDGET_VALIDATION_REQUIRED" && error.confirmationId != null) {
+                val now = relayTime(ZonedDateTime.now(ZoneOffset.UTC))
+                val validation = com.example.hermes.budget.overview.PendingValidation(error.confirmationId,
+                    "budget_merge_categories", "user", error.impact ?: com.example.hermes.budget.overview.Impact(0), "", now,
+                    relayTime(ZonedDateTime.now(ZoneOffset.UTC).plusMinutes(30)))
+                _categories.update { it.copy(busy = false, validation = validation) }
+                done(false)
+                return@launch
+            }
+            _categories.update { it.copy(busy = false, message = error?.let { refusal(it, "Fusion impossible") }) }
+            if (result.isSuccess) loadCategories()
+            done(result.isSuccess)
+        }
+    }
+
+    fun answerMergeValidation(confirm: Boolean) {
+        val relay = api ?: return
+        val validation = _categories.value.validation ?: return
+        _categories.update { it.copy(busy = true, validation = null) }
+        viewModelScope.launch {
+            val result = runCatching { if (confirm) relay.confirm(validation.id) else relay.reject(validation.id) }
+            _categories.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Fusion impossible") }) }
+            loadCategories()
+        }
+    }
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }

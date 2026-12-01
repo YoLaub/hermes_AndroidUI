@@ -16,10 +16,12 @@ class BudgetApiTest {
         var url: String? = null
         var auth: String? = null
         var method: String? = null
+        var sent: String? = null
         override fun intercept(chain: Interceptor.Chain): Response {
             url = chain.request().url.toString()
             auth = chain.request().header("Authorization")
             method = chain.request().method
+            sent = chain.request().body?.let { okio.Buffer().also(it::writeTo).readUtf8() }
             return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("x")
                 .body(body.toResponseBody("application/json".toMediaType())).build()
         }
@@ -102,5 +104,33 @@ class BudgetApiTest {
         val relay = FakeRelay(409, """{"error_code":"BUDGET_UNDO_REFUSED","message":"a later change modified it"}""")
         val error = runCatching { BudgetApi("https://relay.test", "tok", relay).undo("g1") }.exceptionOrNull()
         assertEquals("BUDGET_UNDO_REFUSED", (error as BudgetApi.Refused).code)
+    }
+
+    @Test
+    fun categoriesAreListedCreatedAndPatched() = runTest {
+        val relay = FakeRelay(200, """{"categories":[{"id":"c1","name":"Courses","color":"#0E6B68","description":"Supermarché",
+            "monthly_budget":40000,"archived":0}]}""")
+        val api = BudgetApi("https://relay.test", "tok", relay)
+        val category = api.categories().single()
+        assertEquals(40000L, category.monthlyBudget)
+        assertEquals(false, category.archived)
+        api.createCategory(mapOf("name" to "Santé", "color" to "#2F5FA7", "monthly_budget" to null))
+        assertEquals("POST" to "https://relay.test/api/budget/categories", relay.method to relay.url)
+        assertTrue(relay.sent!!.contains("\"monthly_budget\":null") && relay.sent!!.contains("Santé"))
+        api.updateCategory("c1", mapOf("monthly_budget" to 5000L))
+        assertEquals("PATCH" to "https://relay.test/api/budget/categories/c1", relay.method to relay.url)
+        assertTrue(relay.sent!!.contains("\"monthly_budget\":5000"))
+    }
+
+    @Test
+    fun aLargeMergeComesBackAsAValidationToShow() = runTest {
+        val relay = FakeRelay(409, """{"error_code":"BUDGET_VALIDATION_REQUIRED","message":"Merge?","confirmation_id":"p7",
+            "impact":{"rows":14,"from":"2026-10-01","to":"2026-11-30","amount":-12300},"question":"Merge?"}""")
+        val error = runCatching { BudgetApi("https://relay.test", "tok", relay).mergeCategories(listOf("a", "b"), "c") }
+            .exceptionOrNull() as BudgetApi.Refused
+        assertEquals("BUDGET_VALIDATION_REQUIRED", error.code)
+        assertEquals("p7", error.confirmationId)
+        assertEquals(14, error.impact!!.rows)
+        assertTrue(relay.sent!!.contains("\"source_ids\":[\"a\",\"b\"]") && relay.sent!!.contains("\"target_id\":\"c\""))
     }
 }
