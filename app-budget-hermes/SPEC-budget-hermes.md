@@ -92,7 +92,7 @@ Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transac
 
 - **Écriture directe** puis annulable : ajout d'opération, correction d'une opération, création de catégorie, mise à jour de description.
 - **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
-  Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. Après le « oui », Mario appelle `confirm`. Tant que les boutons de l'app (étape 7) n'existent pas, ce « oui » est relayé par Mario ; tout reste annulable 90 jours.
+  Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. Après le « oui », Mario appelle `confirm`. Tant que les boutons Valider / Annuler de l'app (étape 7) n'existent pas, ce « oui » est relayé par Mario dans le chat de l'app ; tout reste annulable 90 jours.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 
 ### Codes d'erreur des outils budget
@@ -124,13 +124,16 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - `GET /transactions?month=&scope=&category=&status=`
 - `GET /categories` et `PATCH /categories/:id` (config, exception à la lecture seule). Une modification crée une entrée `change_log` avec `actor = user`.
 - `POST /categories`, `POST /categories/merge` : mêmes règles de validation que côté agent si plus de 10 opérations.
+- `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).
+- `POST /app-token` : réservé au jeton admin du relais ; délivre le jeton budget de l'appli et révoque le précédent. Seule son empreinte SHA-256 est stockée dans `budget.db`.
+- Erreurs : corps `{"error_code", "message", ...}` ; `INVALID_ARGUMENTS` 400, `BUDGET_NOT_FOUND` 404, `BUDGET_VALIDATION_REQUIRED` et `BUDGET_UNDO_REFUSED` 409 (le 409 de validation porte `confirmation_id` et `impact`).
 - Chat : canal existant du profil Hermes.
 
 ### Règles de calcul
 
 - Les virements internes (`kind = internal_transfer`) sont **exclus** des revenus et des dépenses dans la vue Tous. Dans Courant, afficher « Virements internes exclus : X € vers Épargne ».
 - **Solde Tous** = somme des soldes des comptes.
-- **Vue Épargne** : versements, retraits et intérêts du mois, courbe du solde en fin de mois sur 6 mois, objectifs liés. Pas de répartition par catégorie.
+- **Vue Épargne** : versements, retraits et intérêts du mois, courbe du solde en fin de mois sur 6 mois, objectifs liés. Pas de répartition par catégorie. Versement = virement interne entrant ; retrait = tout montant sortant ; intérêt = toute autre entrée.
 - **Prévision 30 jours** : solde du jour + récurrences connues + dépense variable estimée (moyenne quotidienne des dépenses non récurrentes sur les 3 derniers mois, 24 €/jour dans la maquette). Le point bas est le minimum de la série. Alerte si le minimum est négatif.
 - Arrondi d'affichage des montants de catégories à l'euro, détail à 2 décimales ailleurs.
 
@@ -171,8 +174,8 @@ La navigation entre écrans est cliquable en mode Play du canvas.
 
 1. **Autonomie d'Hermes** : écriture directe annulable ; validation dans le chat pour toute suppression, toute fusion et tout lot de plus de **10 lignes**.
 2. **Entrée des données** : message, photo de ticket, import de relevé **CSV et PDF** en v1, sans synchro bancaire.
-3. **Où vivent les données** : relais `mobile-relay`, base séparée `budget.db`, API `/api/budget/*` avec jeton budget dédié. Chat : login WebUI existant, profil Hermes `mario` (déjà en place : gateway Telegram + api_server, mémoire zone `finance`). Outils d'écriture : MCP du relais, profil déduit du jeton.
+3. **Où vivent les données** : relais `mobile-relay`, base séparée `budget.db`, API `/api/budget/*` avec jeton budget dédié. Chat : login WebUI existant, profil Hermes `mario` (déjà en place, mémoire zone `finance`). Outils d'écriture : MCP du relais, profil déduit du jeton.
 4. **Forme de l'appli** : **APK séparé** (`:budget`), module commun `:hermes-core` partagé avec l'app Hermes. Pas de sélecteur de profil : l'app ne parle qu'au profil `mario`.
 5. **Descriptions de catégories** : rédigées par Mario d'après l'historique, modifiables par Yoann (appli ou chat).
 6. **Rétention de l'historique d'annulation** (`change_log`) : **90 jours**.
-7. **Usage** : Yoann, seul utilisateur. Mario reste joignable par Telegram ; l'app est un canal de plus, avec ses propres sessions.
+7. **Usage** : Yoann, seul utilisateur. L'app Budget devient le point d'entrée de Mario ; Telegram est l'ancien canal et sera retiré (gateway et `SOUL.md` de Mario à mettre à jour sur le VPS, avec accord).

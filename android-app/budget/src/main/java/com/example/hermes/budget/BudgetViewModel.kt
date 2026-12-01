@@ -1,0 +1,149 @@
+package com.example.hermes.budget
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.hermes.budget.agent.ChatState
+import com.example.hermes.budget.agent.MarioClient
+import com.example.hermes.budget.data.BudgetSettings
+import com.example.hermes.budget.data.Connection
+import com.example.hermes.budget.data.ConnectionForm
+import com.example.hermes.core.model.HermesSseEvent
+import com.example.hermes.core.network.AuthInterceptor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface AppState {
+    data object Loading : AppState
+    data class Setup(val form: ConnectionForm, val saving: Boolean = false, val failure: String? = null) : AppState
+    data class Ready(val connection: Connection) : AppState
+}
+
+/** Holds the connection and the conversation with Mario. The WebUI session id is kept, so it survives restarts. */
+class BudgetViewModel(app: Application) : AndroidViewModel(app) {
+    private val settings = BudgetSettings(app)
+    private val auth = AuthInterceptor()
+    private var client: MarioClient? = null
+    private var sessionId: String? = null
+    private var streamId: String? = null
+    private var streamJob: Job? = null
+
+    private val _app = MutableStateFlow<AppState>(AppState.Loading)
+    val app: StateFlow<AppState> = _app
+
+    private val _chat = MutableStateFlow(ChatState())
+    val chat: StateFlow<ChatState> = _chat
+
+    init {
+        auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
+        viewModelScope.launch {
+            val connection = settings.connection()
+            if (connection == null) {
+                _app.value = AppState.Setup(ConnectionForm(BudgetSettings.DEFAULT_WEBUI_URL,
+                    BudgetSettings.DEFAULT_RELAY_URL, "", ""))
+            } else {
+                auth.sessionCookie = settings.sessionCookie()
+                open(connection)
+                sessionId = settings.sessionId()
+                loadHistory()
+            }
+        }
+    }
+
+    fun save(connection: Connection) {
+        val setup = _app.value as? AppState.Setup ?: AppState.Setup(ConnectionForm("", "", "", ""))
+        _app.value = setup.copy(saving = true, failure = null)
+        viewModelScope.launch {
+            auth.sessionCookie = null
+            val candidate = MarioClient(connection.webuiUrl, { connection.password }, auth)
+            val login = candidate.login()
+            if (login.isFailure) {
+                Log.w(TAG, "event=login_failed reason=${login.exceptionOrNull()?.javaClass?.simpleName}")
+                _app.value = setup.copy(saving = false, failure = "Connexion refusée : vérifie l'adresse et le mot de passe.")
+                return@launch
+            }
+            if (!settings.save(connection)) {
+                _app.value = setup.copy(saving = false, failure = "Impossible de chiffrer les secrets sur ce téléphone.")
+                return@launch
+            }
+            settings.saveSessionCookie(auth.sessionCookie)
+            sessionId = null
+            _chat.value = ChatState()
+            open(connection, candidate)
+        }
+    }
+
+    fun editConnection() {
+        val ready = _app.value as? AppState.Ready ?: return
+        val c = ready.connection
+        _app.value = AppState.Setup(ConnectionForm(c.webuiUrl, c.relayUrl, c.password, c.budgetToken.orEmpty()))
+    }
+
+    fun send(text: String) {
+        val mario = client ?: return
+        if (text.isBlank() || _chat.value.streaming) return
+        _chat.update { it.send(text.trim()) }
+        streamJob = viewModelScope.launch {
+            try {
+                val session = sessionId ?: mario.newSession().also {
+                    sessionId = it
+                    settings.saveSessionId(it)
+                }
+                val stream = mario.start(session, text.trim())
+                streamId = stream
+                mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
+            } catch (e: Exception) {
+                Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
+                _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+            } finally {
+                streamId = null
+                if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
+            }
+        }
+    }
+
+    fun answer(reply: String) {
+        val session = sessionId ?: return
+        _chat.update { it.answered() }
+        viewModelScope.launch { runCatching { client?.answer(session, reply) } }
+    }
+
+    fun approve(approvalId: String, approved: Boolean) {
+        val session = sessionId ?: return
+        _chat.update { it.answered() }
+        viewModelScope.launch { runCatching { client?.approve(session, approvalId, approved) } }
+    }
+
+    fun stop() {
+        val stream = streamId ?: return
+        viewModelScope.launch { runCatching { client?.cancel(stream) } }
+    }
+
+    fun newConversation() {
+        streamJob?.cancel()
+        stop()
+        sessionId = null
+        _chat.value = ChatState()
+        viewModelScope.launch { settings.saveSessionId(null) }
+    }
+
+    private fun open(connection: Connection, existing: MarioClient? = null) {
+        client = existing ?: MarioClient(connection.webuiUrl, { connection.password }, auth)
+        _app.value = AppState.Ready(connection)
+    }
+
+    private suspend fun loadHistory() {
+        val session = sessionId ?: return
+        runCatching { client?.history(session).orEmpty() }
+            .onSuccess { _chat.value = ChatState.fromHistory(it) }
+            .onFailure { Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}") }
+    }
+
+    private companion object {
+        const val TAG = "BudgetViewModel"
+    }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light only in this version (spec §8). Compose draws everything; this only sets the window. -->
+    <style name="Theme.Budget" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/budget_background</item>
+        <item name="android:statusBarColor">@color/budget_background</item>
+        <item name="android:navigationBarColor">@color/budget_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="budget_background">#F3F4F6</color>
+    <color name="budget_surface">#FFFFFF</color>
+    <color name="budget_accent">#0E6B68</color>
+</resources>

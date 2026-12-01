@@ -1,0 +1,227 @@
+package com.example.hermes.budget.ui.agent
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.hermes.budget.R
+import com.example.hermes.budget.agent.ChatState
+import com.example.hermes.budget.agent.Line
+import com.example.hermes.budget.agent.Pending
+import com.example.hermes.budget.agent.Role
+import com.example.hermes.budget.agent.ToolLine
+import com.example.hermes.budget.ui.theme.BudgetColors
+import com.example.hermes.budget.ui.theme.BudgetType
+
+/** Tab 5 of spec §7: the conversation with Mario, the only place where financial data is written. */
+@Composable
+fun AgentScreen(
+    state: ChatState,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onAnswer: (String) -> Unit,
+    onApprove: (String, Boolean) -> Unit,
+    onNewConversation: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val lastText = state.lines.lastOrNull()?.let { it.text.length + it.tools.size } ?: 0
+    LaunchedEffect(state.lines.size, lastText, state.pending) {
+        if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.agent_title), style = BudgetType.PageTitle)
+                Text(stringResource(if (state.streaming) R.string.agent_working else R.string.agent_subtitle), style = BudgetType.Small)
+            }
+            IconButton(onClick = onNewConversation) {
+                Icon(Icons.Outlined.AddComment, stringResource(R.string.agent_new_conversation))
+            }
+            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.agent_settings)) }
+        }
+        LazyColumn(
+            state = list,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.lines.isEmpty()) item { Text(stringResource(R.string.agent_empty), style = BudgetType.Secondary) }
+            itemsIndexed(state.lines) { index, line ->
+                Bubble(line, typing = state.streaming && index == state.lines.lastIndex)
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (val pending = state.pending) {
+                        is Pending.Question -> QuestionCard(pending, onAnswer)
+                        is Pending.Approval -> ApprovalCard(pending, onApprove)
+                        null -> Unit
+                    }
+                    state.error?.let { ErrorBanner(it) }
+                }
+            }
+        }
+        Composer(draft, { draft = it }, streaming = state.streaming, onSend = {
+            onSend(draft)
+            draft = ""
+        }, onStop = onStop)
+    }
+}
+
+@Composable
+private fun Bubble(line: Line, typing: Boolean) {
+    val mine = line.role == Role.User
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        Column(
+            Modifier.widthIn(max = 320.dp)
+                .background(if (mine) BudgetColors.Accent else BudgetColors.Surface, RoundedCornerShape(12.dp))
+                .then(if (mine) Modifier else Modifier.border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp)))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            line.tools.forEach { ToolRow(it) }
+            if (line.text.isNotEmpty()) {
+                Text(line.text, style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+            } else if (typing && line.tools.isEmpty()) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolRow(tool: ToolLine) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (tool.status) {
+            ToolLine.Status.Running -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
+            ToolLine.Status.Done -> Icon(Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = BudgetColors.Positive)
+            ToolLine.Status.Failed -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = BudgetColors.Negative)
+        }
+        Text(ToolNames.label(tool.name), style = BudgetType.Small)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuestionCard(question: Pending.Question, onAnswer: (String) -> Unit) {
+    Card {
+        Text(question.question, style = BudgetType.BodyStrong)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            question.options.forEach { option ->
+                OutlinedButton(onClick = { onAnswer(option) }, shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.heightIn(min = 44.dp)) { Text(option) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApprovalCard(approval: Pending.Approval, onApprove: (String, Boolean) -> Unit) {
+    Card {
+        Text(stringResource(R.string.agent_approval), style = BudgetType.BodyStrong)
+        Text(approval.description, style = BudgetType.Secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onApprove(approval.id, true) }, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.agent_allow)) }
+            OutlinedButton(onClick = { onApprove(approval.id, false) }, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.agent_deny)) }
+        }
+    }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(BudgetColors.Surface, RoundedCornerShape(12.dp))
+            .border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) { content() }
+}
+
+@Composable
+private fun ErrorBanner(message: String) {
+    Text(
+        stringResource(R.string.agent_error, message),
+        style = BudgetType.Secondary.copy(color = BudgetColors.WarningText),
+        modifier = Modifier.fillMaxWidth().background(BudgetColors.WarningBackground, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+    )
+}
+
+@Composable
+private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(BudgetColors.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextField(
+            value = draft,
+            onValueChange = onDraft,
+            placeholder = { Text(stringResource(R.string.agent_placeholder), style = BudgetType.Body.copy(color = BudgetColors.TextSecondary)) },
+            textStyle = BudgetType.Body,
+            maxLines = 5,
+            shape = RoundedCornerShape(10.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = BudgetColors.Background, unfocusedContainerColor = BudgetColors.Background,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        if (streaming) {
+            FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp), shape = CircleShape) {
+                Icon(Icons.Filled.Stop, stringResource(R.string.agent_stop))
+            }
+        } else {
+            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(48.dp), shape = CircleShape) {
+                Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.agent_send))
+            }
+        }
+    }
+    Spacer(Modifier.size(0.dp))
+}

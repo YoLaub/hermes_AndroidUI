@@ -235,8 +235,12 @@ def _impact(transactions: list) -> dict:
 
 
 class BudgetTools:
-    def __init__(self, store: BudgetStore):
+    """`actor` is who writes: "hermes" for Mario's MCP tools, "user" for the Budget app. From the app (the user's own
+    gesture), a merge of at most 10 transactions runs directly, as the spec's app routes say."""
+
+    def __init__(self, store: BudgetStore, actor: str = ACTOR):
         self.store = store
+        self.actor = actor
         self._handlers: dict[str, Callable] = {
             "budget_upsert_account": self._upsert_account,
             "budget_add_transaction": self._add_transaction,
@@ -259,6 +263,10 @@ class BudgetTools:
     def call(self, profile: str, name: str, arguments: dict) -> dict:
         if str(profile or "").strip().lower() != BUDGET_PROFILE:
             raise BudgetError("PROFILE_DENIED", f"budget tools are reserved to the {BUDGET_PROFILE} profile")
+        return self.run(name, arguments)
+
+    def run(self, name: str, arguments: dict) -> dict:
+        """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
         model = MODELS.get(name)
         if model is None:
             raise BudgetError("INVALID_ARGUMENTS", f"unknown budget tool: {name}")
@@ -289,7 +297,7 @@ class BudgetTools:
         return receipt
 
     def _write_one(self, op: Op, summary: str) -> dict:
-        group = self.store.apply(ACTOR, [op])
+        group = self.store.apply(self.actor, [op])
         return self._receipt(group, 1, summary, self.store.changes(group)[0]["entity_id"])
 
     def _upsert(self, entity: str, args: Args, required: tuple, summary: str) -> dict:
@@ -303,7 +311,7 @@ class BudgetTools:
         return self._write_one(Op.update(entity, args.id, values), f"{summary} updated")
 
     def _validation_required(self, tool: str, arguments: dict, impact: dict, question: str) -> None:
-        confirmation_id = self.store.create_pending(tool, arguments, impact)
+        confirmation_id = self.store.create_pending(tool, arguments, impact, actor=self.actor)
         raise BudgetError("BUDGET_VALIDATION_REQUIRED", question,
                           {"confirmation_id": confirmation_id, "impact": impact, "question": question})
 
@@ -335,11 +343,11 @@ class BudgetTools:
                                       f"Add {impact['rows']} transactions from {args.source_ref}?")
         return self._run_import(args)
 
-    def _run_import(self, args: AddTransactionsFromImport) -> dict:
+    def _run_import(self, args: AddTransactionsFromImport, author: Optional[str] = None) -> dict:
         ops = [Op.insert("transactions", {**row.model_dump(exclude_none=True), "account_id": args.account_id,
                                           "source": "import", "source_ref": args.source_ref})
                for row in args.rows]
-        group = self.store.apply(ACTOR, ops)
+        group = self.store.apply(author or self.actor, ops)
         return self._receipt(group, len(ops), f"{len(ops)} transactions imported from {args.source_ref}")
 
     def _create_category(self, args: CreateCategory) -> dict:
@@ -366,7 +374,7 @@ class BudgetTools:
 
     def _undo(self, args: Undo) -> dict:
         rows = len(self.store.changes(args.change_group_id))
-        self.store.undo(args.change_group_id, actor=ACTOR)
+        self.store.undo(args.change_group_id, actor=self.actor)
         return {"change_group_id": args.change_group_id, "rows": rows, "summary": "change group undone"}
 
     # ── Writes that need validation ──────────────────────────────────────────
@@ -378,6 +386,8 @@ class BudgetTools:
         for category_id in (*sources, args.target_id):
             self._require("category", category_id)
         impact = _impact([t for c in sources for t in self.store.find_transactions(category_id=c)])
+        if self.actor == "user" and impact["rows"] <= VALIDATION_THRESHOLD:
+            return self._run_merge(sources, args.target_id, self.actor)
         self._validation_required("budget_merge_categories", {"source_ids": sources, "target_id": args.target_id},
                                   impact, f"Merge {len(sources)} categories ({impact['rows']} transactions)?")
 
@@ -402,11 +412,11 @@ class BudgetTools:
                                       f"Reclassify {len(found)} transactions?")
         return self._run_reclassify([t["id"] for t in found], args.target_category_id)
 
-    def _run_reclassify(self, transaction_ids: list, target: str) -> dict:
+    def _run_reclassify(self, transaction_ids: list, target: str, author: Optional[str] = None) -> dict:
         ops = [Op.update("transactions", tid, {"category_id": target}) for tid in transaction_ids]
         if not ops:
             return {"change_group_id": None, "rows": 0, "summary": "no transaction matched"}
-        group = self.store.apply(ACTOR, ops)
+        group = self.store.apply(author or self.actor, ops)
         return self._receipt(group, len(ops), f"{len(ops)} transactions reclassified")
 
     def _move_category_ops(self, category_id: str, target: Optional[str]) -> tuple:
@@ -420,31 +430,35 @@ class BudgetTools:
         ops.append(Op.delete("category", category_id))
         return ops, len(moved)
 
+    def _run_merge(self, sources: list, target: str, author: str) -> dict:
+        self._require("category", target)
+        ops, moved = [], 0
+        for source in sources:
+            self._require("category", source)
+            source_ops, count = self._move_category_ops(source, target)
+            ops += source_ops
+            moved += count
+        return self._receipt(self.store.apply(author, ops), moved, f"categories merged, {moved} moved")
+
     def _confirm(self, args: Confirm) -> dict:
         pending = self.store.open_pending(args.confirmation_id)
         if pending is None:
             raise LookupError("confirmation unknown, already used or expired")
         frozen = pending["arguments"]
         tool = pending["tool"]
+        author = pending["actor"]
         if tool == "budget_add_transactions_from_import":
-            receipt = self._run_import(AddTransactionsFromImport.model_validate(frozen))
+            receipt = self._run_import(AddTransactionsFromImport.model_validate(frozen), author)
         elif tool == "budget_reclassify":
             self._require("category", frozen["target_category_id"])
-            receipt = self._run_reclassify(frozen["transaction_ids"], frozen["target_category_id"])
+            receipt = self._run_reclassify(frozen["transaction_ids"], frozen["target_category_id"], author)
         elif tool == "budget_delete_category":
             self._require("category", frozen["id"])
             self._require("category", frozen["reassign_to"])
             ops, moved = self._move_category_ops(frozen["id"], frozen["reassign_to"])
-            receipt = self._receipt(self.store.apply(ACTOR, ops), moved, f"category deleted, {moved} moved")
+            receipt = self._receipt(self.store.apply(author, ops), moved, f"category deleted, {moved} moved")
         else:
-            self._require("category", frozen["target_id"])
-            ops, moved = [], 0
-            for source in frozen["source_ids"]:
-                self._require("category", source)
-                source_ops, count = self._move_category_ops(source, frozen["target_id"])
-                ops += source_ops
-                moved += count
-            receipt = self._receipt(self.store.apply(ACTOR, ops), moved, f"categories merged, {moved} moved")
+            receipt = self._run_merge(frozen["source_ids"], frozen["target_id"], author)
         self.store.mark_pending_used(args.confirmation_id)
         return receipt
 
@@ -459,12 +473,19 @@ class BudgetTools:
         return {"transactions": self.store.find_transactions(**filters)}
 
 
-_instances: dict[str, BudgetTools] = {}
+_instances: dict[tuple, BudgetTools] = {}
+
+
+def tools_for(actor: str) -> BudgetTools:
+    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), one instance per path and actor."""
+    path = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
+    key = (path, actor)
+    if key not in _instances:
+        store = next((t.store for (p, _), t in _instances.items() if p == path), None) or BudgetStore(path)
+        _instances[key] = BudgetTools(store, actor=actor)
+    return _instances[key]
 
 
 def default_tools() -> BudgetTools:
-    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), opened once per path."""
-    path = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
-    if path not in _instances:
-        _instances[path] = BudgetTools(BudgetStore(path))
-    return _instances[path]
+    """Mario's tools (actor hermes)."""
+    return tools_for(ACTOR)

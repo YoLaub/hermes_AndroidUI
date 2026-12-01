@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional, Tuple
 
 import aether_chat
+import budget_routes
 import budget_tools
 import memory_validations
 from aether_observation import ObservationBodyLimit
@@ -1776,3 +1777,5 @@ def format_mcp_error(req_id: Any, message: str, protocol_version: str = DEFAULT_
 app.include_router(router_for(aether, client_ip, enforce_not_blocked, note_auth_failure))
 
 app.include_router(aether_chat.router_for(client_ip, enforce_not_blocked, note_auth_failure))
+app.include_router(budget_routes.router_for(client_ip, enforce_not_blocked, note_auth_failure,
+                                             authenticate_admin_request))
