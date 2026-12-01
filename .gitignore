@@ -46,3 +46,6 @@ venv/
 *.sqlite
 *.db
 *.bak
+
+# Budget Hermes mockup export (kept locally, not versioned)
+app-budget-hermes/*.zip
