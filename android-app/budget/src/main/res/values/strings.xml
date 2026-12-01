@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Budget</string>
+    <string name="tab_overview">Aperçu</string>
+    <string name="tab_upcoming">À venir</string>
+    <string name="tab_agent">Agent</string>
+    <string name="coming_soon">Bientôt disponible</string>
+</resources>
