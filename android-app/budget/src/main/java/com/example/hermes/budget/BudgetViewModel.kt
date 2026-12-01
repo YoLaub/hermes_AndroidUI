@@ -9,13 +9,29 @@ import com.example.hermes.budget.agent.MarioClient
 import com.example.hermes.budget.data.BudgetSettings
 import com.example.hermes.budget.data.Connection
 import com.example.hermes.budget.data.ConnectionForm
+import com.example.hermes.budget.overview.BudgetApi
+import com.example.hermes.budget.overview.Month
+import com.example.hermes.budget.overview.Scope
+import com.example.hermes.budget.overview.Summary
 import com.example.hermes.core.model.HermesSseEvent
+import java.time.LocalDate
 import com.example.hermes.core.network.AuthInterceptor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** The overview tab: which month and scope, and what the relay answered. */
+data class OverviewState(
+    val month: Month = Month.of(LocalDate.now()),
+    val scope: Scope = Scope.All,
+    val loading: Boolean = false,
+    val summary: Summary? = null,
+    val problem: Problem? = null,
+) {
+    enum class Problem { NoToken, TokenRejected, Network }
+}
 
 sealed interface AppState {
     data object Loading : AppState
@@ -37,6 +53,11 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _chat = MutableStateFlow(ChatState())
     val chat: StateFlow<ChatState> = _chat
+
+    private var api: BudgetApi? = null
+    private var overviewJob: Job? = null
+    private val _overview = MutableStateFlow(OverviewState())
+    val overview: StateFlow<OverviewState> = _overview
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -133,7 +154,45 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun open(connection: Connection, existing: MarioClient? = null) {
         client = existing ?: MarioClient(connection.webuiUrl, { connection.password }, auth)
+        api = connection.budgetToken?.let { BudgetApi(connection.relayUrl, it) }
+        _overview.value = OverviewState()
         _app.value = AppState.Ready(connection)
+    }
+
+    fun showMonth(month: Month) {
+        _overview.update { it.copy(month = month) }
+        refreshOverview()
+    }
+
+    fun showScope(scope: Scope) {
+        _overview.update { it.copy(scope = scope) }
+        refreshOverview()
+    }
+
+    /** Reloads the overview for the current month and scope; an older request in flight is dropped. */
+    fun refreshOverview() {
+        val relay = api ?: run {
+            _overview.update { it.copy(loading = false, summary = null, problem = OverviewState.Problem.NoToken) }
+            return
+        }
+        val wanted = _overview.value
+        overviewJob?.cancel()
+        _overview.update { it.copy(loading = true, problem = null) }
+        overviewJob = viewModelScope.launch {
+            val result = runCatching { relay.summary(wanted.month, wanted.scope) }
+            _overview.update { state ->
+                result.fold(
+                    onSuccess = { state.copy(loading = false, summary = it, problem = null) },
+                    onFailure = { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        Log.w(TAG, "event=overview_failed reason=${error.javaClass.simpleName}")
+                        val problem = if (error is BudgetApi.TokenRejected) OverviewState.Problem.TokenRejected
+                        else OverviewState.Problem.Network
+                        state.copy(loading = false, summary = null, problem = problem)
+                    },
+                )
+            }
+        }
     }
 
     private suspend fun loadHistory() {

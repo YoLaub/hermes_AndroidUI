@@ -30,7 +30,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.hermes.budget.AppState
 import com.example.hermes.budget.BudgetViewModel
 import com.example.hermes.budget.R
+import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
+import com.example.hermes.budget.ui.overview.OverviewScreen
 import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
@@ -58,6 +60,9 @@ fun BudgetApp(vm: BudgetViewModel = viewModel()) {
 private fun Tabs(vm: BudgetViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.Agent) }
     val chat by vm.chat.collectAsStateWithLifecycle()
+    val overview by vm.overview.collectAsStateWithLifecycle()
+    // Each visit to Aperçu reloads it: Mario may have written since.
+    LaunchedEffect(tab) { if (tab == Tab.Overview) vm.refreshOverview() }
     Scaffold(
         containerColor = BudgetColors.Background,
         bottomBar = {
@@ -77,6 +82,8 @@ private fun Tabs(vm: BudgetViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
+                    vm::editConnection)
+                Tab.Overview -> OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview,
                     vm::editConnection)
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.coming_soon), style = BudgetType.Secondary)
