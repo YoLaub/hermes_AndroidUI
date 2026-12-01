@@ -21,5 +21,8 @@ object ToolNames {
         "budget_query_transactions" to "Lecture des opérations",
     )
 
-    fun label(tool: String): String = labels[tool] ?: labels[tool.substringAfterLast("__")] ?: tool
+    /** Hermes prefixes MCP tools with the server name ("mcp_budget_budget_add_transaction"): match the end. */
+    fun label(tool: String): String =
+        labels.entries.filter { tool == it.key || tool.endsWith("_" + it.key) }.maxByOrNull { it.key.length }?.value
+            ?: tool
 }
