@@ -90,6 +90,16 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 - **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 
+### Codes d'erreur des outils budget
+
+Les outils budget réutilisent `INVALID_ARGUMENTS` (arguments mal formés) et `PROFILE_DENIED` (profil autre que `mario`) de `MOBILE_CONTROL_SPEC.md`, et n'ajoutent que ces trois codes, propres au budget (le protocole `mobile-control/1` n'est pas modifié) :
+
+| Code | Quand |
+|---|---|
+| `BUDGET_NOT_FOUND` | L'opération, la catégorie, le compte ou l'objet visé n'existe pas |
+| `BUDGET_VALIDATION_REQUIRED` | Suppression, fusion ou lot de plus de 10 lignes : rien n'est écrit, la réponse porte l'impact (nombre d'opérations, période, montant) à faire valider dans le chat |
+| `BUDGET_UNDO_REFUSED` | Groupe inconnu, déjà annulé, purgé (90 jours), ou une modification plus récente en dépend |
+
 ### Contexte injecté à chaque classification
 
 La liste des catégories avec leurs descriptions, les règles `category_rule`, et la liste des opérations `to_review` récentes. Quand Hermes doute, il écrit `status = to_review` et pose la question en une phrase avec des réponses rapides (boutons).

@@ -34,7 +34,8 @@ priorité, ne sacrifier aucun des deux sans le dire.
 - Contrat de protocole : `MOBILE_CONTROL_SPEC.md` ; API WebUI : `API_SPEC.md`. Le code
   s'y conforme, pas l'inverse sans accord.
 - Jamais de secret commité (tokens relais, `.env`, keystores) ; les `*.apk` sont ignorés.
-- Les 15 codes d'erreur normalisés du relais sont définis dans la spec : ne pas en inventer.
+- Les codes d'erreur normalisés du relais sont définis dans la spec (`MOBILE_CONTROL_SPEC.md` §3 ; codes budget
+  dans `app-budget-hermes/SPEC-budget-hermes.md` §5) : ne pas en inventer.
 
 ## Commandes
 - App : `cd android-app && ./gradlew test` · `./gradlew assembleDebug`
