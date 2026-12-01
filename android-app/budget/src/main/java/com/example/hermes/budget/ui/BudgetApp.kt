@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -22,7 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.hermes.budget.AppState
+import com.example.hermes.budget.BudgetViewModel
 import com.example.hermes.budget.R
+import com.example.hermes.budget.ui.agent.AgentScreen
+import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
 
@@ -34,8 +41,21 @@ enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
 }
 
 @Composable
-fun BudgetApp() {
+fun BudgetApp(vm: BudgetViewModel = viewModel()) {
+    val app by vm.app.collectAsStateWithLifecycle()
+    when (val state = app) {
+        AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = BudgetColors.Accent)
+        }
+        is AppState.Setup -> SetupScreen(state.form, state.saving, state.failure, vm::save)
+        is AppState.Ready -> Tabs(vm)
+    }
+}
+
+@Composable
+private fun Tabs(vm: BudgetViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.Agent) }
+    val chat by vm.chat.collectAsStateWithLifecycle()
     Scaffold(
         containerColor = BudgetColors.Background,
         bottomBar = {
@@ -51,8 +71,14 @@ fun BudgetApp() {
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.coming_soon), style = BudgetType.Secondary)
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (tab) {
+                Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
+                    vm::editConnection)
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.coming_soon), style = BudgetType.Secondary)
+                }
+            }
         }
     }
 }

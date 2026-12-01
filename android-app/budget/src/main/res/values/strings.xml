@@ -16,4 +16,17 @@
     <string name="setup_error_password">Mot de passe requis</string>
     <string name="setup_save">Se connecter</string>
     <string name="setup_connecting">Connexion…</string>
+    <string name="agent_title">Mario</string>
+    <string name="agent_subtitle">Comptabilité du foyer</string>
+    <string name="agent_working">Mario travaille…</string>
+    <string name="agent_empty">Écris une dépense, une question ou une consigne. Exemple : « 42,50 € de courses chez Carrefour hier ».</string>
+    <string name="agent_placeholder">Écrire à Mario…</string>
+    <string name="agent_send">Envoyer</string>
+    <string name="agent_stop">Arrêter</string>
+    <string name="agent_new_conversation">Nouvelle conversation</string>
+    <string name="agent_settings">Connexion</string>
+    <string name="agent_approval">Mario demande une autorisation</string>
+    <string name="agent_allow">Autoriser</string>
+    <string name="agent_deny">Refuser</string>
+    <string name="agent_error">Problème : %1$s</string>
 </resources>
