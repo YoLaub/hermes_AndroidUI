@@ -11,7 +11,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.example.hermes.budget"
-        minSdk = 24
+        minSdk = 26 // adaptive launcher icon only
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
