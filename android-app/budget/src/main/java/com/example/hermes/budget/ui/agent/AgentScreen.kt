@@ -48,7 +48,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.hermes.budget.R
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import com.example.hermes.budget.agent.ChatState
+import com.example.hermes.budget.agent.InlineMarkdown
 import com.example.hermes.budget.agent.Line
 import com.example.hermes.budget.agent.Pending
 import com.example.hermes.budget.agent.Role
@@ -126,7 +133,7 @@ private fun Bubble(line: Line, typing: Boolean) {
         ) {
             line.tools.forEach { ToolRow(it) }
             if (line.text.isNotEmpty()) {
-                Text(line.text, style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
             } else if (typing && line.tools.isEmpty()) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
             }
@@ -224,4 +231,15 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolea
         }
     }
     Spacer(Modifier.size(0.dp))
+}
+
+/** Mario's inline Markdown as styled text: bold, and code in a monospace face. */
+private fun styled(text: String): AnnotatedString = buildAnnotatedString {
+    InlineMarkdown.parse(text).forEach { span ->
+        when (span.style) {
+            InlineMarkdown.Style.Plain -> append(span.text)
+            InlineMarkdown.Style.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(span.text) }
+            InlineMarkdown.Style.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(span.text) }
+        }
+    }
 }
