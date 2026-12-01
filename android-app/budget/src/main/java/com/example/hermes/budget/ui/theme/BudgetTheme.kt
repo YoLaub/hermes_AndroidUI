@@ -67,13 +67,14 @@ fun BudgetTheme(content: @Composable () -> Unit) {
             secondaryContainer = Color(0xFFDDEEEC),
             onSecondaryContainer = BudgetColors.Accent,
         ),
+        // Material components pick their own content color (white on a filled button): no color in these styles.
         typography = Typography(
-            bodyLarge = BudgetType.Body,
-            bodyMedium = BudgetType.Body,
-            bodySmall = BudgetType.Small,
-            titleLarge = BudgetType.PageTitle,
-            labelMedium = BudgetType.Small,
-            labelLarge = BudgetType.BodyStrong,
+            bodyLarge = BudgetType.Body.copy(color = Color.Unspecified),
+            bodyMedium = BudgetType.Body.copy(color = Color.Unspecified),
+            bodySmall = BudgetType.Small.copy(color = Color.Unspecified),
+            titleLarge = BudgetType.PageTitle.copy(color = Color.Unspecified),
+            labelMedium = BudgetType.Small.copy(color = Color.Unspecified),
+            labelLarge = BudgetType.BodyStrong.copy(color = Color.Unspecified),
         ),
         content = content,
     )
