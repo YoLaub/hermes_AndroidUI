@@ -33,7 +33,11 @@ data class ChatState(
 
     fun answered(): ChatState = copy(pending = null)
 
-    fun on(event: HermesSseEvent): ChatState = when (event) {
+    /**
+     * Once the turn is over (done, end, cancel, error) its content is final: the WebUI keeps streaming the title
+     * generator's tokens on the same stream after `done`, and they must not land in Mario's reply.
+     */
+    fun on(event: HermesSseEvent): ChatState = if (!streaming) this else when (event) {
         is HermesSseEvent.Token -> reply { it.copy(text = it.text + event.text) }
         is HermesSseEvent.ToolStarted ->
             reply { it.copy(tools = it.tools + ToolLine(event.name, event.preview, ToolLine.Status.Running)) }

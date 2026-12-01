@@ -73,6 +73,22 @@ class ChatStateTest {
     }
 
     @Test
+    fun tokensAfterDoneAreIgnored() {
+        // Seen on a device: after `done`, the WebUI streams the title generator's tokens on the same stream.
+        val state = sent.after(
+            HermesSseEvent.Token("OK"),
+            HermesSseEvent.Done(null),
+            HermesSseEvent.Token("French"),
+            HermesSseEvent.Token(" OK-Only Response"),
+            HermesSseEvent.ToolStarted("title", null, null),
+            HermesSseEvent.StreamEnd("s1"),
+        )
+        assertEquals("OK", state.lines.last().text)
+        assertTrue(state.lines.last().tools.isEmpty())
+        assertFalse(state.streaming)
+    }
+
+    @Test
     fun errorsStopStreamingAndAreShown() {
         val state = sent.after(HermesSseEvent.Token("Je "), HermesSseEvent.Error("HTTP 502"))
         assertFalse(state.streaming)
