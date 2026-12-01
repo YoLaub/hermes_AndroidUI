@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 enum class Scope(val wire: String) { All("all"), Checking("checking"), Savings("savings") }
 
@@ -47,6 +48,32 @@ data class Goal(
     @SerialName("due_date") val dueDate: String? = null,
 )
 
+@Serializable
+data class Impact(val rows: Int, val from: String? = null, val to: String? = null, val amount: Long = 0)
+
+/** A write frozen on the relay until the user validates or rejects it (GET /api/budget/pending). */
+@Serializable
+data class PendingValidation(
+    val id: String,
+    val tool: String,
+    val actor: String,
+    val impact: Impact,
+    val question: String = "",
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("expires_at") val expiresAt: String,
+)
+
+/** One group of changes, for a receipt (GET /api/budget/changes). counts: entity -> insert/update/delete -> rows. */
+@Serializable
+data class ChangeGroup(
+    @SerialName("change_group_id") val changeGroupId: String,
+    val actor: String,
+    @SerialName("created_at") val createdAt: String,
+    val undone: Boolean,
+    val counts: Map<String, Map<String, Int>> = emptyMap(),
+    val amount: Long = 0,
+)
+
 /** GET /api/budget/summary (spec §6). Savings-only fields are null in the other scopes, and categories in savings. */
 @Serializable
 data class Summary(
@@ -71,6 +98,21 @@ data class Summary(
 class BudgetApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
     class TokenRejected : IOException("budget token rejected")
 
+    /** The relay refused a write with one of the spec's codes (BUDGET_NOT_FOUND, BUDGET_UNDO_REFUSED...). */
+    class Refused(val code: String, message: String) : IOException("$code: $message")
+
+    @Serializable
+    data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
+
+    @Serializable
+    private data class PendingList(val pending: List<PendingValidation> = emptyList())
+
+    @Serializable
+    private data class ChangeList(val changes: List<ChangeGroup> = emptyList())
+
+    @Serializable
+    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "")
+
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val http = OkHttpClient.Builder()
         .apply { transport?.let(::addInterceptor) }
@@ -84,13 +126,44 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         return json.decodeFromString(Summary.serializer(), get(url.toString()))
     }
 
-    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+    suspend fun pending(): List<PendingValidation> =
+        json.decodeFromString(PendingList.serializer(), get("$relayUrl/api/budget/pending")).pending
+
+    suspend fun changes(since: String): List<ChangeGroup> {
+        val url = "$relayUrl/api/budget/changes".toHttpUrl().newBuilder().addQueryParameter("since", since).build()
+        return json.decodeFromString(ChangeList.serializer(), get(url.toString())).changes
+    }
+
+    /** Runs a frozen write the user validated; it keeps the author that asked for it. */
+    suspend fun confirm(id: String): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), post("$relayUrl/api/budget/confirmations/$id"))
+
+    suspend fun reject(id: String) {
+        post("$relayUrl/api/budget/pending/$id/reject")
+    }
+
+    suspend fun undo(changeGroupId: String) {
+        post("$relayUrl/api/budget/undo/$changeGroupId")
+    }
+
+    private suspend fun get(url: String): String =
+        send(Request.Builder().url(url).header("Authorization", "Bearer $token").get().build())
+
+    private suspend fun post(url: String): String = send(
+        Request.Builder().url(url).header("Authorization", "Bearer $token")
+            .post(ByteArray(0).toRequestBody(null)).build()
+    )
+
+    private suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             when {
                 response.code == 401 -> throw TokenRejected()
-                !response.isSuccessful -> throw IOException("HTTP ${response.code}")
+                !response.isSuccessful -> {
+                    val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
+                    if (error != null && error.errorCode.isNotEmpty()) throw Refused(error.errorCode, error.message)
+                    throw IOException("HTTP ${response.code}")
+                }
                 else -> body
             }
         }

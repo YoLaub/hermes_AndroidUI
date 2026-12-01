@@ -56,4 +56,10 @@
     <string name="overview_network">Le relais ne répond pas.</string>
     <string name="overview_open_settings">Ouvrir la connexion</string>
     <string name="overview_retry">Réessayer</string>
+    <string name="receipt_undo">Annuler</string>
+    <string name="receipt_undone">Annulé</string>
+    <string name="validation_title">À valider : %1$s</string>
+    <string name="validation_expires">Valable jusqu\'à %1$s (UTC). Rien n\'est écrit avant ta validation.</string>
+    <string name="validation_confirm">Valider</string>
+    <string name="validation_reject">Refuser</string>
 </resources>

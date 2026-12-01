@@ -82,7 +82,7 @@ private fun Tabs(vm: BudgetViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection)
+                    vm::editConnection, vm::undo, vm::confirm, vm::reject)
                 Tab.Overview -> OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview,
                     vm::editConnection)
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -15,9 +15,11 @@ class BudgetApiTest {
     private class FakeRelay(private val code: Int, private val body: String) : Interceptor {
         var url: String? = null
         var auth: String? = null
+        var method: String? = null
         override fun intercept(chain: Interceptor.Chain): Response {
             url = chain.request().url.toString()
             auth = chain.request().header("Authorization")
+            method = chain.request().method
             return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("x")
                 .body(body.toResponseBody("application/json".toMediaType())).build()
         }
@@ -61,5 +63,44 @@ class BudgetApiTest {
     fun aRejectedTokenIsItsOwnError() = runTest {
         val result = runCatching { BudgetApi("https://relay.test", "bad", FakeRelay(401, "{}")).summary(Month(2026, 11), Scope.All) }
         assertTrue(result.exceptionOrNull() is BudgetApi.TokenRejected)
+    }
+
+    @Test
+    fun pendingValidationsAreParsed() = runTest {
+        val relay = FakeRelay(200, """{"pending":[{"id":"p1","tool":"budget_reclassify","actor":"hermes",
+            "impact":{"rows":12,"from":"2026-11-01","to":"2026-11-30","amount":-1200},"question":"Reclassify?",
+            "created_at":"2026-12-02T10:00:00+00:00","expires_at":"2026-12-02T10:30:00+00:00"}]}""")
+        val pending = BudgetApi("https://relay.test", "tok", relay).pending().single()
+        assertEquals("https://relay.test/api/budget/pending", relay.url)
+        assertEquals(12, pending.impact.rows)
+    }
+
+    @Test
+    fun changesSinceAGivenTime() = runTest {
+        val relay = FakeRelay(200, """{"changes":[{"change_group_id":"g1","actor":"hermes",
+            "created_at":"2026-12-02T10:00:00+00:00","undone":false,"counts":{"transactions":{"insert":2}},"amount":-300}]}""")
+        val changes = BudgetApi("https://relay.test", "tok", relay).changes("2026-12-02T09:59:00+00:00")
+        assertTrue(relay.url!!.startsWith("https://relay.test/api/budget/changes?since=2026-12-02T09"))
+        assertEquals(2, changes.single().counts["transactions"]!!["insert"])
+    }
+
+    @Test
+    fun confirmRejectAndUndoArePosts() = runTest {
+        val receipt = """{"change_group_id":"g9","rows":12,"summary":"x"}"""
+        val relay = FakeRelay(200, receipt)
+        val api = BudgetApi("https://relay.test", "tok", relay)
+        assertEquals("g9", api.confirm("p1").changeGroupId)
+        assertEquals("POST" to "https://relay.test/api/budget/confirmations/p1", relay.method to relay.url)
+        api.undo("g9")
+        assertEquals("https://relay.test/api/budget/undo/g9", relay.url)
+        api.reject("p1")
+        assertEquals("https://relay.test/api/budget/pending/p1/reject", relay.url)
+    }
+
+    @Test
+    fun aRefusedUndoCarriesTheRelayCode() = runTest {
+        val relay = FakeRelay(409, """{"error_code":"BUDGET_UNDO_REFUSED","message":"a later change modified it"}""")
+        val error = runCatching { BudgetApi("https://relay.test", "tok", relay).undo("g1") }.exceptionOrNull()
+        assertEquals("BUDGET_UNDO_REFUSED", (error as BudgetApi.Refused).code)
     }
 }

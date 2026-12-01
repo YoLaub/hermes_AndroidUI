@@ -15,6 +15,9 @@ import com.example.hermes.budget.overview.Scope
 import com.example.hermes.budget.overview.Summary
 import com.example.hermes.core.model.HermesSseEvent
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import com.example.hermes.core.network.AuthInterceptor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +50,8 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
+    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
+    private var turnSince: String? = null
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -71,6 +76,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                 open(connection)
                 sessionId = settings.sessionId()
                 loadHistory()
+                refreshLedger()
             }
         }
     }
@@ -108,6 +114,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         val mario = client ?: return
         if (text.isBlank() || _chat.value.streaming) return
         _chat.update { it.send(text.trim()) }
+        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
                 val session = sessionId ?: mario.newSession().also {
@@ -123,9 +130,68 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
+                refreshLedger()
             }
         }
     }
+
+    /** Receipts of this turn and writes waiting for validation, from the relay (never from Mario's text). */
+    fun refreshLedger() {
+        val relay = api ?: return
+        val since = turnSince
+        viewModelScope.launch {
+            runCatching {
+                if (since != null) _chat.update { it.withReceipts(relay.changes(since)) }
+                _chat.update { it.withValidations(relay.pending()) }
+            }.onFailure { Log.w(TAG, "event=ledger_failed reason=${it.javaClass.simpleName}") }
+        }
+    }
+
+    fun undo(changeGroupId: String) {
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.undo(changeGroupId) }
+                .onSuccess { _chat.update { it.undone(changeGroupId) } }
+                .onFailure { error -> _chat.update { it.copy(error = refusal(error, "Annulation impossible")) } }
+        }
+    }
+
+    fun confirm(pendingId: String) {
+        val relay = api ?: return
+        val pending = _chat.value.validations.firstOrNull { it.id == pendingId } ?: return
+        viewModelScope.launch {
+            runCatching {
+                val receipt = relay.confirm(pendingId)
+                val group = receipt.changeGroupId?.let { id -> relay.changes(pending.createdAt).firstOrNull { it.changeGroupId == id } }
+                if (group != null) _chat.update { it.confirmed(pendingId, group) }
+                else _chat.update { it.withValidations(it.validations.filterNot { v -> v.id == pendingId }) }
+            }.onFailure { error ->
+                _chat.update { it.copy(error = refusal(error, "Validation impossible")) }
+                refreshLedger()
+            }
+        }
+    }
+
+    fun reject(pendingId: String) {
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.reject(pendingId) }
+            refreshLedger()
+        }
+    }
+
+    private fun refusal(error: Throwable, prefix: String): String = when (error) {
+        is BudgetApi.Refused -> when (error.code) {
+            "BUDGET_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c'est déjà annulé."
+            "BUDGET_NOT_FOUND" -> "$prefix : la demande a expiré ou a déjà été traitée."
+            else -> "$prefix (${error.code})."
+        }
+        is BudgetApi.TokenRejected -> "$prefix : le relais refuse le jeton budget."
+        else -> "$prefix : le relais ne répond pas."
+    }
+
+    private fun relayTime(time: ZonedDateTime): String =
+        time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")) + "+00:00"
 
     fun answer(reply: String) {
         val session = sessionId ?: return
