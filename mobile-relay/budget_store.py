@@ -4,8 +4,10 @@ Its own SQLite file, separate from the relay database: financial data never shar
 Amounts are integer cents. Every write goes through `apply`, which records each row's before/after in change_log
 under one change_group_id, so the whole group can be undone. change_log is kept 90 days.
 """
+import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
@@ -109,11 +111,18 @@ CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
 CREATE TABLE IF NOT EXISTS pending_confirmation (
     id TEXT PRIMARY KEY,
     tool TEXT NOT NULL,
+    actor TEXT NOT NULL CHECK (actor IN ('user', 'hermes')),
     arguments TEXT NOT NULL,
     impact TEXT NOT NULL,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS app_token (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
 );
 """
 
@@ -255,15 +264,15 @@ class BudgetStore:
 
     # ── Pending confirmations ────────────────────────────────────────────────
 
-    def create_pending(self, tool: str, arguments: dict, impact: dict) -> str:
+    def create_pending(self, tool: str, arguments: dict, impact: dict, actor: str = "hermes") -> str:
         """Freezes a write that needs the user's validation; it can be executed once within 30 minutes."""
         pending_id = uuid.uuid4().hex
         now = self._clock()
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO pending_confirmation (id, tool, arguments, impact, created_at, expires_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (pending_id, tool, _dump(arguments), _dump(impact), _iso(now), _iso(now + CONFIRMATION_TTL)),
+                "INSERT INTO pending_confirmation (id, tool, actor, arguments, impact, created_at, expires_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (pending_id, tool, actor, _dump(arguments), _dump(impact), _iso(now), _iso(now + CONFIRMATION_TTL)),
             )
         return pending_id
 
@@ -276,11 +285,31 @@ class BudgetStore:
             ).fetchone()
         if row is None:
             return None
-        return {"tool": row["tool"], "arguments": _load(row["arguments"]), "impact": _load(row["impact"])}
+        return {"tool": row["tool"], "actor": row["actor"], "arguments": _load(row["arguments"]),
+                "impact": _load(row["impact"])}
 
     def mark_pending_used(self, pending_id: str) -> None:
         with self._connect() as conn:
             conn.execute("UPDATE pending_confirmation SET used_at = ? WHERE id = ?", (self._now(), pending_id))
+
+    # ── Budget app token ─────────────────────────────────────────────────────
+
+    def issue_app_token(self) -> str:
+        """A new token for the Budget app; every previous one is revoked. Only its SHA-256 is stored."""
+        token = secrets.token_urlsafe(32)
+        now = self._now()
+        with self._connect() as conn:
+            conn.execute("UPDATE app_token SET revoked_at = ? WHERE revoked_at IS NULL", (now,))
+            conn.execute("INSERT INTO app_token (token_hash, created_at) VALUES (?, ?)", (_sha256(token), now))
+        return token
+
+    def verify_app_token(self, token: str) -> bool:
+        if not token:
+            return False
+        candidate = _sha256(token)
+        with self._connect() as conn:
+            active = [row["token_hash"] for row in conn.execute("SELECT token_hash FROM app_token WHERE revoked_at IS NULL")]
+        return any(secrets.compare_digest(candidate, stored) for stored in active)
 
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:
@@ -420,3 +449,6 @@ def _dump(row: Optional[dict]) -> Optional[str]:
 def _load(text: Optional[str]) -> Optional[dict]:
     return None if text is None else json.loads(text)
 
+
+def _sha256(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()

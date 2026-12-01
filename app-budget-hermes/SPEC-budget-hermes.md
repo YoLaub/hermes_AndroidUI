@@ -124,13 +124,16 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - `GET /transactions?month=&scope=&category=&status=`
 - `GET /categories` et `PATCH /categories/:id` (config, exception à la lecture seule). Une modification crée une entrée `change_log` avec `actor = user`.
 - `POST /categories`, `POST /categories/merge` : mêmes règles de validation que côté agent si plus de 10 opérations.
+- `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).
+- `POST /app-token` : réservé au jeton admin du relais ; délivre le jeton budget de l'appli et révoque le précédent. Seule son empreinte SHA-256 est stockée dans `budget.db`.
+- Erreurs : corps `{"error_code", "message", ...}` ; `INVALID_ARGUMENTS` 400, `BUDGET_NOT_FOUND` 404, `BUDGET_VALIDATION_REQUIRED` et `BUDGET_UNDO_REFUSED` 409 (le 409 de validation porte `confirmation_id` et `impact`).
 - Chat : canal existant du profil Hermes.
 
 ### Règles de calcul
 
 - Les virements internes (`kind = internal_transfer`) sont **exclus** des revenus et des dépenses dans la vue Tous. Dans Courant, afficher « Virements internes exclus : X € vers Épargne ».
 - **Solde Tous** = somme des soldes des comptes.
-- **Vue Épargne** : versements, retraits et intérêts du mois, courbe du solde en fin de mois sur 6 mois, objectifs liés. Pas de répartition par catégorie.
+- **Vue Épargne** : versements, retraits et intérêts du mois, courbe du solde en fin de mois sur 6 mois, objectifs liés. Pas de répartition par catégorie. Versement = virement interne entrant ; retrait = tout montant sortant ; intérêt = toute autre entrée.
 - **Prévision 30 jours** : solde du jour + récurrences connues + dépense variable estimée (moyenne quotidienne des dépenses non récurrentes sur les 3 derniers mois, 24 €/jour dans la maquette). Le point bas est le minimum de la série. Alerte si le minimum est négatif.
 - Arrondi d'affichage des montants de catégories à l'euro, détail à 2 décimales ailleurs.
 
