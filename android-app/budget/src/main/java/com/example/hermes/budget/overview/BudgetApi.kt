@@ -1,0 +1,231 @@
+package com.example.hermes.budget.overview
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+enum class Scope(val wire: String) { All("all"), Checking("checking"), Savings("savings") }
+
+@Serializable
+data class Txn(
+    val id: String,
+    val date: String,
+    val amount: Long,
+    val label: String,
+    @SerialName("category_id") val categoryId: String? = null,
+    val kind: String = "normal",
+    val status: String = "ok",
+    @SerialName("review_hint") val reviewHint: String? = null,
+)
+
+@Serializable
+data class CategorySpend(
+    @SerialName("category_id") val categoryId: String? = null,
+    val name: String? = null,
+    val color: String? = null,
+    val amount: Long,
+    @SerialName("monthly_budget") val monthlyBudget: Long? = null,
+)
+
+@Serializable
+data class Point(val month: String, val balance: Long)
+
+@Serializable
+data class Goal(
+    val id: String,
+    val name: String,
+    @SerialName("target_amount") val targetAmount: Long,
+    @SerialName("saved_amount") val savedAmount: Long = 0,
+    @SerialName("due_date") val dueDate: String? = null,
+)
+
+@Serializable
+data class Category(
+    val id: String,
+    val name: String,
+    val color: String,
+    val description: String = "",
+    @SerialName("monthly_budget") val monthlyBudget: Long? = null,
+    @SerialName("archived") val archivedFlag: Int = 0,
+) {
+    val archived: Boolean get() = archivedFlag != 0
+}
+
+@Serializable
+data class Impact(val rows: Int, val from: String? = null, val to: String? = null, val amount: Long = 0)
+
+/** A write frozen on the relay until the user validates or rejects it (GET /api/budget/pending). */
+@Serializable
+data class PendingValidation(
+    val id: String,
+    val tool: String,
+    val actor: String,
+    val impact: Impact,
+    val question: String = "",
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("expires_at") val expiresAt: String,
+)
+
+/** One group of changes, for a receipt (GET /api/budget/changes). counts: entity -> insert/update/delete -> rows. */
+@Serializable
+data class ChangeGroup(
+    @SerialName("change_group_id") val changeGroupId: String,
+    val actor: String,
+    @SerialName("created_at") val createdAt: String,
+    val undone: Boolean,
+    val counts: Map<String, Map<String, Int>> = emptyMap(),
+    val amount: Long = 0,
+)
+
+/** GET /api/budget/summary (spec §6). Savings-only fields are null in the other scopes, and categories in savings. */
+@Serializable
+data class Summary(
+    val month: String,
+    val scope: String,
+    val balance: Long,
+    val income: Long,
+    val expenses: Long,
+    val net: Long,
+    @SerialName("internal_transfers") val internalTransfers: Long = 0,
+    @SerialName("transaction_count") val transactionCount: Int = 0,
+    val latest: List<Txn> = emptyList(),
+    val categories: List<CategorySpend>? = null,
+    val deposits: Long? = null,
+    val withdrawals: Long? = null,
+    val interest: Long? = null,
+    @SerialName("balance_curve") val balanceCurve: List<Point>? = null,
+    val goals: List<Goal>? = null,
+)
+
+/** The relay's Budget app API, with the budget token. It never sees the WebUI cookie. */
+class BudgetApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
+    class TokenRejected : IOException("budget token rejected")
+
+    /** The relay refused a write with one of the spec's codes (BUDGET_NOT_FOUND, BUDGET_UNDO_REFUSED...). */
+    class Refused(val code: String, message: String, val confirmationId: String? = null, val impact: Impact? = null) :
+        IOException("$code: $message")
+
+    @Serializable
+    private data class CategoryList(val categories: List<Category> = emptyList())
+
+    @Serializable
+    data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
+
+    @Serializable
+    private data class PendingList(val pending: List<PendingValidation> = emptyList())
+
+    @Serializable
+    private data class ChangeList(val changes: List<ChangeGroup> = emptyList())
+
+    @Serializable
+    private data class ErrorBody(
+        @SerialName("error_code") val errorCode: String = "",
+        val message: String = "",
+        @SerialName("confirmation_id") val confirmationId: String? = null,
+        val impact: Impact? = null,
+    )
+
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+    private val http = OkHttpClient.Builder()
+        .apply { transport?.let(::addInterceptor) }
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun summary(month: Month, scope: Scope): Summary {
+        val url = "$relayUrl/api/budget/summary".toHttpUrl().newBuilder()
+            .addQueryParameter("month", month.toString()).addQueryParameter("scope", scope.wire).build()
+        return json.decodeFromString(Summary.serializer(), get(url.toString()))
+    }
+
+    suspend fun pending(): List<PendingValidation> =
+        json.decodeFromString(PendingList.serializer(), get("$relayUrl/api/budget/pending")).pending
+
+    suspend fun changes(since: String): List<ChangeGroup> {
+        val url = "$relayUrl/api/budget/changes".toHttpUrl().newBuilder().addQueryParameter("since", since).build()
+        return json.decodeFromString(ChangeList.serializer(), get(url.toString())).changes
+    }
+
+    /** Runs a frozen write the user validated; it keeps the author that asked for it. */
+    suspend fun confirm(id: String): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), post("$relayUrl/api/budget/confirmations/$id"))
+
+    suspend fun reject(id: String) {
+        post("$relayUrl/api/budget/pending/$id/reject")
+    }
+
+    suspend fun undo(changeGroupId: String) {
+        post("$relayUrl/api/budget/undo/$changeGroupId")
+    }
+
+    suspend fun categories(): List<Category> =
+        json.decodeFromString(CategoryList.serializer(), get("$relayUrl/api/budget/categories")).categories
+
+    /** Category configuration, the app's only direct write (actor user on the relay). */
+    suspend fun createCategory(fields: Map<String, Any?>): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), send(write("$relayUrl/api/budget/categories", "POST", fields)))
+
+    suspend fun updateCategory(id: String, fields: Map<String, Any?>): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), send(write("$relayUrl/api/budget/categories/$id", "PATCH", fields)))
+
+    /** Runs directly up to 10 transactions; above, throws [Refused] with the confirmation to show. */
+    suspend fun mergeCategories(sources: List<String>, target: String): WriteReceipt = json.decodeFromString(
+        WriteReceipt.serializer(),
+        send(write("$relayUrl/api/budget/categories/merge", "POST", mapOf("source_ids" to sources, "target_id" to target))),
+    )
+
+    private fun write(url: String, method: String, fields: Map<String, Any?>): Request {
+        val body = JsonObject(fields.mapValues { (_, value) -> toJson(value) }).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        return Request.Builder().url(url).header("Authorization", "Bearer $token").method(method, body).build()
+    }
+
+    private fun toJson(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is String -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is List<*> -> JsonArray(value.map(::toJson))
+        else -> throw IllegalArgumentException("unsupported JSON value ${value::class.simpleName}")
+    }
+
+    private suspend fun get(url: String): String =
+        send(Request.Builder().url(url).header("Authorization", "Bearer $token").get().build())
+
+    private suspend fun post(url: String): String = send(
+        Request.Builder().url(url).header("Authorization", "Bearer $token")
+            .post(ByteArray(0).toRequestBody(null)).build()
+    )
+
+    private suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            when {
+                response.code == 401 -> throw TokenRejected()
+                !response.isSuccessful -> {
+                    val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
+                    if (error != null && error.errorCode.isNotEmpty()) {
+                        throw Refused(error.errorCode, error.message, error.confirmationId, error.impact)
+                    }
+                    throw IOException("HTTP ${response.code}")
+                }
+                else -> body
+            }
+        }
+    }
+}

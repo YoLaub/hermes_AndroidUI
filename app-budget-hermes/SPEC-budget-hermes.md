@@ -84,7 +84,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 | `undo(change_group_id)` | annule un groupe de modifications |
 | `list_categories`, `query_transactions`, `get_forecast` | lecture |
 | `upsert_account` | crée ou modifie un compte (ajout : aucun outil de la v0 ne créait les comptes) |
-| `confirm(confirmation_id)` | exécute, une seule fois et dans les 30 minutes, l'écriture gelée qu'une validation a présentée |
+| `confirm(confirmation_id)` | réservé à l'appli (route `POST /confirmations/:id`) : exécute, une fois et dans les 30 minutes, l'écriture gelée ; jamais exposé à Mario |
 
 Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transaction`), n'est listé et utilisable que pour le profil `mario`. `get_forecast` arrive avec l'étape 6.
 
@@ -92,7 +92,7 @@ Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transac
 
 - **Écriture directe** puis annulable : ajout d'opération, correction d'une opération, création de catégorie, mise à jour de description.
 - **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
-  Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. Après le « oui », Mario appelle `confirm`. Tant que les boutons Valider / Annuler de l'app (étape 7) n'existent pas, ce « oui » est relayé par Mario dans le chat de l'app ; tout reste annulable 90 jours.
+  Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. **Seul l'utilisateur confirme**, par les boutons Valider / Refuser de l'appli, qui lisent l'impact gelé sur le relais (`GET /pending`) : Mario n'a pas d'outil de confirmation.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 
 ### Codes d'erreur des outils budget
@@ -125,6 +125,8 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - `GET /categories` et `PATCH /categories/:id` (config, exception à la lecture seule). Une modification crée une entrée `change_log` avec `actor = user`.
 - `POST /categories`, `POST /categories/merge` : mêmes règles de validation que côté agent si plus de 10 opérations.
 - `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).
+- `GET /pending` : écritures en attente de validation (impact gelé, question, auteur, expiration) ; `POST /pending/:id/reject` les ferme sans rien écrire.
+- `GET /changes?since=` : groupes de modifications récents (auteur, date, annulé ou non, lignes par entité et opération, effet net sur les montants) ; l'appli en tire les reçus avec Annuler.
 - `POST /app-token` : réservé au jeton admin du relais ; délivre le jeton budget de l'appli et révoque le précédent. Seule son empreinte SHA-256 est stockée dans `budget.db`.
 - Erreurs : corps `{"error_code", "message", ...}` ; `INVALID_ARGUMENTS` 400, `BUDGET_NOT_FOUND` 404, `BUDGET_VALIDATION_REQUIRED` et `BUDGET_UNDO_REFUSED` 409 (le 409 de validation porte `confirmation_id` et `impact`).
 - Chat : canal existant du profil Hermes.

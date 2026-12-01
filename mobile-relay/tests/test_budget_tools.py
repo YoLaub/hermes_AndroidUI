@@ -41,6 +41,11 @@ def add(tools, acc, **kw):
     return call(tools, "budget_add_transaction", **values)
 
 
+def user_confirm(tools, confirmation_id):
+    """Only the user confirms, from the app (actor user); the frozen write keeps its author."""
+    return BudgetTools(tools.store, actor="user").run("budget_confirm", {"confirmation_id": confirmation_id})
+
+
 def rows(n, **kw):
     return [{"date": "2026-11-%02d" % (i + 1), "amount": -100 * (i + 1), "label": f"Ligne {i}", **kw} for i in range(n)]
 
@@ -52,9 +57,17 @@ def test_every_spec_tool_is_exposed_with_a_json_schema():
     assert {"budget_add_transaction", "budget_update_transaction", "budget_add_transactions_from_import",
             "budget_create_category", "budget_update_category", "budget_merge_categories",
             "budget_delete_category", "budget_reclassify", "budget_upsert_recurring", "budget_upsert_goal",
-            "budget_add_category_rule", "budget_undo", "budget_confirm", "budget_list_categories",
+            "budget_add_category_rule", "budget_undo", "budget_list_categories",
             "budget_query_transactions", "budget_upsert_account"} == names
     assert all(tool["inputSchema"]["type"] == "object" and tool["description"] for tool in TOOLS)
+
+
+def test_mario_cannot_confirm_his_own_validation_request(tools, acc):
+    refused = error_of(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.csv",
+                       rows=rows(11))
+    assert "app" in refused.message.lower()
+    denied = error_of(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    assert denied.code == "INVALID_ARGUMENTS" and tools.store.count("transactions") == 0
 
 
 def test_only_mario_may_use_the_budget_tools(tools):
@@ -144,16 +157,17 @@ def test_import_of_more_than_10_rows_needs_validation_and_writes_nothing(tools, 
     assert refused.code == "BUDGET_VALIDATION_REQUIRED" and tools.store.count("transactions") == 0
     impact = refused.payload["impact"]
     assert impact == {"rows": 11, "from": "2026-11-01", "to": "2026-11-11", "amount": -6600}
-    receipt = call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    receipt = user_confirm(tools, refused.payload["confirmation_id"])
     assert receipt["rows"] == 11 and tools.store.count("transactions") == 11
 
 
 def test_a_confirmation_is_used_once(tools, acc):
     refused = error_of(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.csv",
                        rows=rows(11))
-    call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
-    again = error_of(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
-    assert again.code == "BUDGET_NOT_FOUND" and tools.store.count("transactions") == 11
+    user_confirm(tools, refused.payload["confirmation_id"])
+    with pytest.raises(BudgetError) as again:
+        user_confirm(tools, refused.payload["confirmation_id"])
+    assert again.value.code == "BUDGET_NOT_FOUND" and tools.store.count("transactions") == 11
 
 
 def test_delete_category_always_needs_validation_then_reassigns(tools, acc, cat):
@@ -163,7 +177,7 @@ def test_delete_category_always_needs_validation_then_reassigns(tools, acc, cat)
     refused = error_of(tools, "budget_delete_category", id=cat, reassign_to=target)
     assert refused.code == "BUDGET_VALIDATION_REQUIRED"
     assert refused.payload["impact"]["rows"] == 1 and tools.store.get("category", cat) is not None
-    receipt = call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    receipt = user_confirm(tools, refused.payload["confirmation_id"])
     assert tools.store.get("category", cat) is None
     assert tools.store.get("transactions", txn)["category_id"] == target
     call(tools, "budget_undo", change_group_id=receipt["change_group_id"])
@@ -174,7 +188,7 @@ def test_delete_category_to_unclassified_drops_its_rules(tools, acc, cat):
     txn = add(tools, acc, category_id=cat)["id"]
     rule = call(tools, "budget_add_category_rule", match="Carrefour", category_id=cat)["id"]
     refused = error_of(tools, "budget_delete_category", id=cat, reassign_to=None)
-    call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    user_confirm(tools, refused.payload["confirmation_id"])
     assert tools.store.get("transactions", txn)["category_id"] is None
     assert tools.store.get("category_rule", rule) is None
 
@@ -186,7 +200,7 @@ def test_merge_categories_needs_validation_then_moves_everything_to_the_target(t
     add(tools, acc, category_id=other, amount=-2000, date="2026-11-20")
     refused = error_of(tools, "budget_merge_categories", source_ids=[cat, other], target_id=target)
     assert refused.payload["impact"] == {"rows": 2, "from": "2026-10-02", "to": "2026-11-20", "amount": -3000}
-    call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    user_confirm(tools, refused.payload["confirmation_id"])
     assert tools.store.get("category", cat) is None and tools.store.get("category", other) is None
     txns = tools.call("mario", "budget_query_transactions", {"category_id": target})["transactions"]
     assert len(txns) == 2
@@ -206,7 +220,7 @@ def test_reclassify_up_to_10_is_direct_more_needs_validation_on_frozen_rows(tool
     refused = error_of(tools, "budget_reclassify", label_contains="lidl", target_category_id=cat)
     assert refused.code == "BUDGET_VALIDATION_REQUIRED" and refused.payload["impact"]["rows"] == 11
     add(tools, acc, label="LIDL late")  # arrives after the request: not part of what was validated
-    receipt = call(tools, "budget_confirm", confirmation_id=refused.payload["confirmation_id"])
+    receipt = user_confirm(tools, refused.payload["confirmation_id"])
     assert receipt["rows"] == 11
     late = [t for t in tools.call("mario", "budget_query_transactions", {})["transactions"] if t["label"] == "LIDL late"]
     assert late[0]["category_id"] is None

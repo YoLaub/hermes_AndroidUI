@@ -1,5 +1,7 @@
 package com.example.hermes.budget.agent
 
+import com.example.hermes.budget.overview.ChangeGroup
+import com.example.hermes.budget.overview.PendingValidation
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.HermesSseEvent
 
@@ -9,7 +11,14 @@ data class ToolLine(val name: String, val preview: String?, val status: Status) 
     enum class Status { Running, Done, Failed }
 }
 
-data class Line(val role: Role, val text: String, val tools: List<ToolLine> = emptyList())
+data class Receipt(val changeGroupId: String, val group: ChangeGroup, val undone: Boolean = false)
+
+data class Line(
+    val role: Role,
+    val text: String,
+    val tools: List<ToolLine> = emptyList(),
+    val receipts: List<Receipt> = emptyList(),
+)
 
 /** Mario is waiting for the user: a question with quick replies (clarify) or a tool approval. */
 sealed interface Pending {
@@ -26,7 +35,33 @@ data class ChatState(
     val streaming: Boolean = false,
     val pending: Pending? = null,
     val error: String? = null,
+    val validations: List<PendingValidation> = emptyList(),
 ) {
+    /** Attaches Mario's change groups not shown yet to his latest reply, oldest first (the relay sends newest first). */
+    fun withReceipts(groups: List<ChangeGroup>): ChatState {
+        val shown = lines.flatMap { line -> line.receipts.map { it.changeGroupId } }.toSet()
+        val fresh = groups.filter { it.actor == "hermes" && it.changeGroupId !in shown }.reversed()
+        return if (fresh.isEmpty()) this else attach(fresh.map { Receipt(it.changeGroupId, it, it.undone) })
+    }
+
+    fun undone(changeGroupId: String): ChatState = copy(lines = lines.map { line ->
+        line.copy(receipts = line.receipts.map { if (it.changeGroupId == changeGroupId) it.copy(undone = true) else it })
+    })
+
+    /** The relay's list of writes waiting for the user, as is. */
+    fun withValidations(pending: List<PendingValidation>): ChatState = copy(validations = pending)
+
+    fun confirmed(pendingId: String, group: ChangeGroup): ChatState =
+        copy(validations = validations.filterNot { it.id == pendingId }).attach(listOf(Receipt(group.changeGroupId, group)))
+
+    private fun attach(receipts: List<Receipt>): ChatState {
+        val index = lines.indexOfLast { it.role == Role.Mario }
+        if (index < 0) return copy(lines = lines + Line(Role.Mario, "", receipts = receipts))
+        return copy(lines = lines.toMutableList().apply {
+            this[index] = this[index].copy(receipts = this[index].receipts + receipts)
+        })
+    }
+
     fun send(text: String): ChatState =
         copy(lines = lines + Line(Role.User, text) + Line(Role.Mario, ""), streaming = true, pending = null,
             error = null)
@@ -65,7 +100,7 @@ data class ChatState(
 
     private fun finished(): ChatState {
         val last = lines.lastOrNull()
-        val emptyReply = last?.role == Role.Mario && last.text.isEmpty() && last.tools.isEmpty()
+        val emptyReply = last?.role == Role.Mario && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()
         return copy(lines = if (emptyReply) lines.dropLast(1) else lines, streaming = false, pending = null)
     }
 

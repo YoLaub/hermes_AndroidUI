@@ -205,3 +205,19 @@ def test_purge_drops_change_log_older_than_90_days_only(tmp_path):
     assert store.changes(old) == [] and len(store.changes(recent)) == 1
     with pytest.raises(UndoRefused):
         store.undo(old, actor="user")
+
+
+def test_a_budget_file_from_the_first_version_gains_the_new_pending_columns(tmp_path):
+    path = str(tmp_path / "budget.db")
+    old = sqlite3.connect(path)
+    old.execute("""CREATE TABLE pending_confirmation (id TEXT PRIMARY KEY, tool TEXT NOT NULL,
+        actor TEXT NOT NULL, arguments TEXT NOT NULL, impact TEXT NOT NULL, created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL, used_at TEXT)""")
+    old.execute("INSERT INTO pending_confirmation VALUES ('p1', 'budget_reclassify', 'hermes', '{}', '{\"rows\": 12}',"
+                " '2026-12-01T00:00:00+00:00', '2999-01-01T00:00:00+00:00', NULL)")
+    old.commit()
+    old.close()
+    store = BudgetStore(path)
+    [pending] = store.list_pending()
+    assert pending["id"] == "p1" and pending["impact"] == {"rows": 12} and pending["question"] == ""
+    assert store.reject_pending("p1") and store.list_pending() == []

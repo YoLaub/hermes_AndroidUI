@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,9 +49,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.hermes.budget.R
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import com.example.hermes.budget.agent.ChatState
+import com.example.hermes.budget.agent.InlineMarkdown
 import com.example.hermes.budget.agent.Line
 import com.example.hermes.budget.agent.Pending
+import com.example.hermes.budget.agent.Receipt
+import com.example.hermes.budget.agent.Receipts
+import com.example.hermes.budget.overview.PendingValidation
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextDecoration
 import com.example.hermes.budget.agent.Role
 import com.example.hermes.budget.agent.ToolLine
 import com.example.hermes.budget.ui.theme.BudgetColors
@@ -66,6 +79,9 @@ fun AgentScreen(
     onApprove: (String, Boolean) -> Unit,
     onNewConversation: () -> Unit,
     onSettings: () -> Unit,
+    onUndo: (String) -> Unit,
+    onConfirm: (String) -> Unit,
+    onReject: (String) -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -93,8 +109,14 @@ fun AgentScreen(
         ) {
             if (state.lines.isEmpty()) item { Text(stringResource(R.string.agent_empty), style = BudgetType.Secondary) }
             itemsIndexed(state.lines) { index, line ->
-                Bubble(line, typing = state.streaming && index == state.lines.lastIndex)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (line.text.isNotEmpty() || line.tools.isNotEmpty() || line.receipts.isEmpty()) {
+                        Bubble(line, typing = state.streaming && index == state.lines.lastIndex)
+                    }
+                    line.receipts.forEach { ReceiptRow(it, onUndo) }
+                }
             }
+            items(state.validations, key = { it.id }) { ValidationCard(it, onConfirm, onReject) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (val pending = state.pending) {
@@ -126,10 +148,50 @@ private fun Bubble(line: Line, typing: Boolean) {
         ) {
             line.tools.forEach { ToolRow(it) }
             if (line.text.isNotEmpty()) {
-                Text(line.text, style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
             } else if (typing && line.tools.isEmpty()) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
             }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptRow(receipt: Receipt, onUndo: (String) -> Unit) {
+    Row(
+        Modifier.widthIn(max = 340.dp).background(BudgetColors.Surface, RoundedCornerShape(10.dp))
+            .border(1.dp, BudgetColors.Rule, RoundedCornerShape(10.dp)).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(16.dp),
+            tint = if (receipt.undone) BudgetColors.TextSecondary else BudgetColors.Positive)
+        Text(
+            Receipts.describe(receipt.group),
+            style = BudgetType.Small.copy(color = BudgetColors.Text,
+                textDecoration = if (receipt.undone) TextDecoration.LineThrough else null),
+            modifier = Modifier.weight(1f, fill = false).padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+        if (receipt.undone) {
+            Text(stringResource(R.string.receipt_undone), style = BudgetType.Small, modifier = Modifier.padding(end = 10.dp))
+        } else {
+            TextButton(onClick = { onUndo(receipt.changeGroupId) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                Text(stringResource(R.string.receipt_undo))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ValidationCard(validation: PendingValidation, onConfirm: (String) -> Unit, onReject: (String) -> Unit) {
+    Card {
+        Text(stringResource(R.string.validation_title, ToolNames.label(validation.tool)), style = BudgetType.BodyStrong)
+        Text(Receipts.impact(validation.impact), style = BudgetType.Body)
+        Text(stringResource(R.string.validation_expires, validation.expiresAt.substring(11, 16)), style = BudgetType.Small)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onConfirm(validation.id) }, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.validation_confirm)) }
+            OutlinedButton(onClick = { onReject(validation.id) }, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.validation_reject)) }
         }
     }
 }
@@ -224,4 +286,15 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolea
         }
     }
     Spacer(Modifier.size(0.dp))
+}
+
+/** Mario's inline Markdown as styled text: bold, and code in a monospace face. */
+private fun styled(text: String): AnnotatedString = buildAnnotatedString {
+    InlineMarkdown.parse(text).forEach { span ->
+        when (span.style) {
+            InlineMarkdown.Style.Plain -> append(span.text)
+            InlineMarkdown.Style.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(span.text) }
+            InlineMarkdown.Style.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(span.text) }
+        }
+    }
 }

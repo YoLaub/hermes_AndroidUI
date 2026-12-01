@@ -9,13 +9,41 @@ import com.example.hermes.budget.agent.MarioClient
 import com.example.hermes.budget.data.BudgetSettings
 import com.example.hermes.budget.data.Connection
 import com.example.hermes.budget.data.ConnectionForm
+import com.example.hermes.budget.overview.BudgetApi
+import com.example.hermes.budget.overview.Month
+import com.example.hermes.budget.overview.Scope
+import com.example.hermes.budget.overview.Summary
 import com.example.hermes.core.model.HermesSseEvent
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import com.example.hermes.core.network.AuthInterceptor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** The overview tab: which month and scope, and what the relay answered. */
+data class OverviewState(
+    val month: Month = Month.of(LocalDate.now()),
+    val scope: Scope = Scope.All,
+    val loading: Boolean = false,
+    val summary: Summary? = null,
+    val problem: Problem? = null,
+) {
+    enum class Problem { NoToken, TokenRejected, Network }
+}
+
+/** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
+data class CategoriesState(
+    val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
+    val loading: Boolean = false,
+    val busy: Boolean = false,
+    val validation: com.example.hermes.budget.overview.PendingValidation? = null,
+    val message: String? = null,
+)
 
 sealed interface AppState {
     data object Loading : AppState
@@ -31,12 +59,79 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
+    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
+    private var turnSince: String? = null
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
 
     private val _chat = MutableStateFlow(ChatState())
     val chat: StateFlow<ChatState> = _chat
+
+    private var api: BudgetApi? = null
+    private var overviewJob: Job? = null
+    private val _overview = MutableStateFlow(OverviewState())
+    val overview: StateFlow<OverviewState> = _overview
+
+    private val _categories = MutableStateFlow(CategoriesState())
+    val categories: StateFlow<CategoriesState> = _categories
+
+    fun loadCategories() {
+        val relay = api ?: run {
+            _categories.update { it.copy(message = "Ajoute le jeton budget dans la connexion.") }
+            return
+        }
+        _categories.update { it.copy(loading = true, message = null) }
+        viewModelScope.launch {
+            runCatching { relay.categories() }
+                .onSuccess { list -> _categories.update { it.copy(loading = false, categories = list) } }
+                .onFailure { error -> _categories.update { it.copy(loading = false, message = refusal(error, "Chargement impossible")) } }
+        }
+    }
+
+    /** Creates (id null) or updates a category; true when the relay accepted it. */
+    fun saveCategory(id: String?, fields: Map<String, Any?>, done: (Boolean) -> Unit) {
+        val relay = api ?: return done(false)
+        _categories.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { if (id == null) relay.createCategory(fields) else relay.updateCategory(id, fields) }
+            _categories.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Enregistrement impossible") }) }
+            if (result.isSuccess) loadCategories()
+            done(result.isSuccess)
+        }
+    }
+
+    fun mergeCategories(sources: List<String>, target: String, done: (Boolean) -> Unit) {
+        val relay = api ?: return done(false)
+        _categories.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { relay.mergeCategories(sources, target) }
+            val error = result.exceptionOrNull()
+            if (error is BudgetApi.Refused && error.code == "BUDGET_VALIDATION_REQUIRED" && error.confirmationId != null) {
+                val now = relayTime(ZonedDateTime.now(ZoneOffset.UTC))
+                val validation = com.example.hermes.budget.overview.PendingValidation(error.confirmationId,
+                    "budget_merge_categories", "user", error.impact ?: com.example.hermes.budget.overview.Impact(0), "", now,
+                    relayTime(ZonedDateTime.now(ZoneOffset.UTC).plusMinutes(30)))
+                _categories.update { it.copy(busy = false, validation = validation) }
+                done(false)
+                return@launch
+            }
+            _categories.update { it.copy(busy = false, message = error?.let { refusal(it, "Fusion impossible") }) }
+            if (result.isSuccess) loadCategories()
+            done(result.isSuccess)
+        }
+    }
+
+    fun answerMergeValidation(confirm: Boolean) {
+        val relay = api ?: return
+        val validation = _categories.value.validation ?: return
+        _categories.update { it.copy(busy = true, validation = null) }
+        viewModelScope.launch {
+            val result = runCatching { if (confirm) relay.confirm(validation.id) else relay.reject(validation.id) }
+            _categories.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Fusion impossible") }) }
+            loadCategories()
+        }
+    }
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -50,6 +145,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                 open(connection)
                 sessionId = settings.sessionId()
                 loadHistory()
+                refreshLedger()
             }
         }
     }
@@ -87,6 +183,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         val mario = client ?: return
         if (text.isBlank() || _chat.value.streaming) return
         _chat.update { it.send(text.trim()) }
+        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
                 val session = sessionId ?: mario.newSession().also {
@@ -102,9 +199,68 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
+                refreshLedger()
             }
         }
     }
+
+    /** Receipts of this turn and writes waiting for validation, from the relay (never from Mario's text). */
+    fun refreshLedger() {
+        val relay = api ?: return
+        val since = turnSince
+        viewModelScope.launch {
+            runCatching {
+                if (since != null) _chat.update { it.withReceipts(relay.changes(since)) }
+                _chat.update { it.withValidations(relay.pending()) }
+            }.onFailure { Log.w(TAG, "event=ledger_failed reason=${it.javaClass.simpleName}") }
+        }
+    }
+
+    fun undo(changeGroupId: String) {
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.undo(changeGroupId) }
+                .onSuccess { _chat.update { it.undone(changeGroupId) } }
+                .onFailure { error -> _chat.update { it.copy(error = refusal(error, "Annulation impossible")) } }
+        }
+    }
+
+    fun confirm(pendingId: String) {
+        val relay = api ?: return
+        val pending = _chat.value.validations.firstOrNull { it.id == pendingId } ?: return
+        viewModelScope.launch {
+            runCatching {
+                val receipt = relay.confirm(pendingId)
+                val group = receipt.changeGroupId?.let { id -> relay.changes(pending.createdAt).firstOrNull { it.changeGroupId == id } }
+                if (group != null) _chat.update { it.confirmed(pendingId, group) }
+                else _chat.update { it.withValidations(it.validations.filterNot { v -> v.id == pendingId }) }
+            }.onFailure { error ->
+                _chat.update { it.copy(error = refusal(error, "Validation impossible")) }
+                refreshLedger()
+            }
+        }
+    }
+
+    fun reject(pendingId: String) {
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.reject(pendingId) }
+            refreshLedger()
+        }
+    }
+
+    private fun refusal(error: Throwable, prefix: String): String = when (error) {
+        is BudgetApi.Refused -> when (error.code) {
+            "BUDGET_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c'est déjà annulé."
+            "BUDGET_NOT_FOUND" -> "$prefix : la demande a expiré ou a déjà été traitée."
+            else -> "$prefix (${error.code})."
+        }
+        is BudgetApi.TokenRejected -> "$prefix : le relais refuse le jeton budget."
+        else -> "$prefix : le relais ne répond pas."
+    }
+
+    private fun relayTime(time: ZonedDateTime): String =
+        time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")) + "+00:00"
 
     fun answer(reply: String) {
         val session = sessionId ?: return
@@ -133,7 +289,45 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun open(connection: Connection, existing: MarioClient? = null) {
         client = existing ?: MarioClient(connection.webuiUrl, { connection.password }, auth)
+        api = connection.budgetToken?.let { BudgetApi(connection.relayUrl, it) }
+        _overview.value = OverviewState()
         _app.value = AppState.Ready(connection)
+    }
+
+    fun showMonth(month: Month) {
+        _overview.update { it.copy(month = month) }
+        refreshOverview()
+    }
+
+    fun showScope(scope: Scope) {
+        _overview.update { it.copy(scope = scope) }
+        refreshOverview()
+    }
+
+    /** Reloads the overview for the current month and scope; an older request in flight is dropped. */
+    fun refreshOverview() {
+        val relay = api ?: run {
+            _overview.update { it.copy(loading = false, summary = null, problem = OverviewState.Problem.NoToken) }
+            return
+        }
+        val wanted = _overview.value
+        overviewJob?.cancel()
+        _overview.update { it.copy(loading = true, problem = null) }
+        overviewJob = viewModelScope.launch {
+            val result = runCatching { relay.summary(wanted.month, wanted.scope) }
+            _overview.update { state ->
+                result.fold(
+                    onSuccess = { state.copy(loading = false, summary = it, problem = null) },
+                    onFailure = { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        Log.w(TAG, "event=overview_failed reason=${error.javaClass.simpleName}")
+                        val problem = if (error is BudgetApi.TokenRejected) OverviewState.Problem.TokenRejected
+                        else OverviewState.Problem.Network
+                        state.copy(loading = false, summary = null, problem = problem)
+                    },
+                )
+            }
+        }
     }
 
     private suspend fun loadHistory() {

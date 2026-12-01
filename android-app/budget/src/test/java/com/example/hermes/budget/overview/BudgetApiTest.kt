@@ -1,0 +1,136 @@
+package com.example.hermes.budget.overview
+
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The relay's /api/budget routes, against a fake server. */
+class BudgetApiTest {
+    private class FakeRelay(private val code: Int, private val body: String) : Interceptor {
+        var url: String? = null
+        var auth: String? = null
+        var method: String? = null
+        var sent: String? = null
+        override fun intercept(chain: Interceptor.Chain): Response {
+            url = chain.request().url.toString()
+            auth = chain.request().header("Authorization")
+            method = chain.request().method
+            sent = chain.request().body?.let { okio.Buffer().also(it::writeTo).readUtf8() }
+            return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("x")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }
+    }
+
+    private val summaryJson = """
+        {"month":"2026-11","scope":"checking","balance":258751,"income":250000,"expenses":-91249,"net":158751,
+         "internal_transfers":-30000,"transaction_count":5,
+         "latest":[{"id":"t1","account_id":"a","date":"2026-11-12","amount":-1999,"label":"Pharmacie",
+                    "category_id":null,"kind":"normal","source":"hermes","status":"to_review","review_hint":"Santé ?"}],
+         "categories":[{"category_id":"c1","name":"Logement","color":"#2F5FA7","monthly_budget":null,"amount":-85000},
+                       {"category_id":null,"name":null,"color":null,"monthly_budget":null,"amount":-1999}]}
+    """.trimIndent()
+
+    @Test
+    fun summarySendsTheTokenAndParsesEveryField() = runTest {
+        val relay = FakeRelay(200, summaryJson)
+        val summary = BudgetApi("https://relay.test", "tok", relay).summary(Month(2026, 11), Scope.Checking)
+        assertEquals("https://relay.test/api/budget/summary?month=2026-11&scope=checking", relay.url)
+        assertEquals("Bearer tok", relay.auth)
+        assertEquals(258751L, summary.balance)
+        assertEquals(-30000L, summary.internalTransfers)
+        assertEquals("to_review", summary.latest.single().status)
+        assertEquals(null, summary.categories!![1].name)
+    }
+
+    @Test
+    fun theSavingsViewParsesItsOwnFields() = runTest {
+        val json = """{"month":"2026-11","scope":"savings","balance":521250,"income":1250,"expenses":-10000,"net":-8750,
+            "internal_transfers":30000,"transaction_count":3,"latest":[],"deposits":30000,"withdrawals":-10000,
+            "interest":1250,"balance_curve":[{"month":"2026-10","balance":500000},{"month":"2026-11","balance":521250}],
+            "goals":[{"id":"g1","name":"Vacances","target_amount":150000,"saved_amount":30000,"due_date":"2027-06-30"}]}"""
+        val summary = BudgetApi("https://relay.test", "tok", FakeRelay(200, json)).summary(Month(2026, 11), Scope.Savings)
+        assertEquals(30000L, summary.deposits)
+        assertEquals(521250L, summary.balanceCurve!!.last().balance)
+        assertEquals("Vacances", summary.goals!!.single().name)
+        assertEquals(null, summary.categories)
+    }
+
+    @Test
+    fun aRejectedTokenIsItsOwnError() = runTest {
+        val result = runCatching { BudgetApi("https://relay.test", "bad", FakeRelay(401, "{}")).summary(Month(2026, 11), Scope.All) }
+        assertTrue(result.exceptionOrNull() is BudgetApi.TokenRejected)
+    }
+
+    @Test
+    fun pendingValidationsAreParsed() = runTest {
+        val relay = FakeRelay(200, """{"pending":[{"id":"p1","tool":"budget_reclassify","actor":"hermes",
+            "impact":{"rows":12,"from":"2026-11-01","to":"2026-11-30","amount":-1200},"question":"Reclassify?",
+            "created_at":"2026-12-02T10:00:00+00:00","expires_at":"2026-12-02T10:30:00+00:00"}]}""")
+        val pending = BudgetApi("https://relay.test", "tok", relay).pending().single()
+        assertEquals("https://relay.test/api/budget/pending", relay.url)
+        assertEquals(12, pending.impact.rows)
+    }
+
+    @Test
+    fun changesSinceAGivenTime() = runTest {
+        val relay = FakeRelay(200, """{"changes":[{"change_group_id":"g1","actor":"hermes",
+            "created_at":"2026-12-02T10:00:00+00:00","undone":false,"counts":{"transactions":{"insert":2}},"amount":-300}]}""")
+        val changes = BudgetApi("https://relay.test", "tok", relay).changes("2026-12-02T09:59:00+00:00")
+        assertTrue(relay.url!!.startsWith("https://relay.test/api/budget/changes?since=2026-12-02T09"))
+        assertEquals(2, changes.single().counts["transactions"]!!["insert"])
+    }
+
+    @Test
+    fun confirmRejectAndUndoArePosts() = runTest {
+        val receipt = """{"change_group_id":"g9","rows":12,"summary":"x"}"""
+        val relay = FakeRelay(200, receipt)
+        val api = BudgetApi("https://relay.test", "tok", relay)
+        assertEquals("g9", api.confirm("p1").changeGroupId)
+        assertEquals("POST" to "https://relay.test/api/budget/confirmations/p1", relay.method to relay.url)
+        api.undo("g9")
+        assertEquals("https://relay.test/api/budget/undo/g9", relay.url)
+        api.reject("p1")
+        assertEquals("https://relay.test/api/budget/pending/p1/reject", relay.url)
+    }
+
+    @Test
+    fun aRefusedUndoCarriesTheRelayCode() = runTest {
+        val relay = FakeRelay(409, """{"error_code":"BUDGET_UNDO_REFUSED","message":"a later change modified it"}""")
+        val error = runCatching { BudgetApi("https://relay.test", "tok", relay).undo("g1") }.exceptionOrNull()
+        assertEquals("BUDGET_UNDO_REFUSED", (error as BudgetApi.Refused).code)
+    }
+
+    @Test
+    fun categoriesAreListedCreatedAndPatched() = runTest {
+        val relay = FakeRelay(200, """{"categories":[{"id":"c1","name":"Courses","color":"#0E6B68","description":"Supermarché",
+            "monthly_budget":40000,"archived":0}]}""")
+        val api = BudgetApi("https://relay.test", "tok", relay)
+        val category = api.categories().single()
+        assertEquals(40000L, category.monthlyBudget)
+        assertEquals(false, category.archived)
+        api.createCategory(mapOf("name" to "Santé", "color" to "#2F5FA7", "monthly_budget" to null))
+        assertEquals("POST" to "https://relay.test/api/budget/categories", relay.method to relay.url)
+        assertTrue(relay.sent!!.contains("\"monthly_budget\":null") && relay.sent!!.contains("Santé"))
+        api.updateCategory("c1", mapOf("monthly_budget" to 5000L))
+        assertEquals("PATCH" to "https://relay.test/api/budget/categories/c1", relay.method to relay.url)
+        assertTrue(relay.sent!!.contains("\"monthly_budget\":5000"))
+    }
+
+    @Test
+    fun aLargeMergeComesBackAsAValidationToShow() = runTest {
+        val relay = FakeRelay(409, """{"error_code":"BUDGET_VALIDATION_REQUIRED","message":"Merge?","confirmation_id":"p7",
+            "impact":{"rows":14,"from":"2026-10-01","to":"2026-11-30","amount":-12300},"question":"Merge?"}""")
+        val error = runCatching { BudgetApi("https://relay.test", "tok", relay).mergeCategories(listOf("a", "b"), "c") }
+            .exceptionOrNull() as BudgetApi.Refused
+        assertEquals("BUDGET_VALIDATION_REQUIRED", error.code)
+        assertEquals("p7", error.confirmationId)
+        assertEquals(14, error.impact!!.rows)
+        assertTrue(relay.sent!!.contains("\"source_ids\":[\"a\",\"b\"]") && relay.sent!!.contains("\"target_id\":\"c\""))
+    }
+}
