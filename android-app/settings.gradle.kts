@@ -31,3 +31,4 @@ plugins {
 
 rootProject.name = "Hermes"
 include(":app")
+include(":hermes-core")

@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional, Tuple
 
 import aether_chat
+import budget_tools
 import memory_validations
 from aether_observation import ObservationBodyLimit
 from aether_protocol import TOOLS as AETHER_TOOLS
@@ -1210,6 +1211,7 @@ async def mcp_stream_endpoint(request: Request):
                 "id": req_id,
                 "result": {
                     "tools": MCP_TOOLS + AETHER_TOOLS
+                    + (budget_tools.TOOLS if authenticated_profile == budget_tools.BUDGET_PROFILE else [])
                 }
             }
         )
@@ -1217,6 +1219,19 @@ async def mcp_stream_endpoint(request: Request):
     elif method == "tools/call":
         tool_name = params.get("name")
         arguments = params.get("arguments", {})
+
+        if isinstance(tool_name, str) and tool_name.startswith("budget_"):
+            try:
+                result = budget_tools.default_tools().call(authenticated_profile, tool_name, arguments)
+            except budget_tools.BudgetError as error:
+                log_event("budget_tool_call", logging.WARNING, tool=tool_name, profile=authenticated_profile,
+                          outcome=error.code)
+                text = json.dumps(error.payload, ensure_ascii=False) if error.payload else error.message
+                return format_mcp_error(req_id, f"{error.code}: {text}", protocol_version=negotiated_version)
+            log_event("budget_tool_call", tool=tool_name, profile=authenticated_profile, outcome="ok",
+                      rows=result.get("rows"))
+            return format_mcp_response(req_id, json.dumps(result, ensure_ascii=False),
+                                       protocol_version=negotiated_version)
 
         if isinstance(tool_name, str) and tool_name in {tool["name"] for tool in AETHER_TOOLS}:
             try:

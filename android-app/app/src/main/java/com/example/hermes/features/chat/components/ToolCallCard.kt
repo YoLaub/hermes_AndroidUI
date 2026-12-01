@@ -90,9 +90,9 @@ fun ToolCallCard(
                 Spacer(modifier = Modifier.weight(1f))
 
                 // Status & Duration
-                if (toolCall.duration != null) {
+                toolCall.duration?.let { duration ->
                     Text(
-                        text = stringResource(R.string.chat_tool_duration, toolCall.duration),
+                        text = stringResource(R.string.chat_tool_duration, duration),
                         style = MaterialTheme.typography.labelSmall,
                         color = HermesTextMuted,
                         modifier = Modifier.padding(end = 6.dp)

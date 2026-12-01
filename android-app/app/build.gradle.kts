@@ -61,6 +61,9 @@ kotlin {
 }
 
 dependencies {
+  // Shared with the Budget app: auth cookies, SSE chat stream, secret sealing, chat models
+  implementation(project(":hermes-core"))
+
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)

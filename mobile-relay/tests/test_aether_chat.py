@@ -105,3 +105,40 @@ async def test_shutdown_before_task_first_runs_never_leaves_pending(tmp_path, mo
     service.start('avatar', 'john', request_id, 'Salut', lambda: True)
     await service.close()
     assert snapshot('avatar', request_id)['state'] == 'uncertain'
+
+
+@pytest.mark.parametrize('choice', ['allow_once', 'deny'])
+def test_mac_decision_is_bound_to_live_turn_and_approval(client, choice):
+    import server
+    aid = str(uuid4())
+    received = []
+
+    class Upstream:
+        async def turn(self, profile, session, message, *, on_approval, authorized):
+            gate = asyncio.Event()
+            async def respond(decision):
+                received.append(decision)
+                gate.set()
+            yield 'session', 'approval-session'
+            on_approval(aid, 'Action précise', respond)
+            await gate.wait()
+            on_approval(None, None, None)
+            yield 'completed', ''
+
+    server.app.state.aether_chat = ChatService(Upstream())
+    token = pair(client, 'aether')
+    headers = {'Authorization': 'Bearer ' + token, 'X-Aether-Device': 'aether', 'X-Aether-Approval': 'once-v1'}
+    turn = str(uuid4())
+    path = '/api/aether/chat/turn/' + turn
+    assert client.post('/api/aether/chat/send', headers=headers, json={'message':'test','request_id':turn}).is_success
+    for _ in range(30):
+        data = client.get(path, headers=headers).json()
+        if 'approval' in data:
+            break
+    assert data['approval'] == {'id':aid, 'prompt':'Action précise'}
+    def answer(identifier):
+        return client.post(path + '/approval/' + identifier, headers=headers, json={'decision':choice})
+    assert answer(str(uuid4())).status_code == 409
+    assert answer(aid).is_success
+    assert answer(aid).status_code == 409
+    assert received == [choice]

@@ -14,9 +14,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.OutputStream
 
-/** Overrides only the profile of one request; it never changes the signed-in user's current profile. */
-data class RequestProfile(val name: String)
-
 @Serializable data class DocumentSpace(val id: String, val name: String, val profile: String = "")
 @Serializable data class DocumentSpaces(val spaces: List<DocumentSpace> = emptyList())
 @Serializable data class DocumentEntry(val name: String, @SerialName("is_dir") val isDir: Boolean, val size: Long = 0)
