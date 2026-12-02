@@ -7,9 +7,8 @@ swallowed, and no goal_continue event ever reached the client.
 """
 import json
 
-import pytest
-
 import api.goals as goals
+import pytest
 
 
 class _FakeState:
