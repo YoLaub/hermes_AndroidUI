@@ -21,6 +21,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 enum class Scope(val wire: String) { All("all"), Checking("checking"), Savings("savings") }
 
+/** Which transactions of a month to list: all of them, one category's, or the unclassified ones. */
+sealed interface TxnFilter {
+    data object All : TxnFilter
+    data object Unclassified : TxnFilter
+    data class Category(val id: String) : TxnFilter
+}
+
 @Serializable
 data class Txn(
     val id: String,
@@ -148,6 +155,9 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
     data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
 
     @Serializable
+    private data class TxnList(val transactions: List<Txn> = emptyList())
+
+    @Serializable
     private data class PendingList(val pending: List<PendingValidation> = emptyList())
 
     @Serializable
@@ -172,6 +182,21 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         val url = "$relayUrl/api/budget/summary".toHttpUrl().newBuilder()
             .addQueryParameter("month", month.toString()).addQueryParameter("scope", scope.wire).build()
         return json.decodeFromString(Summary.serializer(), get(url.toString()))
+    }
+
+    /** The month's transactions of a scope, most recent first (the relay caps a page at 500). */
+    suspend fun transactions(month: Month, scope: Scope, filter: TxnFilter): List<Txn> {
+        val url = "$relayUrl/api/budget/transactions".toHttpUrl().newBuilder()
+            .addQueryParameter("month", month.toString()).addQueryParameter("scope", scope.wire)
+            .addQueryParameter("limit", "500")
+            .apply {
+                when (filter) {
+                    TxnFilter.All -> Unit
+                    TxnFilter.Unclassified -> addQueryParameter("uncategorized", "true")
+                    is TxnFilter.Category -> addQueryParameter("category", filter.id)
+                }
+            }.build()
+        return json.decodeFromString(TxnList.serializer(), get(url.toString())).transactions
     }
 
     suspend fun forecast(days: Int, scope: Scope = Scope.Checking): Forecast {

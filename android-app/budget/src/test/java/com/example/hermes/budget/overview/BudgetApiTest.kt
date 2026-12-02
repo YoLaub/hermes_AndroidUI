@@ -148,4 +148,17 @@ class BudgetApiTest {
         assertEquals("Salaire", f.upcoming.single().label)
         assertEquals("Vacances", f.goals.single().name)
     }
+
+    @Test
+    fun transactionsOfACategoryOrOfTheUnclassifiedOnes() = runTest {
+        val relay = FakeRelay(200, """{"transactions":[{"id":"t1","date":"2026-11-12","amount":-1999,"label":"Pharmacie"}]}""")
+        val api = BudgetApi("https://relay.test", "tok", relay)
+        val found = api.transactions(Month(2026, 11), Scope.Checking, TxnFilter.Category("c1"))
+        assertEquals("https://relay.test/api/budget/transactions?month=2026-11&scope=checking&limit=500&category=c1", relay.url)
+        assertEquals("Pharmacie", found.single().label)
+        api.transactions(Month(2026, 11), Scope.All, TxnFilter.Unclassified)
+        assertEquals("https://relay.test/api/budget/transactions?month=2026-11&scope=all&limit=500&uncategorized=true", relay.url)
+        api.transactions(Month(2026, 11), Scope.All, TxnFilter.All)
+        assertEquals("https://relay.test/api/budget/transactions?month=2026-11&scope=all&limit=500", relay.url)
+    }
 }

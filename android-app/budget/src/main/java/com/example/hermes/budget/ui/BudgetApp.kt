@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
 import com.example.hermes.budget.ui.categories.CategoriesScreen
 import com.example.hermes.budget.ui.overview.OverviewScreen
+import com.example.hermes.budget.ui.transactions.TransactionsScreen
 import com.example.hermes.budget.ui.upcoming.UpcomingScreen
 import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
@@ -65,8 +66,11 @@ private fun Tabs(vm: BudgetViewModel) {
     val overview by vm.overview.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
+    val transactions by vm.transactions.collectAsStateWithLifecycle()
     var showCategories by rememberSaveable { mutableStateOf(false) }
-    if (showCategories) {
+    if (transactions != null) {
+        androidx.activity.compose.BackHandler { vm.closeTransactions() }
+    } else if (showCategories) {
         androidx.activity.compose.BackHandler { showCategories = false; vm.refreshOverview() }
     }
     // Each visit to Aperçu reloads it: Mario may have written since.
@@ -94,12 +98,16 @@ private fun Tabs(vm: BudgetViewModel) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri)
-                Tab.Overview -> if (showCategories) {
+                Tab.Overview -> if (transactions != null) {
+                    TransactionsScreen(transactions!!, onBack = vm::closeTransactions, onRetry = vm::refreshTransactions,
+                        onSettings = vm::editConnection)
+                } else if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)
                 } else {
                     OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview, vm::editConnection,
-                        onManageCategories = { showCategories = true; vm.loadCategories() })
+                        onManageCategories = { showCategories = true; vm.loadCategories() },
+                        onOpenTransactions = vm::openTransactions)
                 }
                 Tab.Upcoming -> UpcomingScreen(upcoming, vm::refreshUpcoming, vm::editConnection)
             }

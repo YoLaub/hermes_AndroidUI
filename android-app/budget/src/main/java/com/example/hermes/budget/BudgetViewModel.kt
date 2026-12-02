@@ -53,6 +53,17 @@ data class UpcomingState(
     val problem: OverviewState.Problem? = null,
 )
 
+/** The list behind "Tout voir" or a category of Aperçu: the month's transactions of one filter. */
+data class TransactionsState(
+    val filter: com.example.hermes.budget.overview.TxnFilter,
+    val title: String,
+    val month: Month,
+    val scope: Scope,
+    val loading: Boolean = true,
+    val items: List<com.example.hermes.budget.overview.Txn> = emptyList(),
+    val problem: OverviewState.Problem? = null,
+)
+
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
     val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
@@ -107,6 +118,48 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                     _upcoming.value = UpcomingState(problem = if (error is BudgetApi.TokenRejected)
                         OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
                 }
+        }
+    }
+
+    private var transactionsJob: Job? = null
+    private val _transactions = MutableStateFlow<TransactionsState?>(null)
+    val transactions: StateFlow<TransactionsState?> = _transactions
+
+    /** Opens the list for the overview's current month and scope. */
+    fun openTransactions(filter: com.example.hermes.budget.overview.TxnFilter, title: String) {
+        val shown = _overview.value
+        _transactions.value = TransactionsState(filter, title, shown.month, shown.scope)
+        refreshTransactions()
+    }
+
+    fun closeTransactions() {
+        transactionsJob?.cancel()
+        _transactions.value = null
+    }
+
+    fun refreshTransactions() {
+        val wanted = _transactions.value ?: return
+        val relay = api ?: run {
+            _transactions.value = wanted.copy(loading = false, problem = OverviewState.Problem.NoToken)
+            return
+        }
+        transactionsJob?.cancel()
+        _transactions.value = wanted.copy(loading = true, problem = null)
+        transactionsJob = viewModelScope.launch {
+            val result = runCatching { relay.transactions(wanted.month, wanted.scope, wanted.filter) }
+            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) return@launch
+            _transactions.update { state ->
+                state?.let {
+                    result.fold(
+                        onSuccess = { items -> it.copy(loading = false, items = items) },
+                        onFailure = { error ->
+                            Log.w(TAG, "event=transactions_failed reason=${error.javaClass.simpleName}")
+                            it.copy(loading = false, problem = if (error is BudgetApi.TokenRejected)
+                                OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
+                        },
+                    )
+                }
+            }
         }
     }
 

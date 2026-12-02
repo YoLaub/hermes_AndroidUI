@@ -51,6 +51,7 @@ import com.example.hermes.budget.overview.Ring
 import com.example.hermes.budget.overview.Scope
 import com.example.hermes.budget.overview.Summary
 import com.example.hermes.budget.overview.Txn
+import com.example.hermes.budget.overview.TxnFilter
 import com.example.hermes.budget.ui.Money
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
@@ -64,6 +65,7 @@ fun OverviewScreen(
     onRetry: () -> Unit,
     onSettings: () -> Unit,
     onManageCategories: () -> Unit,
+    onOpenTransactions: (TxnFilter, String) -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -76,7 +78,7 @@ fun OverviewScreen(
             state.summary == null -> Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = BudgetColors.Accent)
             }
-            else -> Content(state.summary, onManageCategories)
+            else -> Content(state.summary, onManageCategories, onOpenTransactions)
         }
     }
 }
@@ -115,7 +117,7 @@ private fun ScopeFilter(scope: Scope, onScope: (Scope) -> Unit) {
 }
 
 @Composable
-private fun Content(summary: Summary, onManageCategories: () -> Unit) {
+private fun Content(summary: Summary, onManageCategories: () -> Unit, onOpen: (TxnFilter, String) -> Unit) {
     Card {
         Text(stringResource(R.string.overview_balance), style = BudgetType.Secondary)
         Text(Money.format(summary.balance, signed = false), style = BudgetType.KeyFigure)
@@ -131,10 +133,12 @@ private fun Content(summary: Summary, onManageCategories: () -> Unit) {
                 style = BudgetType.Small)
         }
     }
-    summary.categories?.let { Categories(it, onManageCategories) }
+    summary.categories?.let { Categories(it, onManageCategories, onOpen) }
     summary.balanceCurve?.let { Curve(it) }
     summary.goals?.takeIf { it.isNotEmpty() }?.let { Goals(it) }
-    Latest(summary.latest.take(if (summary.scope == Scope.Savings.wire) 2 else 3), summary.transactionCount)
+    val allTitle = stringResource(R.string.transactions_all)
+    Latest(summary.latest.take(if (summary.scope == Scope.Savings.wire) 2 else 3), summary.transactionCount,
+        onSeeAll = { onOpen(TxnFilter.All, allTitle) })
 }
 
 @Composable
@@ -151,7 +155,7 @@ private fun Flows(items: List<Pair<Int, Long>>) {
 }
 
 @Composable
-private fun Categories(spending: List<CategorySpend>, onManage: () -> Unit) {
+private fun Categories(spending: List<CategorySpend>, onManage: () -> Unit, onOpen: (TxnFilter, String) -> Unit) {
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.overview_categories), style = BudgetType.BodyStrong, modifier = Modifier.weight(1f))
@@ -176,13 +180,19 @@ private fun Categories(spending: List<CategorySpend>, onManage: () -> Unit) {
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val unclassified = stringResource(R.string.overview_unclassified)
                 spending.forEach { category ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val name = category.name ?: unclassified
+                    val filter = category.categoryId?.let { TxnFilter.Category(it) } ?: TxnFilter.Unclassified
+                    Row(Modifier.heightIn(min = 32.dp).clickable { onOpen(filter, name) },
+                        verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).background(parse(category.color ?: Ring.UNCLASSIFIED_COLOR), CircleShape))
                         Spacer(Modifier.width(8.dp))
-                        Text(category.name ?: stringResource(R.string.overview_unclassified), style = BudgetType.Body,
+                        Text(name, style = BudgetType.Body,
                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(Money.formatWhole(category.amount), style = BudgetType.Body)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                            tint = BudgetColors.TextSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -237,25 +247,35 @@ private fun Goals(goals: List<Goal>) {
 }
 
 @Composable
-private fun Latest(transactions: List<Txn>, count: Int) {
+private fun Latest(transactions: List<Txn>, count: Int, onSeeAll: () -> Unit) {
     Card {
-        Row {
-            Text(stringResource(R.string.overview_latest), style = BudgetType.BodyStrong, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.overview_count, count), style = BudgetType.Small)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.overview_latest), style = BudgetType.BodyStrong)
+                Text(stringResource(R.string.overview_count, count), style = BudgetType.Small)
+            }
+            if (count > 0) TextButton(onClick = onSeeAll) { Text(stringResource(R.string.overview_see_all)) }
         }
         if (transactions.isEmpty()) Text(stringResource(R.string.overview_no_transaction), style = BudgetType.Secondary)
-        transactions.forEach { txn ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(txn.label, style = BudgetType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(txn.date.split("-").reversed().joinToString("/"), style = BudgetType.Small)
-                        if (txn.status == "to_review") ReviewBadge()
-                    }
-                }
-                Text(Money.format(txn.amount), style = BudgetType.BodyStrong.copy(color = amountColor(txn.amount)))
+        transactions.forEach { TxnRow(it) }
+    }
+}
+
+/** One transaction: label, date, "À vérifier" badge and hint, signed amount. */
+@Composable
+internal fun TxnRow(txn: Txn) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(txn.label, style = BudgetType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(txn.date.split("-").reversed().joinToString("/"), style = BudgetType.Small)
+                if (txn.status == "to_review") ReviewBadge()
+            }
+            if (txn.status == "to_review" && !txn.reviewHint.isNullOrBlank()) {
+                Text(txn.reviewHint, style = BudgetType.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+        Text(Money.format(txn.amount), style = BudgetType.BodyStrong.copy(color = amountColor(txn.amount)))
     }
 }
 
@@ -267,7 +287,7 @@ private fun ReviewBadge() {
 }
 
 @Composable
-private fun ProblemCard(problem: OverviewState.Problem, onRetry: () -> Unit, onSettings: () -> Unit) {
+internal fun ProblemCard(problem: OverviewState.Problem, onRetry: () -> Unit, onSettings: () -> Unit) {
     Card {
         val (message, action) = when (problem) {
             OverviewState.Problem.NoToken -> R.string.overview_no_token to R.string.overview_open_settings
@@ -282,7 +302,7 @@ private fun ProblemCard(problem: OverviewState.Problem, onRetry: () -> Unit, onS
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(BudgetColors.Surface, RoundedCornerShape(12.dp))
             .border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp)).padding(16.dp),
