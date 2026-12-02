@@ -89,6 +89,14 @@ def test_summary_transactions_and_categories(client, app_auth, store, account):
     assert [c["name"] for c in cats] == ["Courses"]
 
 
+def test_forecast_route(client, app_auth, store, account):
+    insert(store, "recurring", label="Salaire", amount=250000, day_of_month=28, account_id=account)
+    f = client.get("/api/budget/forecast", params={"days": 10}, headers=app_auth).json()
+    assert len(f["series"]) == 11 and f["scope"] == "checking"
+    assert client.get("/api/budget/forecast", params={"days": 0}, headers=app_auth).status_code == 400
+    assert client.get("/api/budget/forecast").status_code == 401
+
+
 def test_bad_query_is_400(client, app_auth):
     assert client.get("/api/budget/summary", params={"month": "2026-13"}, headers=app_auth).status_code == 400
     assert client.get("/api/budget/summary", params={"scope": "credit"}, headers=app_auth).status_code == 400

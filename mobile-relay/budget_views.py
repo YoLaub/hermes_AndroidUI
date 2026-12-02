@@ -5,6 +5,7 @@ incoming internal transfers, withdrawals are any outgoing amount, interest is an
 """
 import calendar
 import re
+from datetime import date, timedelta
 from typing import Optional
 
 from budget_store import BudgetStore
@@ -42,6 +43,13 @@ def _balance(store: BudgetStore, accounts: list, on: str) -> int:
     ids = [a["id"] for a in accounts]
     moves = store.find_transactions(account_ids=ids, date_to=on)
     return sum(a["opening_balance"] for a in accounts) + sum(t["amount"] for t in moves)
+
+
+def accounts(store: BudgetStore) -> list:
+    """Every account with its balance today (future-dated transactions excluded)."""
+    today = store.today()
+    return [{"id": a["id"], "name": a["name"], "type": a["type"], "balance": _balance(store, [a], today)}
+            for a in store.rows("account")]
 
 
 def summary(store: BudgetStore, month: Optional[str] = None, scope: str = "all") -> dict:
@@ -93,3 +101,66 @@ def transactions(store: BudgetStore, month: Optional[str] = None, scope: str = "
         month = _month(store, month)
     ids = [a["id"] for a in _accounts(store, scope)]
     return store.find_transactions(account_ids=ids, month=month, category_id=category, status=status, limit=limit)
+
+
+FORECAST_MAX_DAYS = 366
+HISTORY_DAYS = 90
+
+
+def forecast(store: BudgetStore, days: int = 30, scope: str = "checking") -> dict:
+    """Day-by-day balance from today (spec §6): today's balance, plus known future-dated transactions and active
+    recurring items on their day (a day_of_month past the month's end falls on its last day), minus the estimated
+    variable spending each day. That estimate is the daily average of non-recurring spending over the last 90 days,
+    or over the days the history really covers when it is shorter. A spending is recurring when its label contains
+    the label of an active recurring item of the scope. The low point is the first day of the minimum."""
+    if not 1 <= days <= FORECAST_MAX_DAYS:
+        raise ValueError(f"days must be between 1 and {FORECAST_MAX_DAYS}")
+    accounts = _accounts(store, scope)
+    ids = [a["id"] for a in accounts]
+    today = date.fromisoformat(store.today())
+    recurring = [r for r in store.rows("recurring") if r["active"] and r["account_id"] in ids]
+    daily = _daily_variable_spend(store, ids, recurring, today)
+
+    future = {}
+    for t in store.find_transactions(account_ids=ids, date_from=(today + timedelta(days=1)).isoformat(),
+                                     date_to=(today + timedelta(days=days)).isoformat()):
+        future[t["date"]] = future.get(t["date"], 0) + t["amount"]
+
+    balance = _balance(store, accounts, today.isoformat())
+    series = [{"date": today.isoformat(), "balance": balance}]
+    upcoming = []
+    for offset in range(1, days + 1):
+        day = today + timedelta(days=offset)
+        for item in recurring:
+            if _falls_on(item["day_of_month"], day):
+                balance += item["amount"]
+                upcoming.append({"date": day.isoformat(), "label": item["label"], "amount": item["amount"],
+                                 "category_id": item["category_id"], "recurring_id": item["id"]})
+        balance += future.get(day.isoformat(), 0) - daily
+        series.append({"date": day.isoformat(), "balance": balance})
+
+    low = min(series, key=lambda p: p["balance"])  # min keeps the first of equal values
+    return {
+        "scope": scope, "today": today.isoformat(), "days": days, "series": series,
+        "end_balance": series[-1]["balance"], "low_point": low, "overdraft": low["balance"] < 0,
+        "daily_variable_spend": daily, "upcoming": upcoming,
+        "goals": store.rows("goal"),
+    }
+
+
+def _falls_on(day_of_month: int, day: date) -> bool:
+    last = calendar.monthrange(day.year, day.month)[1]
+    return day.day == min(day_of_month, last)
+
+
+def _daily_variable_spend(store: BudgetStore, ids: list, recurring: list, today: date) -> int:
+    start = today - timedelta(days=HISTORY_DAYS - 1)
+    history = store.find_transactions(account_ids=ids, date_from=start.isoformat(), date_to=today.isoformat())
+    if not history:
+        return 0
+    first = min(date.fromisoformat(t["date"]) for t in history)
+    covered = (today - first).days + 1
+    labels = [r["label"].lower() for r in recurring if r["label"].strip()]
+    spent = sum(-t["amount"] for t in history if t["kind"] == "normal" and t["amount"] < 0
+                and not any(label in t["label"].lower() for label in labels))
+    return round(spent / covered)

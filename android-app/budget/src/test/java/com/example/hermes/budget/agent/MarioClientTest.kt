@@ -1,5 +1,6 @@
 package com.example.hermes.budget.agent
 
+import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.core.network.AuthInterceptor
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -73,6 +74,28 @@ class MarioClientTest {
         assertTrue(body.contains("\"session_id\":\"s1\"") && body.contains("\"profile\":\"mario\""))
         assertTrue(body.contains("Ajoute 42,50 € de courses"))
         assertTrue(cookie!!.contains("hermes_profile=mario"))
+    }
+
+    @Test
+    fun aFileIsUploadedToTheSessionAsMario() = runTest {
+        fake.replies += 200 to """{"filename":"ticket.jpg","path":"/att/s1/ticket.jpg","size":3,"mime":"image/jpeg","is_image":true}"""
+        val upload = client.upload("s1", "ticket.jpg", byteArrayOf(1, 2, 3), "image/jpeg")
+        assertEquals("/att/s1/ticket.jpg", upload.path)
+        assertTrue(upload.isImage)
+        val (path, cookie, body) = fake.seen.single()
+        assertEquals("/api/upload", path)
+        assertTrue(body.contains("name=\"session_id\"") && body.contains("filename=\"ticket.jpg\""))
+        assertTrue(cookie!!.contains("hermes_profile=mario"))
+    }
+
+    @Test
+    fun aTurnCarriesItsAttachmentsAndNamesNonImagesInTheText() = runTest {
+        fake.replies += 200 to """{"stream_id":"st1"}"""
+        val statement = ChatAttachment("releve.csv", "/att/s1/releve.csv", "text/csv", 10, false)
+        client.start("s1", "Importe ce relevé", listOf(statement))
+        val body = fake.seen.single().third
+        assertTrue(body.contains("\"attachments\":[{\"filename\":\"releve.csv\",\"path\":\"/att/s1/releve.csv\""))
+        assertTrue(body.contains("Importe ce relevé\\n\\n[Attached files: /att/s1/releve.csv]"))
     }
 
     @Test

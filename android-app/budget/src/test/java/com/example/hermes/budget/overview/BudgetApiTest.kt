@@ -133,4 +133,19 @@ class BudgetApiTest {
         assertEquals(14, error.impact!!.rows)
         assertTrue(relay.sent!!.contains("\"source_ids\":[\"a\",\"b\"]") && relay.sent!!.contains("\"target_id\":\"c\""))
     }
+
+    @Test
+    fun theForecastIsParsed() = runTest {
+        val relay = FakeRelay(200, """{"scope":"checking","today":"2026-11-20","days":30,
+            "series":[{"date":"2026-11-20","balance":80000},{"date":"2026-11-21","balance":79700}],
+            "end_balance":79700,"low_point":{"date":"2026-11-21","balance":79700},"overdraft":false,
+            "daily_variable_spend":300,"upcoming":[{"date":"2026-11-28","label":"Salaire","amount":250000,
+            "category_id":null,"recurring_id":"r1"}],"goals":[{"id":"g1","name":"Vacances","target_amount":150000,
+            "saved_amount":30000,"due_date":null,"account_id":"a","created_at":"x","updated_at":"x"}]}""")
+        val f = BudgetApi("https://relay.test", "tok", relay).forecast(30)
+        assertEquals("https://relay.test/api/budget/forecast?days=30&scope=checking", relay.url)
+        assertEquals(79700L, f.lowPoint.balance)
+        assertEquals("Salaire", f.upcoming.single().label)
+        assertEquals("Vacances", f.goals.single().name)
+    }
 }

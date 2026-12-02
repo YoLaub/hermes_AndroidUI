@@ -1,6 +1,7 @@
 package com.example.hermes.budget.agent
 
 import com.example.hermes.core.model.ApprovalPayload
+import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.ClarifyPayload
 import com.example.hermes.core.model.HermesSseEvent
@@ -108,5 +109,39 @@ class ChatStateTest {
         ))
         assertEquals(listOf(Role.User to "Bonjour", Role.Mario to "Bonjour Yoann"), state.lines.map { it.role to it.text })
         assertFalse(state.streaming)
+    }
+
+    private val ticket = ChatAttachment("ticket.jpg", "/att/s1/ticket.jpg", "image/jpeg", 3, true)
+    private val statement = ChatAttachment("releve.csv", "/att/s1/releve.csv", "text/csv", 10, false)
+
+    @Test
+    fun attachmentsWaitInTheComposerThenGoWithTheMessage() {
+        val drafted = ChatState().uploadStarted().attached(ticket).uploadStarted().attached(statement)
+        assertEquals(listOf(ticket, statement), drafted.attachments)
+        assertFalse(drafted.uploading)
+        val removed = drafted.detached(statement.path)
+        assertEquals(listOf(ticket), removed.attachments)
+        val sent = removed.send("Mon ticket")
+        assertEquals(listOf("ticket.jpg"), sent.lines[0].files)
+        assertTrue(sent.attachments.isEmpty())
+    }
+
+    @Test
+    fun aFailedUploadSaysWhyAndKeepsTheDraft() {
+        val state = ChatState().attached(ticket).uploadStarted().uploadFailed("Fichier trop volumineux (max 20 Mo)")
+        assertFalse(state.uploading)
+        assertEquals("Fichier trop volumineux (max 20 Mo)", state.error)
+        assertEquals(listOf(ticket), state.attachments)
+    }
+
+    @Test
+    fun historyShowsTheFilesWithoutTheTechnicalSuffix() {
+        val state = ChatState.fromHistory(listOf(
+            ChatMessage(role = "user", content = "Importe\n\n[Attached files: /att/s1/releve.csv]",
+                attachments = listOf(statement)),
+            ChatMessage(role = "user", content = "I've uploaded 1 file(s): ticket.jpg", attachments = listOf(ticket)),
+        ))
+        assertEquals(listOf("Importe" to listOf("releve.csv"), "" to listOf("ticket.jpg")),
+            state.lines.map { it.text to it.files })
     }
 }

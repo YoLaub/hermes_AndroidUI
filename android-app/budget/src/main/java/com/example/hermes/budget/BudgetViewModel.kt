@@ -1,6 +1,16 @@
 package com.example.hermes.budget
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import com.example.hermes.features.chat.MAX_ATTACHMENT_BYTES
+import com.example.hermes.features.chat.attachmentSizeError
+import com.example.hermes.features.chat.resolveAttachmentMime
+import com.example.hermes.features.chat.toChatAttachment
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -35,6 +45,13 @@ data class OverviewState(
 ) {
     enum class Problem { NoToken, TokenRejected, Network }
 }
+
+/** The À venir tab: the relay's forecast or the problem that prevented it. */
+data class UpcomingState(
+    val forecast: com.example.hermes.budget.overview.Forecast? = null,
+    val loading: Boolean = false,
+    val problem: OverviewState.Problem? = null,
+)
 
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
@@ -72,6 +89,26 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private var overviewJob: Job? = null
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+
+    private val _upcoming = MutableStateFlow(UpcomingState())
+    val upcoming: StateFlow<UpcomingState> = _upcoming
+
+    fun refreshUpcoming() {
+        val relay = api ?: run {
+            _upcoming.value = UpcomingState(problem = OverviewState.Problem.NoToken)
+            return
+        }
+        _upcoming.update { it.copy(loading = true, problem = null) }
+        viewModelScope.launch {
+            runCatching { relay.forecast(30) }
+                .onSuccess { f -> _upcoming.value = UpcomingState(forecast = f) }
+                .onFailure { error ->
+                    Log.w(TAG, "event=forecast_failed reason=${error.javaClass.simpleName}")
+                    _upcoming.value = UpcomingState(problem = if (error is BudgetApi.TokenRejected)
+                        OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
+                }
+        }
+    }
 
     private val _categories = MutableStateFlow(CategoriesState())
     val categories: StateFlow<CategoriesState> = _categories
@@ -179,18 +216,78 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         _app.value = AppState.Setup(ConnectionForm(c.webuiUrl, c.relayUrl, c.password, c.budgetToken.orEmpty()))
     }
 
+    /** Reads a picked file or photo, then uploads it to Mario's session; it waits in the composer until sent. */
+    fun attach(uri: Uri) {
+        val mario = client ?: return
+        if (_chat.value.uploading || _chat.value.streaming) return
+        _chat.update { it.uploadStarted() }
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { readPicked(uri) }
+                if (file == null) {
+                    _chat.update { it.uploadFailed("Fichier illisible") }
+                    return@launch
+                }
+                attachmentSizeError(file.size)?.let { reason ->
+                    _chat.update { it.uploadFailed(reason) }
+                    return@launch
+                }
+                val upload = mario.upload(session(mario), file.name, file.bytes, file.mime)
+                _chat.update { it.attached(upload.toChatAttachment()) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=upload_failed reason=${e.javaClass.simpleName}")
+                _chat.update { it.uploadFailed("Envoi du fichier impossible") }
+            }
+        }
+    }
+
+    fun detach(path: String) = _chat.update { it.detached(path) }
+
+    /** Where the camera writes a receipt photo before it is attached (shared through the FileProvider). */
+    fun newPhotoUri(): Uri {
+        val context = getApplication<Application>()
+        val dir = java.io.File(context.cacheDir, "photos").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() } // photos are uploaded right away; keep none on the phone
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val photo = java.io.File(dir, "ticket-$stamp.jpg")
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+    }
+
+    /** [bytes] stay empty when the declared [size] is already over the limit: the file is not read at all. */
+    private class Picked(val name: String, val mime: String, val bytes: ByteArray, val size: Long)
+
+    private fun readPicked(uri: Uri): Picked? {
+        val resolver = getApplication<Application>().contentResolver
+        var name = "fichier"
+        var size = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val mime = resolveAttachmentMime(resolver.getType(uri))
+        if (size > MAX_ATTACHMENT_BYTES) return Picked(name, mime, ByteArray(0), size)
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.isEmpty()) return null
+        return Picked(name, mime, bytes, bytes.size.toLong())
+    }
+
+    private suspend fun session(mario: MarioClient): String = sessionId ?: mario.newSession().also {
+        sessionId = it
+        settings.saveSessionId(it)
+    }
+
     fun send(text: String) {
         val mario = client ?: return
-        if (text.isBlank() || _chat.value.streaming) return
+        val files = _chat.value.attachments
+        if ((text.isBlank() && files.isEmpty()) || _chat.value.streaming || _chat.value.uploading) return
         _chat.update { it.send(text.trim()) }
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
-                val session = sessionId ?: mario.newSession().also {
-                    sessionId = it
-                    settings.saveSessionId(it)
-                }
-                val stream = mario.start(session, text.trim())
+                val stream = mario.start(session(mario), text.trim(), files)
                 streamId = stream
                 mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
@@ -232,7 +329,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val receipt = relay.confirm(pendingId)
                 val group = receipt.changeGroupId?.let { id -> relay.changes(pending.createdAt).firstOrNull { it.changeGroupId == id } }
-                if (group != null) _chat.update { it.confirmed(pendingId, group) }
+                if (group != null) _chat.update { it.confirmed(pendingId, group).copy(error = null) }
                 else _chat.update { it.withValidations(it.validations.filterNot { v -> v.id == pendingId }) }
             }.onFailure { error ->
                 _chat.update { it.copy(error = refusal(error, "Validation impossible")) }
@@ -245,6 +342,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.reject(pendingId) }
+                .onSuccess { _chat.update { it.rejected(pendingId).copy(error = null) } }
             refreshLedger()
         }
     }
@@ -252,7 +350,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private fun refusal(error: Throwable, prefix: String): String = when (error) {
         is BudgetApi.Refused -> when (error.code) {
             "BUDGET_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c'est déjà annulé."
-            "BUDGET_NOT_FOUND" -> "$prefix : la demande a expiré ou a déjà été traitée."
+            "BUDGET_NOT_FOUND" -> "$prefix : ce qu'elle visait n'existe plus, ou la demande a expiré ou déjà été traitée."
             else -> "$prefix (${error.code})."
         }
         is BudgetApi.TokenRejected -> "$prefix : le relais refuse le jeton budget."

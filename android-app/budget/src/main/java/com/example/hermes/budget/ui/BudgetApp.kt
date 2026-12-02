@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
 import com.example.hermes.budget.ui.categories.CategoriesScreen
 import com.example.hermes.budget.ui.overview.OverviewScreen
+import com.example.hermes.budget.ui.upcoming.UpcomingScreen
 import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
@@ -63,12 +64,16 @@ private fun Tabs(vm: BudgetViewModel) {
     val chat by vm.chat.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
+    val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     var showCategories by rememberSaveable { mutableStateOf(false) }
     if (showCategories) {
         androidx.activity.compose.BackHandler { showCategories = false; vm.refreshOverview() }
     }
     // Each visit to Aperçu reloads it: Mario may have written since.
-    LaunchedEffect(tab) { if (tab == Tab.Overview) vm.refreshOverview() }
+    LaunchedEffect(tab) {
+        if (tab == Tab.Overview) vm.refreshOverview()
+        if (tab == Tab.Upcoming) vm.refreshUpcoming()
+    }
     Scaffold(
         containerColor = BudgetColors.Background,
         bottomBar = {
@@ -88,7 +93,7 @@ private fun Tabs(vm: BudgetViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undo, vm::confirm, vm::reject)
+                    vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri)
                 Tab.Overview -> if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)
@@ -96,9 +101,7 @@ private fun Tabs(vm: BudgetViewModel) {
                     OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview, vm::editConnection,
                         onManageCategories = { showCategories = true; vm.loadCategories() })
                 }
-                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.coming_soon), style = BudgetType.Secondary)
-                }
+                Tab.Upcoming -> UpcomingScreen(upcoming, vm::refreshUpcoming, vm::editConnection)
             }
         }
     }

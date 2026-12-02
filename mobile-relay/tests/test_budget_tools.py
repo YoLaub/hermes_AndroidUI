@@ -58,7 +58,7 @@ def test_every_spec_tool_is_exposed_with_a_json_schema():
             "budget_create_category", "budget_update_category", "budget_merge_categories",
             "budget_delete_category", "budget_reclassify", "budget_upsert_recurring", "budget_upsert_goal",
             "budget_add_category_rule", "budget_undo", "budget_list_categories",
-            "budget_query_transactions", "budget_upsert_account"} == names
+            "budget_query_transactions", "budget_upsert_account", "budget_get_forecast", "budget_list_accounts"} == names
     assert all(tool["inputSchema"]["type"] == "object" and tool["description"] for tool in TOOLS)
 
 
@@ -242,6 +242,15 @@ def test_list_categories_gives_descriptions_rules_and_review_count(tools, acc, c
     assert listing["rules"][0]["match"] == "Pharmacie" and listing["to_review"] == 1
 
 
+def test_list_accounts_gives_ids_and_todays_balance(tools, acc):
+    add(tools, acc, date="2000-01-01", amount=-2000)
+    add(tools, acc, date="2999-01-01", amount=-5000)  # future-dated: not in today's balance
+    savings = call(tools, "budget_upsert_account", name="Livret", type="savings")["id"]
+    listing = call(tools, "budget_list_accounts")["accounts"]
+    assert [(a["id"], a["name"], a["type"], a["balance"]) for a in listing] == [
+        (acc, "Courant", "checking", 118000), (savings, "Livret", "savings", 0)]
+
+
 def test_query_transactions_filters_by_month_status_and_limit(tools, acc):
     add(tools, acc, date="2026-10-31")
     add(tools, acc, date="2026-11-01", status="to_review", review_hint="?")
@@ -251,3 +260,9 @@ def test_query_transactions_filters_by_month_status_and_limit(tools, acc):
     assert len(call(tools, "budget_query_transactions", status="to_review")["transactions"]) == 1
     assert len(call(tools, "budget_query_transactions", limit=1)["transactions"]) == 1
     assert error_of(tools, "budget_query_transactions", limit=1000).code == "INVALID_ARGUMENTS"
+
+
+def test_mario_reads_the_forecast(tools, acc):
+    f = call(tools, "budget_get_forecast", days=7)
+    assert len(f["series"]) == 8 and f["low_point"]["balance"] == 120000
+    assert error_of(tools, "budget_get_forecast", days=1000).code == "INVALID_ARGUMENTS"

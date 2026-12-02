@@ -92,6 +92,27 @@ data class ChangeGroup(
     val amount: Long = 0,
 )
 
+@Serializable
+data class ForecastPoint(val date: String, val balance: Long)
+
+@Serializable
+data class Upcoming(val date: String, val label: String, val amount: Long)
+
+/** GET /api/budget/forecast (spec §6): day-by-day balance from today, low point, overdraft, next recurring items. */
+@Serializable
+data class Forecast(
+    val scope: String,
+    val today: String,
+    val days: Int,
+    val series: List<ForecastPoint>,
+    @SerialName("end_balance") val endBalance: Long,
+    @SerialName("low_point") val lowPoint: ForecastPoint,
+    val overdraft: Boolean,
+    @SerialName("daily_variable_spend") val dailyVariableSpend: Long,
+    val upcoming: List<Upcoming> = emptyList(),
+    val goals: List<Goal> = emptyList(),
+)
+
 /** GET /api/budget/summary (spec §6). Savings-only fields are null in the other scopes, and categories in savings. */
 @Serializable
 data class Summary(
@@ -151,6 +172,12 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         val url = "$relayUrl/api/budget/summary".toHttpUrl().newBuilder()
             .addQueryParameter("month", month.toString()).addQueryParameter("scope", scope.wire).build()
         return json.decodeFromString(Summary.serializer(), get(url.toString()))
+    }
+
+    suspend fun forecast(days: Int, scope: Scope = Scope.Checking): Forecast {
+        val url = "$relayUrl/api/budget/forecast".toHttpUrl().newBuilder()
+            .addQueryParameter("days", days.toString()).addQueryParameter("scope", scope.wire).build()
+        return json.decodeFromString(Forecast.serializer(), get(url.toString()))
     }
 
     suspend fun pending(): List<PendingValidation> =
