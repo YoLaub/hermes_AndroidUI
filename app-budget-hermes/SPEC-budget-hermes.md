@@ -180,5 +180,5 @@ La navigation entre écrans est cliquable en mode Play du canvas.
 3. **Où vivent les données** : relais `mobile-relay`, base séparée `budget.db`, API `/api/budget/*` avec jeton budget dédié. Chat : login WebUI existant, profil Hermes `mario` (déjà en place, mémoire zone `finance`). Outils d'écriture : MCP du relais, profil déduit du jeton.
 4. **Forme de l'appli** : **APK séparé** (`:budget`), module commun `:hermes-core` partagé avec l'app Hermes. Pas de sélecteur de profil : l'app ne parle qu'au profil `mario`.
 5. **Descriptions de catégories** : rédigées par Mario d'après l'historique, modifiables par Yoann (appli ou chat).
-6. **Rétention de l'historique d'annulation** (`change_log`) : **90 jours**.
+6. **Rétention de l'historique d'annulation** (`change_log`) : **90 jours**. Purgé par le relais au démarrage puis à chaque passage de purge (`MOBILE_RELAY_PURGE_INTERVAL_SECONDS`, 1 h par défaut) ; un fichier budget inaccessible est journalisé (`budget_purge_failed`) sans empêcher le relais de démarrer.
 7. **Usage** : Yoann, seul utilisateur. L'app Budget devient le point d'entrée de Mario ; Telegram est l'ancien canal et sera retiré (gateway et `SOUL.md` de Mario à mettre à jour sur le VPS, avec accord).

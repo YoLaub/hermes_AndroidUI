@@ -74,11 +74,21 @@ def log_event(event: str, level: int = logging.INFO, **fields: Any) -> None:
         parts.append(f"{key}={text[:96]}")
     logger.log(level, " ".join(parts))
 
+def _purge_all() -> dict:
+    """Relay records past their retention, and the budget change log past 90 days (its groups can't be undone)."""
+    result = purge_old_records()
+    try:
+        result["budget_change_log"] = budget_tools.default_tools().store.purge_change_log()
+    except Exception as exc:  # an unreachable budget file must not stop the relay (mobile control, memory)
+        log_event("budget_purge_failed", logging.WARNING, error=type(exc).__name__)
+    return result
+
+
 async def _purge_loop(interval: float) -> None:
     while True:
         await asyncio.sleep(interval)
         try:
-            result = await asyncio.to_thread(purge_old_records)
+            result = await asyncio.to_thread(_purge_all)
             if any(result.values()):
                 log_event("records_purged", **result)
         except Exception as exc:  # keep purging on the next tick
@@ -90,7 +100,7 @@ async def lifespan(app: FastAPI):
     init_db()
     aether_chat.initialize()
     app.state.aether_chat = aether_chat.configured_service()
-    result = purge_old_records()
+    result = _purge_all()
     if any(result.values()):
         log_event("records_purged", **result)
     proxy_headers = os.environ.get("FORWARDED_ALLOW_IPS")
