@@ -430,6 +430,15 @@ class HermesApiClient(
         executeRequest(request)
     }
 
+    suspend fun goalCommand(baseUrl: String, goalRequest: GoalRequest): Result<GoalResponse> = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(goalRequest).toRequestBody(jsonMediaType)
+        val request = Request.Builder()
+            .url("$baseUrl/api/goal")
+            .post(body)
+            .build()
+        executeRequest(request)
+    }
+
     suspend fun cancelStream(baseUrl: String, streamId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         val body = json.encodeToString(CancelStreamRequest(streamId)).toRequestBody(jsonMediaType)
         val request = Request.Builder()

@@ -518,6 +518,67 @@ data class ErrorPayload(
     val error: String? = null
 )
 
+/** POST /api/goal: a /goal command for a session (`args` is everything after "/goal"). */
+@Serializable
+data class GoalRequest(
+    @SerialName("session_id") val sessionId: String,
+    val args: String,
+    val profile: String? = null
+)
+
+/** Answer to /api/goal; `stream_id` is set when setting the goal started its first turn. */
+@Serializable
+data class GoalResponse(
+    val ok: Boolean = true,
+    val message: String? = null,
+    val error: String? = null,
+    @SerialName("stream_id") val streamId: String? = null,
+    val goal: GoalState? = null
+)
+
+/** The goal as the server holds it: `status` is active, paused, done or cleared. */
+@Serializable
+data class GoalState(
+    val goal: String = "",
+    val status: String = "",
+    @SerialName("turns_used") val turnsUsed: Int = 0,
+    @SerialName("max_turns") val maxTurns: Int = 0,
+    @SerialName("paused_reason") val pausedReason: String? = null
+)
+
+/** The judge's verdict after a turn; `message_args` starts with turns used and budget when it continues or pauses. */
+@Serializable
+data class GoalDecision(
+    val status: String? = null,
+    @SerialName("should_continue") val shouldContinue: Boolean = false,
+    @SerialName("message_args") val messageArgs: List<JsonElement> = emptyList()
+) {
+    val turns: Pair<Int, Int>?
+        get() {
+            val used = (messageArgs.getOrNull(0) as? JsonPrimitive)?.intOrNull ?: return null
+            val max = (messageArgs.getOrNull(1) as? JsonPrimitive)?.intOrNull ?: return null
+            return used to max
+        }
+}
+
+/** SSE `goal`: the judge's progress ("evaluating", "continuing", "idle") and its message. */
+@Serializable
+data class GoalPayload(
+    val state: String? = null,
+    val message: String? = null,
+    val decision: GoalDecision? = null
+)
+
+/** SSE `goal_continue`: the prompt the client sends as the next turn once this one is done. */
+@Serializable
+data class GoalContinuePayload(
+    @SerialName("continuation_prompt") val continuationPrompt: String? = null,
+    val text: String? = null,
+    val message: String? = null
+) {
+    val prompt: String get() = continuationPrompt?.takeIf { it.isNotBlank() } ?: text.orEmpty()
+}
+
 // Sealed representation of SSE events
 sealed class HermesSseEvent {
     data class Token(val text: String) : HermesSseEvent()
@@ -529,6 +590,8 @@ sealed class HermesSseEvent {
     data class Metering(val payload: MeteringPayload) : HermesSseEvent()
     data class Compressing(val message: String) : HermesSseEvent()
     data class Warning(val message: String) : HermesSseEvent()
+    data class Goal(val state: String?, val message: String?, val decision: GoalDecision? = null) : HermesSseEvent()
+    data class GoalContinue(val prompt: String) : HermesSseEvent()
     data class Done(val session: SessionDetail?) : HermesSseEvent()
     data class StreamEnd(val sessionId: String?) : HermesSseEvent()
     data class Cancelled(val message: String) : HermesSseEvent()

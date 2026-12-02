@@ -29,8 +29,6 @@ import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.ProfileInfo
 import com.example.hermes.R
 import androidx.compose.ui.res.stringResource
-import com.example.hermes.ui.components.AlertBanner
-import com.example.hermes.ui.components.AlertTone
 import com.example.hermes.ui.components.ConfirmDialog
 import com.example.hermes.ui.components.personaOf
 import com.example.hermes.features.chat.components.*
@@ -210,17 +208,7 @@ fun ChatScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Stays while auto-approval is on, with a one-tap way out.
-                if (state.yoloEnabled) {
-                    AlertBanner(
-                        title = stringResource(R.string.yolo_banner_title),
-                        text = stringResource(R.string.yolo_banner_text),
-                        tone = AlertTone.Warning,
-                        actionLabel = stringResource(R.string.yolo_disable),
-                        onAction = { viewModel.toggleYolo() },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                // Auto-approval shows in the app's status strip (nav/StatusStrip.kt), with its way out.
 
                 // Warning / Compressing inline notice
                 AnimatedVisibility(visible = state.compressingNotice != null || state.warningNotice != null) {
