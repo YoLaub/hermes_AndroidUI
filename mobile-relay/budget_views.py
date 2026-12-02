@@ -102,7 +102,10 @@ def transactions(store: BudgetStore, month: Optional[str] = None, scope: str = "
         month = _month(store, month)
     ids = [a["id"] for a in _accounts(store, scope)]
     return store.find_transactions(account_ids=ids, month=month, category_id=category,
-                                   uncategorized=uncategorized, status=status, limit=limit)
+                                   uncategorized=uncategorized, status=status, limit=limit,
+                                   # Non classé is spending and income still to file: a transfer between own
+                                   # accounts never gets a category.
+                                   kind="normal" if uncategorized else None)
 
 
 FORECAST_MAX_DAYS = 366
