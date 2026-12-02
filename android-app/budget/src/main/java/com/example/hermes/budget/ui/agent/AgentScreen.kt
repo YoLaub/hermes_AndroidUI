@@ -205,7 +205,10 @@ private fun Bubble(line: Line, typing: Boolean) {
                 }
             }
             if (line.text.isNotEmpty()) {
-                Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                // Long press selects: "Copier" or "Tout sélectionner" (Android's own text menu).
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                }
             } else if (typing && line.tools.isEmpty()) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
             }
