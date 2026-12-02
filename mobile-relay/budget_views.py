@@ -45,6 +45,13 @@ def _balance(store: BudgetStore, accounts: list, on: str) -> int:
     return sum(a["opening_balance"] for a in accounts) + sum(t["amount"] for t in moves)
 
 
+def accounts(store: BudgetStore) -> list:
+    """Every account with its balance today (future-dated transactions excluded)."""
+    today = store.today()
+    return [{"id": a["id"], "name": a["name"], "type": a["type"], "balance": _balance(store, [a], today)}
+            for a in store.rows("account")]
+
+
 def summary(store: BudgetStore, month: Optional[str] = None, scope: str = "all") -> dict:
     month = _month(store, month)
     accounts = _accounts(store, scope)

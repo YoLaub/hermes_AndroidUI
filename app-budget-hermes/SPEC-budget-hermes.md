@@ -84,6 +84,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 | `undo(change_group_id)` | annule un groupe de modifications |
 | `list_categories`, `query_transactions`, `get_forecast` | lecture |
 | `upsert_account` | crée ou modifie un compte (ajout : aucun outil de la v0 ne créait les comptes) |
+| `list_accounts` | lecture : comptes avec identifiant, type et solde du jour (ajout : sans lui, Mario ne retrouve pas l'identifiant d'un compte sans opération) |
 | `confirm(confirmation_id)` | réservé à l'appli (route `POST /confirmations/:id`) : exécute, une fois et dans les 30 minutes, l'écriture gelée ; jamais exposé à Mario |
 
 Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transaction`), n'est listé et utilisable que pour le profil `mario`. `get_forecast` arrive avec l'étape 6.

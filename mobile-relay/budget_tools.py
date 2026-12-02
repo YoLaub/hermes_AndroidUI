@@ -191,6 +191,10 @@ class ListCategories(Args):
     """Categories with their descriptions, the category rules and the number of transactions to review."""
 
 
+class ListAccounts(Args):
+    """Accounts with their id (needed by every write), type and balance today in cents."""
+
+
 class QueryTransactions(Args):
     """Read transactions, most recent first. month as YYYY-MM."""
     month: Optional[str] = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -223,6 +227,7 @@ MODELS: dict[str, type[Args]] = {
     "budget_undo": Undo,
     "budget_confirm": Confirm,
     "budget_list_categories": ListCategories,
+    "budget_list_accounts": ListAccounts,
     "budget_query_transactions": QueryTransactions,
     "budget_get_forecast": GetForecast,
 }
@@ -269,6 +274,7 @@ class BudgetTools:
             "budget_undo": self._undo,
             "budget_confirm": self._confirm,
             "budget_list_categories": self._list_categories,
+            "budget_list_accounts": self._list_accounts,
             "budget_query_transactions": self._query_transactions,
             "budget_get_forecast": self._get_forecast,
         }
@@ -485,6 +491,9 @@ class BudgetTools:
     def _list_categories(self, args: ListCategories) -> dict:
         return {"categories": self.store.rows("category"), "rules": self.store.rows("category_rule"),
                 "to_review": len(self.store.find_transactions(status="to_review"))}
+
+    def _list_accounts(self, args: ListAccounts) -> dict:
+        return {"accounts": budget_views.accounts(self.store)}
 
     def _get_forecast(self, args: GetForecast) -> dict:
         return budget_views.forecast(self.store, days=args.days, scope=args.scope)
