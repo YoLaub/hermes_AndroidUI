@@ -79,4 +79,50 @@ class SseEventParsingTest {
         assertEquals("sid_done", payload.session.sessionId)
         assertEquals(2, payload.session.messages.size)
     }
+
+    @Test
+    fun testParseGoalStatusEvent() {
+        val data = """{"session_id": "sid_1", "state": "continuing", "message": "↻ Continuing toward goal (1/20): 3 files remain", "message_key": "goal_continuing", "decision": {"should_continue": true}}"""
+        val payload = json.decodeFromString<GoalPayload>(data)
+        assertEquals("continuing", payload.state)
+        assertEquals("↻ Continuing toward goal (1/20): 3 files remain", payload.message)
+    }
+
+    @Test
+    fun testParseGoalContinueEvent() {
+        val data = """{"session_id": "sid_1", "continuation_prompt": "[Continuing toward your standing goal] ...", "text": "[Continuing toward your standing goal] ...", "message": "↻ Continuing"}"""
+        val payload = json.decodeFromString<GoalContinuePayload>(data)
+        assertEquals("[Continuing toward your standing goal] ...", payload.prompt)
+    }
+
+    @Test
+    fun testGoalContinueFallsBackToText() {
+        val payload = json.decodeFromString<GoalContinuePayload>("""{"text": "keep going"}""")
+        assertEquals("keep going", payload.prompt)
+    }
+
+    @Test
+    fun testGoalRequestCarriesSessionArgsAndProfile() {
+        val body = json.encodeToString(GoalRequest.serializer(), GoalRequest(sessionId = "sid_1", args = "list files", profile = "john"))
+        assertTrue(body.contains("\"session_id\":\"sid_1\""))
+        assertTrue(body.contains("\"args\":\"list files\""))
+        assertTrue(body.contains("\"profile\":\"john\""))
+    }
+
+    @Test
+    fun testParseGoalResponseWithKickoffStream() {
+        val data = """{"ok": true, "action": "set", "message": "⊙ Goal set (20-turn budget): list files", "kickoff_prompt": "list files", "stream_id": "st_9", "session_id": "sid_1"}"""
+        val payload = json.decodeFromString<GoalResponse>(data)
+        assertTrue(payload.ok)
+        assertEquals("st_9", payload.streamId)
+        assertEquals("⊙ Goal set (20-turn budget): list files", payload.message)
+    }
+
+    @Test
+    fun testParseGoalStatusResponseWithoutStream() {
+        val payload = json.decodeFromString<GoalResponse>("""{"ok": false, "error": "no_goal", "message": "No goal set."}""")
+        assertFalse(payload.ok)
+        assertNull(payload.streamId)
+        assertEquals("No goal set.", payload.message)
+    }
 }
