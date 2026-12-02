@@ -181,6 +181,15 @@ def is_device_registered(device_id: str) -> bool:
     conn.close()
     return row is not None
 
+def unpair_device(device_id: str) -> bool:
+    """Deletes a device's registration so it can pair again. False if the device was not registered."""
+    conn = get_db()
+    try:
+        with conn:
+            return conn.execute("DELETE FROM paired_devices WHERE device_id = ?", (device_id,)).rowcount > 0
+    finally:
+        conn.close()
+
 def atomic_register_or_update_device(
     device_id: str,
     new_token: str,

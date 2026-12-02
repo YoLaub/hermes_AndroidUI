@@ -174,7 +174,11 @@ Règles de comportement à donner à John :
 3. Vérifiez l'URL de votre serveur (ex: `https://mobile-relay-hermes.john-world.men` ou domaine configuré).
 4. Saisissez le code, puis cliquez sur **Enregistrer** : c'est le relais qui vérifie le code et délivre le token de l'appareil.
    L'indicateur passe à « Connecté » seulement quand le relais a authentifié le téléphone.
-5. Si le téléphone est déjà enregistré sur le relais (erreur « déjà enregistré »), son enregistrement doit être supprimé côté relais avant un nouvel appairage.
+5. Si le téléphone est déjà enregistré sur le relais (erreur « déjà enregistré »), supprimez son enregistrement avec le token administrateur, puis générez un nouveau code (un code refusé est consommé). L'identifiant est affiché dans l'app, sous *Identifiant de l'appareil* :
+   ```bash
+   curl -s -X DELETE "$RELAY_URL/api/devices/<device_id>" \
+     -H "Authorization: Bearer $MOBILE_RELAY_ADMIN_TOKEN"
+   ```
 
 ### Étape 3 : Démarrer une Session pour LinkedIn
 1. Dans l'écran **Contrôle par Hermes**, cliquez sur **Démarrer une session de contrôle**.

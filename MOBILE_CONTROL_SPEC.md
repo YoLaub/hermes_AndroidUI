@@ -303,6 +303,9 @@ the strict flow above: `john` keeps its phone-started, bounded, consented sessio
 - **Device kind.** `POST /api/pair/generate` (admin) and `/api/pair/verify` accept `device_kind: "agent_phone"`. The device is
   stored with that kind and bound to `phone-agent`; its token does not authenticate as an ordinary phone, nor the reverse.
   Overwriting follows the same rules as 2.1.
+- **Unpairing.** `DELETE /api/devices/{device_id}` (admin token) deletes a device's registration, of any kind, so it can
+  pair again with a new code without its current device token. A connected device is disconnected and its session ends;
+  its next `auth` gets `DEVICE_AUTH_FAILED`. An unknown device is HTTP 404. No new error code is introduced.
 - **Standing session.** When an agent phone authenticates, the **relay opens its session**: `target_package` is `"*"` (no
   particular app), mode `interaction`, every consent in 2.7b, expiry one year (the session ends when the phone disconnects
   and is reopened on reconnection; the phone's stop button is a disconnection). The phone receives it as `session_state`.

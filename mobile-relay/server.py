@@ -37,6 +37,7 @@ from database import (
     reset_pairing_attempts,
     retry_after_seconds,
     save_pairing_code,
+    unpair_device,
     verify_admin_token,
     verify_profile_token_in_db,
 )
@@ -693,6 +694,22 @@ def verify_pairing_code(request: Request, req: PairingVerifyRequest):
 
     logger.info("Paired device %s successfully (%s) for user %s.", req.device_id, reason, user_id)
     return PairingVerifyResponse(ok=True, device_token=device_token)
+
+@app.delete("/api/devices/{device_id}")
+async def unpair_device_route(request: Request, device_id: str):
+    """Admin: forget a paired device so it can pair again with a new code. A connected device is disconnected."""
+    authenticate_admin_request(request)
+    if not unpair_device(device_id):
+        raise HTTPException(status_code=404, detail="Appareil inconnu.")
+    websocket = manager.active_connections.get(device_id)
+    manager.unregister_connection(device_id)
+    if websocket is not None:
+        try:
+            await websocket.close()
+        except Exception:
+            pass  # already closing: the device is unregistered either way
+    log_event("device_unpaired", device_id=device_id, was_connected=websocket is not None)
+    return {"ok": True}
 
 # ── WebSocket Device Endpoint ────────────────────────────────────────────────
 
