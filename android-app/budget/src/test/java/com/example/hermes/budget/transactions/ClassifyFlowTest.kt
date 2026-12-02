@@ -19,9 +19,14 @@ class ClassifyFlowTest {
         loading = false, items = listOf(pharmacie, pain))
 
     @Test
-    fun onlyTheUnclassifiedListLetsTheUserClassify() {
-        assertEquals(true, list.canClassify)
-        assertEquals(false, list.copy(filter = TxnFilter.All).canClassify)
+    fun aMovedTransactionLeavesItsOldCategoryButStaysInTheWholeMonth() {
+        val inSante = list.copy(filter = TxnFilter.Category("c1")).classified("t1", "c2")
+        assertEquals(listOf("t2"), inSante.items.map { it.id })
+        val sameCategory = list.copy(filter = TxnFilter.Category("c2")).classified("t1", "c2")
+        assertEquals(listOf("t1", "t2"), sameCategory.items.map { it.id })
+        val month = list.copy(filter = TxnFilter.All).classified("t1", "c2")
+        assertEquals("c2", month.items.first { it.id == "t1" }.categoryId)
+        assertEquals("ok", month.items.first { it.id == "t1" }.status)
     }
 
     @Test
@@ -35,7 +40,7 @@ class ClassifyFlowTest {
 
     @Test
     fun aClassifiedTransactionLeavesTheUnclassifiedList() {
-        val done = list.choosing(pharmacie).copy(busy = true).classified("t1")
+        val done = list.choosing(pharmacie).copy(busy = true).classified("t1", "c2")
         assertEquals(Step.List, done.step)
         assertEquals(listOf("t2"), done.items.map { it.id })
         assertEquals(false, done.busy)

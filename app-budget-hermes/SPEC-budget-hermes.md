@@ -8,7 +8,7 @@ L'agent saisit, l'utilisateur consulte.
 
 - L'appli est en **lecture seule** sur les données financières (opérations, comptes, récurrences, objectifs).
 - **Exception : les catégories** sont de la configuration, modifiables dans l'appli ou par le chat.
-- **Exception : classer une opération.** Depuis la liste « Non classé », l'utilisateur choisit la catégorie d'une opération (ou en crée une). Seule la catégorie change, le statut passe à `ok`, l'écriture est annulable (`actor = user`). Décidé le 2026-12-02.
+- **Exception : classer une opération.** Depuis toute liste d'opérations (Non classé, une catégorie, « Tout voir »), l'utilisateur choisit la catégorie d'une opération ou corrige celle de Mario (ou en crée une). Seule la catégorie change, le statut passe à `ok`, l'écriture est annulable (`actor = user`). Décidé le 2026-12-02.
 - Le **chat** est relié au profil Hermes `mario` (l'assistant comptable du foyer) et c'est le seul point d'écriture des données financières.
 - Chaque ligne a une **origine** (toi, hermes, import) et un **statut** (ok, à vérifier). Toute modification d'Hermes est **annulable**.
 

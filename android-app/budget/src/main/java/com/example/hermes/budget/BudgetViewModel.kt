@@ -75,8 +75,6 @@ data class TransactionsState(
         data class Create(val txn: com.example.hermes.budget.overview.Txn) : Step
     }
 
-    val canClassify: Boolean get() = filter == com.example.hermes.budget.overview.TxnFilter.Unclassified
-
     fun choosing(txn: com.example.hermes.budget.overview.Txn) = copy(step = Step.Choose(txn), message = null)
 
     fun creating(): TransactionsState = when (val current = step) {
@@ -91,9 +89,20 @@ data class TransactionsState(
         is Step.Create -> copy(step = Step.Choose(current.txn), message = null)
     }
 
-    /** Back on the list without the transaction just filed: it is no longer unclassified. */
-    fun classified(txnId: String) =
-        copy(step = Step.List, items = items.filterNot { it.id == txnId }, busy = false, message = null)
+    /**
+     * Back on the list after filing a transaction under [categoryId]: it leaves a list it no longer belongs to
+     * (Non classé, its old category) and is updated in place elsewhere (the whole month, its new category).
+     */
+    fun classified(txnId: String, categoryId: String): TransactionsState {
+        val stays = when (filter) {
+            com.example.hermes.budget.overview.TxnFilter.All -> true
+            com.example.hermes.budget.overview.TxnFilter.Unclassified -> false
+            is com.example.hermes.budget.overview.TxnFilter.Category -> filter.id == categoryId
+        }
+        val updated = if (stays) items.map { if (it.id == txnId) it.copy(categoryId = categoryId, status = "ok", reviewHint = null) else it }
+        else items.filterNot { it.id == txnId }
+        return copy(step = Step.List, items = updated, busy = false, message = null)
+    }
 
     companion object {
         fun choices(all: kotlin.collections.List<com.example.hermes.budget.overview.Category>) =
@@ -181,7 +190,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         if (back == null) closeTransactions() else _transactions.value = back
     }
 
-    /** Non classé -> an operation: offers the active categories. */
+    /** A list -> an operation: offers the active categories. */
     fun chooseCategoryFor(txn: com.example.hermes.budget.overview.Txn) {
         val relay = api ?: return
         _transactions.update { it?.choosing(txn) }
@@ -202,7 +211,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { relay.classify(txn.id, category.id) }
                 .onSuccess {
-                    _transactions.update { it?.classified(txn.id) }
+                    _transactions.update { it?.classified(txn.id, category.id) }
                     toast(getApplication<Application>().getString(R.string.classify_saved, category.name))
                 }
                 .onFailure { e -> _transactions.update { it?.copy(busy = false, message = refusal(e, "Classement impossible")) } }
@@ -223,7 +232,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             }
             runCatching { relay.classify(txn.id, id) }
                 .onSuccess {
-                    _transactions.update { it?.classified(txn.id) }
+                    _transactions.update { it?.classified(txn.id, id) }
                     toast(getApplication<Application>().getString(R.string.classify_created_saved, name))
                 }
                 .onFailure { e -> // the category exists now: back to the choice, where it is listed

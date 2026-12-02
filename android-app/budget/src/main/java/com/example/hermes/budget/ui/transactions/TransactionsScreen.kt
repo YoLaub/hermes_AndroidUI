@@ -48,7 +48,7 @@ import com.example.hermes.budget.ui.theme.BudgetType
 
 /**
  * Every transaction of the month for "Tout voir", or one category's (Non classé included), most recent first.
- * In Non classé, an operation opens the choice of its category, which can open the creation of a new one.
+ * Any operation opens the choice of its category (to file it or fix Mario's), which can open the creation of a new one.
  */
 @Composable
 fun TransactionsScreen(
@@ -139,11 +139,11 @@ private fun TransactionList(state: TransactionsState, onBack: () -> Unit, onRetr
             else -> {
                 Text(stringResource(R.string.transactions_total, state.items.size, Money.format(state.items.sumOf { it.amount })),
                     style = BudgetType.Secondary)
-                if (state.canClassify) Text(stringResource(R.string.classify_hint), style = BudgetType.Small)
+                Text(stringResource(R.string.classify_hint), style = BudgetType.Small)
                 Card {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(state.items, key = { it.id }) { txn ->
-                            Box(if (state.canClassify) Modifier.clickable { onPick(txn) } else Modifier) { TxnRow(txn) }
+                            Box(Modifier.clickable { onPick(txn) }) { TxnRow(txn) }
                             if (txn != state.items.last()) HorizontalDivider(Modifier.padding(top = 10.dp), color = BudgetColors.Rule)
                         }
                     }
