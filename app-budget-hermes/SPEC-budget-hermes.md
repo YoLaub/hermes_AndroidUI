@@ -122,7 +122,7 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 
 - `GET /summary?month=2026-11&scope=all|checking|savings` : solde, revenus, dépenses, net, répartition par catégorie, 4 dernières opérations, nombre d'opérations du mois.
 - `GET /forecast?days=30` : série du solde jour par jour, solde au dernier jour, point bas (date, montant), alerte de découvert, prochaines opérations récurrentes, objectifs.
-- `GET /transactions?month=&scope=&category=&status=`
+- `GET /transactions?month=&scope=&category=&uncategorized=&status=` (`uncategorized=true` : opérations sans catégorie)
 - `GET /categories` et `PATCH /categories/:id` (config, exception à la lecture seule). Une modification crée une entrée `change_log` avec `actor = user`.
 - `POST /categories`, `POST /categories/merge` : mêmes règles de validation que côté agent si plus de 10 opérations.
 - `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).

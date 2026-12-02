@@ -217,3 +217,13 @@ def test_undo_from_the_app(client, app_auth, store):
     again = client.post(f"/api/budget/undo/{group}", headers=app_auth)
     assert again.status_code == 409 and again.json()["error_code"] == "BUDGET_UNDO_REFUSED"
     assert store.changes(group)[0]["undone_by"] == "user"
+
+
+def test_transactions_can_list_the_unclassified_ones(client, app_auth, store, account):
+    cat = insert(store, "category", name="Courses", color="#0E6B68")
+    insert(store, "transactions", account_id=account, date="2026-11-08", amount=-100, label="Classée",
+           source="hermes", category_id=cat)
+    insert(store, "transactions", account_id=account, date="2026-11-09", amount=-200, label="Libre", source="hermes")
+    found = client.get("/api/budget/transactions", params={"month": "2026-11", "uncategorized": "true"},
+                       headers=app_auth).json()["transactions"]
+    assert [t["label"] for t in found] == ["Libre"]

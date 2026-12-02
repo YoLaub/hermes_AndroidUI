@@ -96,11 +96,13 @@ def _by_category(store: BudgetStore, spending: list) -> list:
 
 
 def transactions(store: BudgetStore, month: Optional[str] = None, scope: str = "all",
-                 category: Optional[str] = None, status: Optional[str] = None, limit: int = 200) -> list:
+                 category: Optional[str] = None, status: Optional[str] = None, limit: int = 200,
+                 uncategorized: bool = False) -> list:
     if month is not None:
         month = _month(store, month)
     ids = [a["id"] for a in _accounts(store, scope)]
-    return store.find_transactions(account_ids=ids, month=month, category_id=category, status=status, limit=limit)
+    return store.find_transactions(account_ids=ids, month=month, category_id=category,
+                                   uncategorized=uncategorized, status=status, limit=limit)
 
 
 FORECAST_MAX_DAYS = 366

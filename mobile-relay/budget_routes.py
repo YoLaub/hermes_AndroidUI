@@ -68,13 +68,14 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
 
     @router.get("/transactions")
     def transactions(request: Request, month: Optional[str] = None, scope: str = "all",
-                     category: Optional[str] = None, status: Optional[str] = None, limit: int = 200):
+                     category: Optional[str] = None, uncategorized: bool = False, status: Optional[str] = None,
+                     limit: int = 200):
         tools = authorize(request)
         if not 1 <= limit <= 500:
             raise HTTPException(400, "limit must be between 1 and 500")
         try:
             found = budget_views.transactions(tools.store, month=month, scope=scope, category=category,
-                                              status=status, limit=limit)
+                                              uncategorized=uncategorized, status=status, limit=limit)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         return {"transactions": found}
