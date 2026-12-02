@@ -36,6 +36,13 @@ data class OverviewState(
     enum class Problem { NoToken, TokenRejected, Network }
 }
 
+/** The À venir tab: the relay's forecast or the problem that prevented it. */
+data class UpcomingState(
+    val forecast: com.example.hermes.budget.overview.Forecast? = null,
+    val loading: Boolean = false,
+    val problem: OverviewState.Problem? = null,
+)
+
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
     val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
@@ -72,6 +79,26 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private var overviewJob: Job? = null
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+
+    private val _upcoming = MutableStateFlow(UpcomingState())
+    val upcoming: StateFlow<UpcomingState> = _upcoming
+
+    fun refreshUpcoming() {
+        val relay = api ?: run {
+            _upcoming.value = UpcomingState(problem = OverviewState.Problem.NoToken)
+            return
+        }
+        _upcoming.update { it.copy(loading = true, problem = null) }
+        viewModelScope.launch {
+            runCatching { relay.forecast(30) }
+                .onSuccess { f -> _upcoming.value = UpcomingState(forecast = f) }
+                .onFailure { error ->
+                    Log.w(TAG, "event=forecast_failed reason=${error.javaClass.simpleName}")
+                    _upcoming.value = UpcomingState(problem = if (error is BudgetApi.TokenRejected)
+                        OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
+                }
+        }
+    }
 
     private val _categories = MutableStateFlow(CategoriesState())
     val categories: StateFlow<CategoriesState> = _categories

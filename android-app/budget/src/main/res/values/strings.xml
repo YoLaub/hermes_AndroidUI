@@ -84,4 +84,11 @@
     <string name="categories_description_hint">Mario la lit à chaque classement.</string>
     <string name="categories_archive">Archivée</string>
     <string name="categories_save">Enregistrer</string>
+    <string name="upcoming_title">À venir</string>
+    <string name="upcoming_curve">Solde sur %1$d jours</string>
+    <string name="upcoming_low_point">Point bas le %1$s : %2$s</string>
+    <string name="upcoming_next">Prochaines opérations</string>
+    <string name="upcoming_no_recurring">Aucune opération récurrente. Dis à Mario lesquelles reviennent chaque mois.</string>
+    <string name="upcoming_goal">Objectif en cours</string>
+    <string name="upcoming_goal_due">Échéance le %1$s</string>
 </resources>
