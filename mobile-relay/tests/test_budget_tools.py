@@ -58,7 +58,7 @@ def test_every_spec_tool_is_exposed_with_a_json_schema():
             "budget_create_category", "budget_update_category", "budget_merge_categories",
             "budget_delete_category", "budget_reclassify", "budget_upsert_recurring", "budget_upsert_goal",
             "budget_add_category_rule", "budget_undo", "budget_list_categories",
-            "budget_query_transactions", "budget_upsert_account"} == names
+            "budget_query_transactions", "budget_upsert_account", "budget_get_forecast"} == names
     assert all(tool["inputSchema"]["type"] == "object" and tool["description"] for tool in TOOLS)
 
 
@@ -251,3 +251,9 @@ def test_query_transactions_filters_by_month_status_and_limit(tools, acc):
     assert len(call(tools, "budget_query_transactions", status="to_review")["transactions"]) == 1
     assert len(call(tools, "budget_query_transactions", limit=1)["transactions"]) == 1
     assert error_of(tools, "budget_query_transactions", limit=1000).code == "INVALID_ARGUMENTS"
+
+
+def test_mario_reads_the_forecast(tools, acc):
+    f = call(tools, "budget_get_forecast", days=7)
+    assert len(f["series"]) == 8 and f["low_point"]["balance"] == 120000
+    assert error_of(tools, "budget_get_forecast", days=1000).code == "INVALID_ARGUMENTS"

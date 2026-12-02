@@ -136,7 +136,7 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - Les virements internes (`kind = internal_transfer`) sont **exclus** des revenus et des dépenses dans la vue Tous. Dans Courant, afficher « Virements internes exclus : X € vers Épargne ».
 - **Solde Tous** = somme des soldes des comptes.
 - **Vue Épargne** : versements, retraits et intérêts du mois, courbe du solde en fin de mois sur 6 mois, objectifs liés. Pas de répartition par catégorie. Versement = virement interne entrant ; retrait = tout montant sortant ; intérêt = toute autre entrée.
-- **Prévision 30 jours** : solde du jour + récurrences connues + dépense variable estimée (moyenne quotidienne des dépenses non récurrentes sur les 3 derniers mois, 24 €/jour dans la maquette). Le point bas est le minimum de la série. Alerte si le minimum est négatif.
+- **Prévision 30 jours** : solde du jour + récurrences connues + dépense variable estimée (moyenne quotidienne des dépenses non récurrentes sur les 3 derniers mois, 24 €/jour dans la maquette). Le point bas est le minimum de la série. Alerte si le minimum est négatif. Précisions (implémentées) : comptes courants par défaut (`scope`), opérations déjà saisies à une date future comptées ce jour-là, `day_of_month` au-delà de la fin du mois ramené au dernier jour, une dépense est « récurrente » si son libellé contient celui d'une récurrence active, moyenne sur les jours réellement couverts quand l'historique fait moins de 90 jours, point bas = premier jour du minimum. Route `GET /forecast?days=&scope=` (1 à 366 jours) ; outil `budget_get_forecast` pour Mario.
 - Arrondi d'affichage des montants de catégories à l'euro, détail à 2 décimales ailleurs.
 
 ## 7. Écrans

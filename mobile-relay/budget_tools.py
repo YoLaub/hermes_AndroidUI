@@ -10,6 +10,7 @@ import sqlite3
 from datetime import date as Date
 from typing import Callable, Literal, Optional
 
+import budget_views
 from budget_store import CATEGORY_COLORS, BudgetStore, Op, UndoRefused
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -199,6 +200,13 @@ class QueryTransactions(Args):
     limit: int = Field(default=50, ge=1, le=200)
 
 
+class GetForecast(Args):
+    """Day-by-day balance forecast from today: recurring items, known future transactions and the estimated daily
+    variable spending; gives the low point and whether an overdraft is expected. scope: checking (default) or all."""
+    days: int = Field(default=30, ge=1, le=366)
+    scope: Literal["checking", "savings", "all"] = "checking"
+
+
 MODELS: dict[str, type[Args]] = {
     "budget_upsert_account": UpsertAccount,
     "budget_add_transaction": AddTransaction,
@@ -216,6 +224,7 @@ MODELS: dict[str, type[Args]] = {
     "budget_confirm": Confirm,
     "budget_list_categories": ListCategories,
     "budget_query_transactions": QueryTransactions,
+    "budget_get_forecast": GetForecast,
 }
 
 # Tools that only the Budget app may run: the user's own validation of a frozen write.
@@ -261,6 +270,7 @@ class BudgetTools:
             "budget_confirm": self._confirm,
             "budget_list_categories": self._list_categories,
             "budget_query_transactions": self._query_transactions,
+            "budget_get_forecast": self._get_forecast,
         }
 
     def call(self, profile: str, name: str, arguments: dict) -> dict:
@@ -475,6 +485,9 @@ class BudgetTools:
     def _list_categories(self, args: ListCategories) -> dict:
         return {"categories": self.store.rows("category"), "rules": self.store.rows("category_rule"),
                 "to_review": len(self.store.find_transactions(status="to_review"))}
+
+    def _get_forecast(self, args: GetForecast) -> dict:
+        return budget_views.forecast(self.store, days=args.days, scope=args.scope)
 
     def _query_transactions(self, args: QueryTransactions) -> dict:
         filters = args.model_dump(exclude_none=True)

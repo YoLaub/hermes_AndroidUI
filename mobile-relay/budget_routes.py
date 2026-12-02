@@ -58,6 +58,14 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
 
+    @router.get("/forecast")
+    def forecast(request: Request, days: int = 30, scope: str = "checking"):
+        tools = authorize(request)
+        try:
+            return budget_views.forecast(tools.store, days=days, scope=scope)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
     @router.get("/transactions")
     def transactions(request: Request, month: Optional[str] = None, scope: str = "all",
                      category: Optional[str] = None, status: Optional[str] = None, limit: int = 200):
