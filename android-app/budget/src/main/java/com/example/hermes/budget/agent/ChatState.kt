@@ -2,8 +2,10 @@ package com.example.hermes.budget.agent
 
 import com.example.hermes.budget.overview.ChangeGroup
 import com.example.hermes.budget.overview.PendingValidation
+import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.HermesSseEvent
+import com.example.hermes.features.chat.stripAttachmentSuffix
 
 enum class Role { User, Mario }
 
@@ -19,6 +21,8 @@ data class Line(
     val text: String,
     val tools: List<ToolLine> = emptyList(),
     val receipts: List<Receipt> = emptyList(),
+    /** Names of the files the user sent with this line. */
+    val files: List<String> = emptyList(),
 )
 
 /** Mario is waiting for the user: a question with quick replies (clarify) or a tool approval. */
@@ -37,7 +41,18 @@ data class ChatState(
     val pending: Pending? = null,
     val error: String? = null,
     val validations: List<PendingValidation> = emptyList(),
+    /** Files uploaded to the WebUI and waiting in the composer; they leave with the next message. */
+    val attachments: List<ChatAttachment> = emptyList(),
+    val uploading: Boolean = false,
 ) {
+    fun uploadStarted(): ChatState = copy(uploading = true, error = null)
+
+    fun attached(file: ChatAttachment): ChatState = copy(attachments = attachments + file, uploading = false)
+
+    fun uploadFailed(reason: String): ChatState = copy(uploading = false, error = reason)
+
+    fun detached(path: String): ChatState = copy(attachments = attachments.filterNot { it.path == path })
+
     /** Attaches Mario's change groups not shown yet to his latest reply, oldest first (the relay sends newest first). */
     fun withReceipts(groups: List<ChangeGroup>): ChatState {
         val shown = lines.flatMap { line -> line.receipts.map { it.changeGroupId } }.toSet()
@@ -94,8 +109,8 @@ data class ChatState(
     }
 
     fun send(text: String): ChatState =
-        copy(lines = lines + Line(Role.User, text) + Line(Role.Mario, ""), streaming = true, pending = null,
-            error = null)
+        copy(lines = lines + Line(Role.User, text, files = attachments.map { it.filename }) + Line(Role.Mario, ""),
+            streaming = true, pending = null, error = null, attachments = emptyList())
 
     fun answered(): ChatState = copy(pending = null)
 
@@ -145,6 +160,12 @@ data class ChatState(
     }
 
     companion object {
+        /** The user's own words: without the file suffix the app adds, or the WebUI's text for files alone. */
+        private fun userText(content: String, files: List<String>): String {
+            val text = stripAttachmentSuffix(content)
+            return if (files.isNotEmpty() && text.startsWith("I've uploaded ")) "" else text
+        }
+
         fun fromHistory(messages: List<ChatMessage>): ChatState = ChatState(
             lines = messages.mapNotNull { message ->
                 val role = when (message.role) {
@@ -152,7 +173,9 @@ data class ChatState(
                     "assistant" -> Role.Mario
                     else -> return@mapNotNull null
                 }
-                message.content.takeIf { it.isNotBlank() }?.let { Line(role, it) }
+                val files = message.attachments.orEmpty().map { it.filename }
+                val text = if (role == Role.User) userText(message.content, files) else message.content
+                if (text.isBlank() && files.isEmpty()) null else Line(role, text, files = files)
             }
         )
     }
