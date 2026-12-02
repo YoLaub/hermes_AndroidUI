@@ -125,4 +125,30 @@ class SseEventParsingTest {
         assertNull(payload.streamId)
         assertEquals("No goal set.", payload.message)
     }
+
+    @Test
+    fun testGoalResponseCarriesTheGoalState() {
+        val data = """{"ok": true, "action": "status", "message": "⊙ Goal (active, 3/20 turns): list", "goal": {"goal": "list", "status": "active", "turns_used": 3, "max_turns": 20, "last_verdict": null, "paused_reason": null}}"""
+        val goal = json.decodeFromString<GoalResponse>(data).goal!!
+        assertEquals("active", goal.status)
+        assertEquals(3, goal.turnsUsed)
+        assertEquals(20, goal.maxTurns)
+        assertEquals("list", goal.goal)
+    }
+
+    @Test
+    fun testGoalEventCarriesTheJudgeDecision() {
+        val data = """{"state": "continuing", "message": "↻ Continuing toward goal (4/20): more", "decision": {"status": "active", "should_continue": true, "message_key": "goal_continuing", "message_args": [4, 20, "more"]}}"""
+        val decision = json.decodeFromString<GoalPayload>(data).decision!!
+        assertEquals("active", decision.status)
+        assertTrue(decision.shouldContinue)
+        assertEquals(4 to 20, decision.turns)
+    }
+
+    @Test
+    fun testGoalDecisionWithoutCountersHasNoTurns() {
+        val decision = json.decodeFromString<GoalPayload>("""{"decision": {"status": "done", "message_args": ["all towns covered"]}}""").decision!!
+        assertEquals("done", decision.status)
+        assertNull(decision.turns)
+    }
 }
