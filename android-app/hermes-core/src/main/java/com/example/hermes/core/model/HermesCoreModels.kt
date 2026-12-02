@@ -590,7 +590,7 @@ sealed class HermesSseEvent {
     data class Metering(val payload: MeteringPayload) : HermesSseEvent()
     data class Compressing(val message: String) : HermesSseEvent()
     data class Warning(val message: String) : HermesSseEvent()
-    data class Goal(val state: String?, val message: String?) : HermesSseEvent()
+    data class Goal(val state: String?, val message: String?, val decision: GoalDecision? = null) : HermesSseEvent()
     data class GoalContinue(val prompt: String) : HermesSseEvent()
     data class Done(val session: SessionDetail?) : HermesSseEvent()
     data class StreamEnd(val sessionId: String?) : HermesSseEvent()

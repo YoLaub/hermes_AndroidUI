@@ -28,8 +28,8 @@ data class ChatUiState(
     val pendingClarify: ClarifyPayload? = null,
     val compressingNotice: String? = null,
     val warningNotice: String? = null,
-    /** Last word on the standing goal (set, judge's progress, achieved, paused). */
-    val goalNotice: String? = null,
+    /** The session's standing goal, for the status strip; null when it has none. */
+    val goalBadge: GoalBadge? = null,
     val inputText: String = "",
     val pendingAttachments: List<ChatAttachment> = emptyList(),
     val profiles: List<ProfileInfo> = emptyList(),
@@ -183,6 +183,7 @@ class ChatViewModel(
                     )
                 }
                 fetchYoloStatus(loadedSession.sessionId)
+                fetchGoalStatus(loadedSession.sessionId)
             } else {
                 // Only create a new session if no session could be loaded at all
                 createNewSessionInternal()
@@ -208,6 +209,7 @@ class ChatViewModel(
             }
             loadSessions()
             fetchYoloStatus(sid)
+            fetchGoalStatus(sid)
             sid
         } else {
             _uiState.update { it.copy(isLoading = false) }
@@ -296,6 +298,7 @@ class ChatViewModel(
                     )
                 }
                 fetchYoloStatus(detail.sessionId)
+                fetchGoalStatus(detail.sessionId)
             } else {
                 val errMsg = detailResult.exceptionOrNull()?.localizedMessage ?: "Erreur inconnue"
                 _uiState.update { it.copy(isLoading = false, error = "Impossible de charger la conversation : $errMsg") }
@@ -699,7 +702,7 @@ class ChatViewModel(
                 _uiState.update { it.copy(error = goalFailureText(e.localizedMessage)) }
             }
             result.onSuccess { answer ->
-                _uiState.update { it.copy(goalNotice = answer.message?.ifBlank { null } ?: it.goalNotice) }
+                _uiState.update { it.copy(goalBadge = goalBadgeOf(answer.goal, answer.message)) }
                 val streamId = answer.streamId
                 if (!streamId.isNullOrBlank()) {
                     val echo = ChatMessage(role = "user", content = text, timestamp = System.currentTimeMillis() / 1000.0)
@@ -879,8 +882,7 @@ class ChatViewModel(
                             _uiState.update { it.copy(warningNotice = event.message) }
                         }
                         is HermesSseEvent.Goal -> {
-                            val notice = if (event.state == "evaluating") "Évaluation de l'objectif…" else event.message
-                            if (!notice.isNullOrBlank()) _uiState.update { it.copy(goalNotice = notice) }
+                            _uiState.update { it.copy(goalBadge = it.goalBadge.after(event)) }
                         }
                         is HermesSseEvent.GoalContinue -> {
                             // Sent once this turn is settled, like the WebUI: the queue drains after the stream ends.
@@ -1026,6 +1028,19 @@ class ChatViewModel(
     }
 
     // ── YOLO Mode (Auto-Approve) ──
+    /** Pause, resume or clear the goal from the status strip ("pause", "resume", "clear"). */
+    fun goalAction(action: String) = runGoalCommand("/goal $action", action)
+
+    /** The goal the server holds for this session, set here or in the WebUI; status never starts a turn. */
+    private fun fetchGoalStatus(sessionId: String) {
+        _uiState.update { it.copy(goalBadge = null) }
+        viewModelScope.launch {
+            repository.goalCommand(sessionId, "status").onSuccess { answer ->
+                if (_uiState.value.sessionId == sessionId) _uiState.update { it.copy(goalBadge = goalBadgeOf(answer.goal)) }
+            }
+        }
+    }
+
     fun fetchYoloStatus(sessionId: String? = _uiState.value.sessionId) {
         val sid = sessionId ?: return
         viewModelScope.launch {

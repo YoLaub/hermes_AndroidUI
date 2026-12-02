@@ -90,7 +90,7 @@ class HermesSseClient(
                         }
                         "goal" -> {
                             val payload = json.decodeFromString<GoalPayload>(data)
-                            trySend(HermesSseEvent.Goal(payload.state, payload.message))
+                            trySend(HermesSseEvent.Goal(payload.state, payload.message, payload.decision))
                         }
                         "goal_continue" -> {
                             val prompt = json.decodeFromString<GoalContinuePayload>(data).prompt

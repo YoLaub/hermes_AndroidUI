@@ -223,8 +223,8 @@ fun ChatScreen(
                 }
 
                 // Warning / Compressing inline notice
-                AnimatedVisibility(visible = state.compressingNotice != null || state.warningNotice != null || state.goalNotice != null) {
-                    val notice = state.compressingNotice ?: state.warningNotice ?: state.goalNotice ?: ""
+                AnimatedVisibility(visible = state.compressingNotice != null || state.warningNotice != null) {
+                    val notice = state.compressingNotice ?: state.warningNotice ?: ""
                     Surface(
                         color = HermesWarningContainer,
                         modifier = Modifier.fillMaxWidth()
