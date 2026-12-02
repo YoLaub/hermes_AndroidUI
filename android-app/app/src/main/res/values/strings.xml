@@ -287,6 +287,12 @@
     <string name="session_banner_open">Ouvrir le contrôle du téléphone</string>
     <string name="session_stop">Arrêter</string>
     <string name="session_stop_title">Arrêter le contrôle ?</string>
+    <string name="status_yolo">YOLO</string>
+    <string name="status_yolo_disable">Désactiver l\'auto-approbation</string>
+    <string name="status_goal_description">Objectif : %1$s</string>
+    <string name="status_goal_pause">Mettre en pause</string>
+    <string name="status_goal_resume">Reprendre</string>
+    <string name="status_goal_clear">Effacer l\'objectif</string>
     <string name="session_stop_message">L\'agent ne pourra plus agir sur ce téléphone. Vous pourrez démarrer une nouvelle session.</string>
     <!-- Inbox (À traiter) -->
     <string name="inbox_filter_all">Tout</string>

@@ -86,7 +86,6 @@ import com.example.hermes.features.workspace.files.FilesViewModel
 import com.example.hermes.features.workspace.files.FilesScreen
 import com.example.hermes.features.workspace.notes.NotesViewModel
 import com.example.hermes.theme.HermesColors
-import com.example.hermes.ui.components.SessionBanner
 import com.example.hermes.ui.components.personasOf
 import com.example.hermes.ui.components.StopControlDialog
 
@@ -180,17 +179,21 @@ private fun AppScaffoldContent(vm: AppViewModels, avatarStore: AvatarStore, onDi
                 .consumeWindowInsets(padding)
                 .imePadding()
         ) {
-            // Above every tab while the agent controls the phone; it takes the status bar over.
-            val session = control.activeSession
-            if (session != null) {
-                SessionBanner(
-                    startedAtMs = session.startedAt,
-                    onStop = { confirmStop = true },
-                    onOpen = { if (nav.current != Tab.Control) onSelect(Tab.Control) },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                )
-            }
-            Box(Modifier.weight(1f).then(if (session != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+            // One strip above every tab for what stays active: auto-approval, the goal, phone control (with Arrêter).
+            val stripItems = statusStripItems(
+                yolo = chat.yoloEnabled,
+                goal = chat.goalBadge,
+                controlStartedAt = control.activeSession?.startedAt,
+            )
+            StatusStrip(
+                items = stripItems,
+                onDisableYolo = { vm.chat.toggleYolo() },
+                onGoalAction = { vm.chat.goalAction(it) },
+                onOpenControl = { if (nav.current != Tab.Control) onSelect(Tab.Control) },
+                onStopControl = { confirmStop = true },
+                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+            )
+            Box(Modifier.weight(1f).then(if (stripItems.isNotEmpty()) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
                 NavDisplay(
                     backStack = nav.currentStack,
                     onBack = { nav.back()?.let(::go) },
