@@ -193,7 +193,8 @@ class _ProfileGoalManager:
         if judge_goal is None:
             verdict, reason = "continue", "goal judge unavailable"
         else:
-            verdict, reason = judge_goal(state.goal, str(last_response or ""))
+            # (verdict, reason, parse_failed) in current Hermes, (verdict, reason) before.
+            verdict, reason = judge_goal(state.goal, str(last_response or ""))[:2]
         state.last_verdict = verdict
         state.last_reason = reason
 
