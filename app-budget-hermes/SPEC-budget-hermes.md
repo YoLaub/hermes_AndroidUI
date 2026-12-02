@@ -8,7 +8,7 @@ L'agent saisit, l'utilisateur consulte.
 
 - L'appli est en **lecture seule** sur les données financières (opérations, comptes, récurrences, objectifs).
 - **Exception : les catégories** sont de la configuration, modifiables dans l'appli ou par le chat.
-- **Exception : classer une opération.** Depuis toute liste d'opérations (Non classé, une catégorie, « Tout voir »), l'utilisateur choisit la catégorie d'une opération ou corrige celle de Mario (ou en crée une). Seule la catégorie change, le statut passe à `ok`, l'écriture est annulable (`actor = user`). Décidé le 2026-12-02.
+- **Exception : classer une opération.** Depuis toute liste d'opérations (Non classé, une catégorie, « Tout voir »), l'utilisateur choisit la catégorie d'une opération ou corrige celle de Mario (ou en crée une). Seule la catégorie change, le statut passe à `ok`, l'écriture est annulable (`actor = user`). Décidé le 2026-12-02. Il peut aussi marquer une opération comme **virement entre ses comptes** (`kind = internal_transfer`, sans catégorie, statut `ok`), décidé le même jour.
 - Le **chat** est relié au profil Hermes `mario` (l'assistant comptable du foyer) et c'est le seul point d'écriture des données financières.
 - Chaque ligne a une **origine** (toi, hermes, import) et un **statut** (ok, à vérifier). Toute modification d'Hermes est **annulable**.
 
@@ -125,6 +125,7 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - `GET /forecast?days=30` : série du solde jour par jour, solde au dernier jour, point bas (date, montant), alerte de découvert, prochaines opérations récurrentes, objectifs.
 - `GET /transactions?month=&scope=&category=&uncategorized=&status=` (`uncategorized=true` : opérations sans catégorie)
 - `POST /transactions/:id/category` (corps `{"category_id": ...}` seul, sinon `INVALID_ARGUMENTS`) : classe une opération, statut `ok`, indice de vérification effacé.
+- `POST /transactions/:id/internal-transfer` : marque un virement entre comptes du foyer (`kind = internal_transfer`, catégorie retirée, statut `ok`). Il sort de Non classé : `uncategorized=true` ne liste que les opérations `normal`.
 - `GET /categories` et `PATCH /categories/:id` (config, exception à la lecture seule). Une modification crée une entrée `change_log` avec `actor = user`.
 - `POST /categories`, `POST /categories/merge` : mêmes règles de validation que côté agent si plus de 10 opérations.
 - `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).

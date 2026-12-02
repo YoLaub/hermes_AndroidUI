@@ -177,4 +177,13 @@ class BudgetApiTest {
         val relay = FakeRelay(200, """{"change_group_id":"g2","rows":1,"id":"c9"}""")
         assertEquals("c9", BudgetApi("https://relay.test", "tok", relay).createCategory(mapOf("name" to "Santé")).id)
     }
+
+    @Test
+    fun markingATransferBetweenOwnAccounts() = runTest {
+        val relay = FakeRelay(200, """{"change_group_id":"g3","rows":1,"id":"t1"}""")
+        val receipt = BudgetApi("https://relay.test", "tok", relay).markInternalTransfer("t1")
+        assertEquals("https://relay.test/api/budget/transactions/t1/internal-transfer", relay.url)
+        assertEquals("POST", relay.method)
+        assertEquals("g3", receipt.changeGroupId)
+    }
 }

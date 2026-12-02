@@ -52,4 +52,13 @@ class ClassifyFlowTest {
             Category("c2", "Ancienne", "#5F6B78", archivedFlag = 1), Category("c3", "Courses", "#0E6B68")))
         assertEquals(listOf("Courses", "Santé"), offered.map { it.name })
     }
+
+    @Test
+    fun aTransferBetweenOwnAccountsLeavesCategoryListsButStaysInTheMonth() {
+        val choosing = list.choosing(pharmacie)
+        assertEquals(listOf("t2"), choosing.transferred("t1").items.map { it.id })
+        assertEquals(Step.List, choosing.transferred("t1").step)
+        val month = list.copy(filter = TxnFilter.All).transferred("t1").items.first { it.id == "t1" }
+        assertEquals(Triple("internal_transfer", "ok", null as String?), Triple(month.kind, month.status, month.categoryId))
+    }
 }

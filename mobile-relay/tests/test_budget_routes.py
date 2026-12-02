@@ -252,3 +252,19 @@ def test_classifying_changes_only_the_category(client, app_auth, store, account)
     missing = client.post(f"/api/budget/transactions/{txn}/category", headers=app_auth, json={"category_id": "nope"})
     assert missing.status_code == 404 and missing.json()["error_code"] == "BUDGET_NOT_FOUND"
     assert client.post(f"/api/budget/transactions/{txn}/category", json={"category_id": cat}).status_code == 401
+
+
+def test_the_app_marks_a_transfer_between_own_accounts(client, app_auth, store, account):
+    txn = insert(store, "transactions", account_id=account, date="2026-11-03", amount=66000,
+                 label="VIR de LIVRET EPARGNE POPULAIRE", source="import", status="to_review", review_hint="Interne ?")
+    done = client.post(f"/api/budget/transactions/{txn}/internal-transfer", headers=app_auth)
+    assert done.status_code == 200
+    row = store.get("transactions", txn)
+    assert (row["kind"], row["status"], row["review_hint"], row["category_id"]) == ("internal_transfer", "ok", None, None)
+    assert store.changes(done.json()["change_group_id"])[0]["actor"] == "user"
+    unclassified = client.get("/api/budget/transactions", params={"month": "2026-11", "uncategorized": "true"},
+                              headers=app_auth).json()["transactions"]
+    assert unclassified == []  # an internal transfer has no category to give: it leaves Non classé
+    missing = client.post("/api/budget/transactions/nope/internal-transfer", headers=app_auth)
+    assert missing.status_code == 404 and missing.json()["error_code"] == "BUDGET_NOT_FOUND"
+    assert client.post(f"/api/budget/transactions/{txn}/internal-transfer").status_code == 401

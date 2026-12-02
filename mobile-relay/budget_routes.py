@@ -2,8 +2,8 @@
 
 Every route but /app-token needs the dedicated budget token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. Financial data is read only, except category configuration, a transaction's category, confirmations and undo
-(actor `user`).
+blocking. Financial data is read only, except category configuration, a transaction's category or internal-transfer
+mark, confirmations and undo (actor `user`).
 """
 from typing import Annotated, Optional
 
@@ -89,6 +89,12 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
                                 status_code=400)
         return run(tools, "budget_update_transaction", {"id": transaction_id, "category_id": body["category_id"],
                                                         "status": "ok", "review_hint": None})
+
+    @router.post("/transactions/{transaction_id}/internal-transfer")
+    def mark_internal_transfer(request: Request, transaction_id: str):
+        return run(authorize(request), "budget_update_transaction", {"id": transaction_id, "kind": "internal_transfer",
+                                                                     "category_id": None, "status": "ok",
+                                                                     "review_hint": None})
 
     @router.get("/categories")
     def categories(request: Request):
