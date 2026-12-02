@@ -227,3 +227,28 @@ def test_transactions_can_list_the_unclassified_ones(client, app_auth, store, ac
     found = client.get("/api/budget/transactions", params={"month": "2026-11", "uncategorized": "true"},
                        headers=app_auth).json()["transactions"]
     assert [t["label"] for t in found] == ["Libre"]
+
+
+def test_the_app_classifies_a_transaction_as_user_and_can_undo_it(client, app_auth, store, account):
+    cat = insert(store, "category", name="Santé", color="#2F5FA7")
+    txn = insert(store, "transactions", account_id=account, date="2026-11-09", amount=-200, label="Pharmacie",
+                 source="hermes", status="to_review", review_hint="Santé ?")
+    done = client.post(f"/api/budget/transactions/{txn}/category", headers=app_auth, json={"category_id": cat})
+    assert done.status_code == 200
+    row = store.get("transactions", txn)
+    assert (row["category_id"], row["status"], row["review_hint"]) == (cat, "ok", None)
+    assert store.changes(done.json()["change_group_id"])[0]["actor"] == "user"
+    assert client.post(f"/api/budget/undo/{done.json()['change_group_id']}", headers=app_auth).status_code == 200
+    assert store.get("transactions", txn)["category_id"] is None
+
+
+def test_classifying_changes_only_the_category(client, app_auth, store, account):
+    cat = insert(store, "category", name="Santé", color="#2F5FA7")
+    txn = insert(store, "transactions", account_id=account, date="2026-11-09", amount=-200, label="Pharmacie",
+                 source="hermes")
+    sneaky = client.post(f"/api/budget/transactions/{txn}/category", headers=app_auth,
+                         json={"category_id": cat, "amount": 999999})
+    assert sneaky.status_code == 400 and store.get("transactions", txn)["amount"] == -200
+    missing = client.post(f"/api/budget/transactions/{txn}/category", headers=app_auth, json={"category_id": "nope"})
+    assert missing.status_code == 404 and missing.json()["error_code"] == "BUDGET_NOT_FOUND"
+    assert client.post(f"/api/budget/transactions/{txn}/category", json={"category_id": cat}).status_code == 401
