@@ -30,7 +30,14 @@ import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -83,7 +90,15 @@ fun AgentScreen(
     onUndo: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onReject: (String) -> Unit,
+    onAttach: (Uri) -> Unit,
+    onDetach: (String) -> Unit,
+    newPhotoUri: () -> Uri,
 ) {
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) } // survives the activity being recreated behind the camera
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        photo?.takeIf { taken }?.let(onAttach)
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onAttach) }
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val lastText = state.lines.lastOrNull()?.let { it.text.length + it.tools.size } ?: 0
@@ -129,10 +144,43 @@ fun AgentScreen(
                 }
             }
         }
-        Composer(draft, { draft = it }, streaming = state.streaming, onSend = {
+        if (state.attachments.isNotEmpty() || state.uploading) Attachments(state, onDetach)
+        Composer(draft, { draft = it }, streaming = state.streaming, canSend = !state.uploading &&
+            (draft.isNotBlank() || state.attachments.isNotEmpty()), onSend = {
             onSend(draft)
             draft = ""
-        }, onStop = onStop)
+        }, onStop = onStop, onPhoto = {
+            photo = newPhotoUri().also { camera.launch(it) }
+        }, onPick = { picker.launch(PICKABLE) })
+    }
+}
+
+/** What the file picker offers: receipt images and bank statements (CSV is often typed as Excel or plain text). */
+private val PICKABLE = arrayOf("image/*", "application/pdf", "text/csv", "text/comma-separated-values",
+    "application/vnd.ms-excel", "text/plain")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Attachments(state: ChatState, onDetach: (String) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().background(BudgetColors.Surface).padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        state.attachments.forEach { file ->
+            Row(
+                Modifier.background(BudgetColors.Background, RoundedCornerShape(999.dp)).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(file.filename, style = BudgetType.Small.copy(color = BudgetColors.Text), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+                IconButton(onClick = { onDetach(file.path) }) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.agent_detach, file.filename), Modifier.size(16.dp))
+                }
+            }
+        }
+        if (state.uploading) {
+            CircularProgressIndicator(Modifier.padding(12.dp).size(18.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
+        }
     }
 }
 
@@ -148,6 +196,12 @@ private fun Bubble(line: Line, typing: Boolean) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             line.tools.forEach { ToolRow(it) }
+            line.files.forEach { name ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp), tint = BudgetColors.Surface)
+                    Text(name, style = BudgetType.Small.copy(color = BudgetColors.Surface))
+                }
+            }
             if (line.text.isNotEmpty()) {
                 Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
             } else if (typing && line.tools.isEmpty()) {
@@ -258,12 +312,21 @@ private fun ErrorBanner(message: String) {
 }
 
 @Composable
-private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+private fun Composer(
+    draft: String, onDraft: (String) -> Unit, streaming: Boolean, canSend: Boolean,
+    onSend: () -> Unit, onStop: () -> Unit, onPhoto: () -> Unit, onPick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().background(BudgetColors.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(BudgetColors.Surface).padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        IconButton(onClick = onPhoto, enabled = !streaming) {
+            Icon(Icons.Outlined.PhotoCamera, stringResource(R.string.agent_photo))
+        }
+        IconButton(onClick = onPick, enabled = !streaming) {
+            Icon(Icons.Outlined.AttachFile, stringResource(R.string.agent_attach))
+        }
         TextField(
             value = draft,
             onValueChange = onDraft,
@@ -282,7 +345,7 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolea
                 Icon(Icons.Filled.Stop, stringResource(R.string.agent_stop))
             }
         } else {
-            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(48.dp), shape = CircleShape) {
+            FilledIconButton(onClick = onSend, enabled = canSend, modifier = Modifier.padding(start = 6.dp).size(48.dp), shape = CircleShape) {
                 Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.agent_send))
             }
         }

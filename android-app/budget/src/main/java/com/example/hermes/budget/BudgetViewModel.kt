@@ -1,6 +1,16 @@
 package com.example.hermes.budget
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import com.example.hermes.features.chat.MAX_ATTACHMENT_BYTES
+import com.example.hermes.features.chat.attachmentSizeError
+import com.example.hermes.features.chat.resolveAttachmentMime
+import com.example.hermes.features.chat.toChatAttachment
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -206,18 +216,78 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         _app.value = AppState.Setup(ConnectionForm(c.webuiUrl, c.relayUrl, c.password, c.budgetToken.orEmpty()))
     }
 
+    /** Reads a picked file or photo, then uploads it to Mario's session; it waits in the composer until sent. */
+    fun attach(uri: Uri) {
+        val mario = client ?: return
+        if (_chat.value.uploading || _chat.value.streaming) return
+        _chat.update { it.uploadStarted() }
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { readPicked(uri) }
+                if (file == null) {
+                    _chat.update { it.uploadFailed("Fichier illisible") }
+                    return@launch
+                }
+                attachmentSizeError(file.size)?.let { reason ->
+                    _chat.update { it.uploadFailed(reason) }
+                    return@launch
+                }
+                val upload = mario.upload(session(mario), file.name, file.bytes, file.mime)
+                _chat.update { it.attached(upload.toChatAttachment()) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=upload_failed reason=${e.javaClass.simpleName}")
+                _chat.update { it.uploadFailed("Envoi du fichier impossible") }
+            }
+        }
+    }
+
+    fun detach(path: String) = _chat.update { it.detached(path) }
+
+    /** Where the camera writes a receipt photo before it is attached (shared through the FileProvider). */
+    fun newPhotoUri(): Uri {
+        val context = getApplication<Application>()
+        val dir = java.io.File(context.cacheDir, "photos").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() } // photos are uploaded right away; keep none on the phone
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val photo = java.io.File(dir, "ticket-$stamp.jpg")
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", photo)
+    }
+
+    /** [bytes] stay empty when the declared [size] is already over the limit: the file is not read at all. */
+    private class Picked(val name: String, val mime: String, val bytes: ByteArray, val size: Long)
+
+    private fun readPicked(uri: Uri): Picked? {
+        val resolver = getApplication<Application>().contentResolver
+        var name = "fichier"
+        var size = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val mime = resolveAttachmentMime(resolver.getType(uri))
+        if (size > MAX_ATTACHMENT_BYTES) return Picked(name, mime, ByteArray(0), size)
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.isEmpty()) return null
+        return Picked(name, mime, bytes, bytes.size.toLong())
+    }
+
+    private suspend fun session(mario: MarioClient): String = sessionId ?: mario.newSession().also {
+        sessionId = it
+        settings.saveSessionId(it)
+    }
+
     fun send(text: String) {
         val mario = client ?: return
-        if (text.isBlank() || _chat.value.streaming) return
+        val files = _chat.value.attachments
+        if ((text.isBlank() && files.isEmpty()) || _chat.value.streaming || _chat.value.uploading) return
         _chat.update { it.send(text.trim()) }
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
-                val session = sessionId ?: mario.newSession().also {
-                    sessionId = it
-                    settings.saveSessionId(it)
-                }
-                val stream = mario.start(session, text.trim())
+                val stream = mario.start(session(mario), text.trim(), files)
                 streamId = stream
                 mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {

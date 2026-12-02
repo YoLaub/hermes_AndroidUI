@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Receipt photos only: the camera app writes here, then the photo is uploaded to the WebUI. -->
+<paths>
+    <cache-path name="photos" path="photos/" />
+</paths>

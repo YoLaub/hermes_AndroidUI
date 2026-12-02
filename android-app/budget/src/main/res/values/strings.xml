@@ -22,6 +22,9 @@
     <string name="agent_empty">Écris une dépense, une question ou une consigne. Exemple : « 42,50 € de courses chez Carrefour hier ».</string>
     <string name="agent_placeholder">Écrire à Mario…</string>
     <string name="agent_send">Envoyer</string>
+    <string name="agent_photo">Photographier un ticket</string>
+    <string name="agent_attach">Joindre un relevé ou une image</string>
+    <string name="agent_detach">Retirer %1$s</string>
     <string name="agent_stop">Arrêter</string>
     <string name="agent_new_conversation">Nouvelle conversation</string>
     <string name="agent_settings">Connexion</string>

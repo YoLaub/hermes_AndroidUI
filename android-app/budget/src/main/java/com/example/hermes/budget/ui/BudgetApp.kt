@@ -93,7 +93,7 @@ private fun Tabs(vm: BudgetViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undo, vm::confirm, vm::reject)
+                    vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri)
                 Tab.Overview -> if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)
