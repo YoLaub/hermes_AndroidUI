@@ -19,6 +19,8 @@ object ToolNames {
         "budget_confirm" to "Validation",
         "budget_list_categories" to "Lecture des catégories",
         "budget_query_transactions" to "Lecture des opérations",
+        "budget_list_accounts" to "Lecture des comptes",
+        "budget_get_forecast" to "Prévision",
     )
 
     /** Hermes prefixes MCP tools with the server name ("mcp_budget_budget_add_transaction"): match the end. */
