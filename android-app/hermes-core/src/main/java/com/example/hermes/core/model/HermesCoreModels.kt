@@ -330,6 +330,15 @@ data class ChatAttachment(
 )
 
 @Serializable
+data class UploadResponse(
+    val filename: String,
+    val path: String,
+    val size: Long = 0,
+    val mime: String = "application/octet-stream",
+    @SerialName("is_image") val isImage: Boolean = false
+)
+
+@Serializable
 data class ChatMessage(
     val role: String = "assistant", // "user", "assistant", "system"
     @Serializable(with = FlexibleStringSerializer::class)
