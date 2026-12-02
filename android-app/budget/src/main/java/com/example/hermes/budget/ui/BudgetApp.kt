@@ -101,7 +101,8 @@ private fun Tabs(vm: BudgetViewModel) {
                 Tab.Overview -> if (transactions != null) {
                     TransactionsScreen(transactions!!, onBack = vm::backFromTransactions, onRetry = vm::refreshTransactions,
                         onSettings = vm::editConnection, onPick = vm::chooseCategoryFor, onChoose = vm::classifyInto,
-                        onNewCategory = vm::newCategoryForChoice, onCreate = vm::createAndClassify)
+                        onNewCategory = vm::newCategoryForChoice, onCreate = vm::createAndClassify,
+                        onInternalTransfer = vm::markInternalTransfer)
                 } else if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)

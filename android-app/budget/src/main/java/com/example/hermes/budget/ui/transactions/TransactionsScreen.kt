@@ -60,9 +60,10 @@ fun TransactionsScreen(
     onChoose: (Category) -> Unit,
     onNewCategory: () -> Unit,
     onCreate: (Map<String, Any?>) -> Unit,
+    onInternalTransfer: () -> Unit,
 ) {
     when (val step = state.step) {
-        is TransactionsState.Step.Choose -> Choose(state, step.txn, onBack, onChoose, onNewCategory)
+        is TransactionsState.Step.Choose -> Choose(state, step.txn, onBack, onChoose, onNewCategory, onInternalTransfer)
         is TransactionsState.Step.Create -> Create(state, step.txn, onBack, onCreate)
         TransactionsState.Step.List -> TransactionList(state, onBack, onRetry, onSettings, onPick)
     }
@@ -87,13 +88,18 @@ private fun Message(text: String?) {
 }
 
 @Composable
-private fun Choose(state: TransactionsState, txn: Txn, onBack: () -> Unit, onChoose: (Category) -> Unit, onNew: () -> Unit) {
+private fun Choose(state: TransactionsState, txn: Txn, onBack: () -> Unit, onChoose: (Category) -> Unit, onNew: () -> Unit,
+                   onInternalTransfer: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Header(stringResource(R.string.classify_title), txn.label, onBack)
         Card { TxnRow(txn) }
         Message(state.message)
         OutlinedButton(onClick = onNew, enabled = !state.busy, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.classify_new)) }
+        if (txn.kind != "internal_transfer") {
+            OutlinedButton(onClick = onInternalTransfer, enabled = !state.busy, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.classify_transfer)) }
+        }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = BudgetColors.Accent)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.categories, key = { it.id }) { category ->

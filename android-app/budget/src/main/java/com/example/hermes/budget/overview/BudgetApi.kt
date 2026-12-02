@@ -246,6 +246,11 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         send(write("$relayUrl/api/budget/transactions/$transactionId/category", "POST", mapOf("category_id" to categoryId))),
     )
 
+    /** Marks a transfer between the household's own accounts: no category, out of income and spending. */
+    suspend fun markInternalTransfer(transactionId: String): WriteReceipt = json.decodeFromString(
+        WriteReceipt.serializer(), post("$relayUrl/api/budget/transactions/$transactionId/internal-transfer"),
+    )
+
     /** Runs directly up to 10 transactions; above, throws [Refused] with the confirmation to show. */
     suspend fun mergeCategories(sources: List<String>, target: String): WriteReceipt = json.decodeFromString(
         WriteReceipt.serializer(),

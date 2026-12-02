@@ -104,6 +104,14 @@ data class TransactionsState(
         return copy(step = Step.List, items = updated, busy = false, message = null)
     }
 
+    /** Back on the list after marking a transfer between own accounts: it leaves category lists, stays in the month. */
+    fun transferred(txnId: String): TransactionsState {
+        val updated = if (filter == com.example.hermes.budget.overview.TxnFilter.All) items.map {
+            if (it.id == txnId) it.copy(kind = "internal_transfer", categoryId = null, status = "ok", reviewHint = null) else it
+        } else items.filterNot { it.id == txnId }
+        return copy(step = Step.List, items = updated, busy = false, message = null)
+    }
+
     companion object {
         fun choices(all: kotlin.collections.List<com.example.hermes.budget.overview.Category>) =
             all.filterNot { it.archived }.sortedBy { it.name.lowercase() }
@@ -215,6 +223,21 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                     toast(getApplication<Application>().getString(R.string.classify_saved, category.name))
                 }
                 .onFailure { e -> _transactions.update { it?.copy(busy = false, message = refusal(e, "Classement impossible")) } }
+        }
+    }
+
+    /** Marks the chosen transaction as a transfer between own accounts, then back to the list with a toast. */
+    fun markInternalTransfer() {
+        val relay = api ?: return
+        val txn = (_transactions.value?.step as? TransactionsState.Step.Choose)?.txn ?: return
+        _transactions.update { it?.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            runCatching { relay.markInternalTransfer(txn.id) }
+                .onSuccess {
+                    _transactions.update { it?.transferred(txn.id) }
+                    toast(getApplication<Application>().getString(R.string.classify_transfer_saved))
+                }
+                .onFailure { e -> _transactions.update { it?.copy(busy = false, message = refusal(e, "Enregistrement impossible")) } }
         }
     }
 
