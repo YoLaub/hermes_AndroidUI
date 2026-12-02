@@ -20,4 +20,14 @@ class ToolNamesTest {
     fun otherToolsKeepTheirName() {
         assertEquals("execute_code", ToolNames.label("execute_code"))
     }
+
+    @Test
+    fun everyToolMarioHasOnTheRelayHasALabel() {
+        // Mirrors the relay's budget_tools.TOOLS (budget_confirm is app-only).
+        val relayTools = listOf("upsert_account", "add_transaction", "update_transaction",
+            "add_transactions_from_import", "create_category", "update_category", "merge_categories",
+            "delete_category", "reclassify", "upsert_recurring", "upsert_goal", "add_category_rule", "undo",
+            "list_categories", "list_accounts", "query_transactions", "get_forecast").map { "mcp_budget_budget_$it" }
+        assertEquals(emptyList<String>(), relayTools.filter { ToolNames.label(it) == it })
+    }
 }
