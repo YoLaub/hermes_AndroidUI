@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -202,7 +203,8 @@ private fun ToolRow(tool: ToolLine) {
         when (tool.status) {
             ToolLine.Status.Running -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
             ToolLine.Status.Done -> Icon(Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = BudgetColors.Positive)
-            ToolLine.Status.Failed -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = BudgetColors.Negative)
+            ToolLine.Status.Failed, ToolLine.Status.Refused -> Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = BudgetColors.Negative)
+            ToolLine.Status.Waiting -> Icon(Icons.Outlined.HourglassEmpty, null, Modifier.size(16.dp), tint = BudgetColors.Warning)
         }
         Text(ToolNames.label(tool.name), style = BudgetType.Small)
     }

@@ -50,4 +50,41 @@ class ChatReceiptsTest {
         assertEquals(emptyList<PendingValidation>(), state.validations)
         assertEquals("g9", state.lines.last().receipts.last().changeGroupId)
     }
+
+    private fun validation(id: String, tool: String = "budget_delete_category") =
+        PendingValidation(id, tool, "hermes", Impact(0), "", "2026-12-02T10:00:00+00:00", "2026-12-02T10:30:00+00:00")
+
+    private val asked = ChatState().send("Supprime Test")
+        .on(HermesSseEvent.ToolStarted("mcp_budget_budget_delete_category", null, null))
+        // The stream gives no preview: a frozen write only shows as a failed tool.
+        .on(HermesSseEvent.ToolCompleted("mcp_budget_budget_delete_category", null, 0.1, true))
+        .on(HermesSseEvent.Token("À valider dans l'app.")).on(HermesSseEvent.StreamEnd(null))
+
+    @Test
+    fun aToolTheRelayFrozeShowsAsWaitingNotFailed() {
+        val state = asked.withValidations(listOf(validation("p1")))
+        assertEquals(ToolLine.Status.Waiting, state.lines.last().tools.single().status)
+    }
+
+    @Test
+    fun otherFailedToolsStayFailed() {
+        val state = asked.withValidations(listOf(validation("p1", tool = "budget_merge_categories")))
+        assertEquals(ToolLine.Status.Failed, state.lines.last().tools.single().status)
+    }
+
+    @Test
+    fun validatingMarksItDoneAndRejectingMarksItRefused() {
+        val waiting = asked.withValidations(listOf(validation("p1")))
+        assertEquals(ToolLine.Status.Done, waiting.confirmed("p1", group("g1")).lines.last().tools.single().status)
+        assertEquals(ToolLine.Status.Refused, waiting.rejected("p1").lines.last().tools.single().status)
+        assertEquals(emptyList<PendingValidation>(), waiting.rejected("p1").validations)
+    }
+
+    @Test
+    fun theLatestToolIsLinkedToTheLatestValidation() {
+        val older = validation("old").copy(createdAt = "2026-12-02T09:00:00+00:00")
+        val newer = validation("new").copy(createdAt = "2026-12-02T10:00:00+00:00")
+        val state = asked.withValidations(listOf(older, newer))
+        assertEquals("new", state.lines.last().tools.single().pendingId)
+    }
 }

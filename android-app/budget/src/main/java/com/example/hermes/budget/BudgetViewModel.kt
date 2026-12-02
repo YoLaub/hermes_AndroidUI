@@ -232,7 +232,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val receipt = relay.confirm(pendingId)
                 val group = receipt.changeGroupId?.let { id -> relay.changes(pending.createdAt).firstOrNull { it.changeGroupId == id } }
-                if (group != null) _chat.update { it.confirmed(pendingId, group) }
+                if (group != null) _chat.update { it.confirmed(pendingId, group).copy(error = null) }
                 else _chat.update { it.withValidations(it.validations.filterNot { v -> v.id == pendingId }) }
             }.onFailure { error ->
                 _chat.update { it.copy(error = refusal(error, "Validation impossible")) }
@@ -245,6 +245,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.reject(pendingId) }
+                .onSuccess { _chat.update { it.rejected(pendingId).copy(error = null) } }
             refreshLedger()
         }
     }
@@ -252,7 +253,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private fun refusal(error: Throwable, prefix: String): String = when (error) {
         is BudgetApi.Refused -> when (error.code) {
             "BUDGET_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c'est déjà annulé."
-            "BUDGET_NOT_FOUND" -> "$prefix : la demande a expiré ou a déjà été traitée."
+            "BUDGET_NOT_FOUND" -> "$prefix : ce qu'elle visait n'existe plus, ou la demande a expiré ou déjà été traitée."
             else -> "$prefix (${error.code})."
         }
         is BudgetApi.TokenRejected -> "$prefix : le relais refuse le jeton budget."

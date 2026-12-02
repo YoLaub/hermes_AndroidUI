@@ -7,8 +7,9 @@ import com.example.hermes.core.model.HermesSseEvent
 
 enum class Role { User, Mario }
 
-data class ToolLine(val name: String, val preview: String?, val status: Status) {
-    enum class Status { Running, Done, Failed }
+/** [pendingId]: the relay's validation this tool froze, when it did (see [ChatState.withValidations]). */
+data class ToolLine(val name: String, val preview: String?, val status: Status, val pendingId: String? = null) {
+    enum class Status { Running, Done, Failed, Waiting, Refused }
 }
 
 data class Receipt(val changeGroupId: String, val group: ChangeGroup, val undone: Boolean = false)
@@ -48,11 +49,41 @@ data class ChatState(
         line.copy(receipts = line.receipts.map { if (it.changeGroupId == changeGroupId) it.copy(undone = true) else it })
     })
 
-    /** The relay's list of writes waiting for the user, as is. */
-    fun withValidations(pending: List<PendingValidation>): ChatState = copy(validations = pending)
+    /**
+     * The relay's list of writes waiting for the user, as is. The stream gives no tool output, so a frozen write
+     * only shows as a failed tool: the latest failed tool of the same kind is linked to it and shown as waiting.
+     */
+    fun withValidations(pending: List<PendingValidation>): ChatState {
+        var state = copy(validations = pending)
+        // Newest first, so the latest failed tool is linked to the latest request.
+        for (validation in pending.filter { it.actor == "hermes" }.sortedByDescending { it.createdAt }) {
+            if (state.lines.any { line -> line.tools.any { it.pendingId == validation.id } }) continue
+            state = state.updateLastTool({ it.status == ToolLine.Status.Failed && it.pendingId == null && sameTool(it.name, validation.tool) }) {
+                it.copy(status = ToolLine.Status.Waiting, pendingId = validation.id)
+            }
+        }
+        return state
+    }
+
+    fun rejected(pendingId: String): ChatState = copy(validations = validations.filterNot { it.id == pendingId })
+        .updateLastTool({ it.pendingId == pendingId }) { it.copy(status = ToolLine.Status.Refused) }
 
     fun confirmed(pendingId: String, group: ChangeGroup): ChatState =
-        copy(validations = validations.filterNot { it.id == pendingId }).attach(listOf(Receipt(group.changeGroupId, group)))
+        copy(validations = validations.filterNot { it.id == pendingId })
+            .updateLastTool({ it.pendingId == pendingId }) { it.copy(status = ToolLine.Status.Done) }
+            .attach(listOf(Receipt(group.changeGroupId, group)))
+
+    private fun updateLastTool(match: (ToolLine) -> Boolean, change: (ToolLine) -> ToolLine): ChatState {
+        val lineIndex = lines.indexOfLast { line -> line.tools.any(match) }
+        if (lineIndex < 0) return this
+        val line = lines[lineIndex]
+        val toolIndex = line.tools.indexOfLast(match)
+        val tools = line.tools.toMutableList().apply { this[toolIndex] = change(this[toolIndex]) }
+        return copy(lines = lines.toMutableList().apply { this[lineIndex] = line.copy(tools = tools) })
+    }
+
+    /** Hermes prefixes MCP tools with the server name ("mcp_budget_budget_delete_category"). */
+    private fun sameTool(reported: String, tool: String) = reported == tool || reported.endsWith("_$tool")
 
     private fun attach(receipts: List<Receipt>): ChatState {
         val index = lines.indexOfLast { it.role == Role.Mario }
