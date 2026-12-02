@@ -152,7 +152,12 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
     private data class CategoryList(val categories: List<Category> = emptyList())
 
     @Serializable
-    data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
+    data class WriteReceipt(
+        @SerialName("change_group_id") val changeGroupId: String? = null,
+        val rows: Int = 0,
+        /** The written row, for a single write (a created category's id). */
+        val id: String? = null,
+    )
 
     @Serializable
     private data class TxnList(val transactions: List<Txn> = emptyList())
@@ -234,6 +239,12 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
 
     suspend fun updateCategory(id: String, fields: Map<String, Any?>): WriteReceipt =
         json.decodeFromString(WriteReceipt.serializer(), send(write("$relayUrl/api/budget/categories/$id", "PATCH", fields)))
+
+    /** Files one transaction under a category (the app's only write on a transaction, actor user, undoable). */
+    suspend fun classify(transactionId: String, categoryId: String): WriteReceipt = json.decodeFromString(
+        WriteReceipt.serializer(),
+        send(write("$relayUrl/api/budget/transactions/$transactionId/category", "POST", mapOf("category_id" to categoryId))),
+    )
 
     /** Runs directly up to 10 transactions; above, throws [Refused] with the confirmation to show. */
     suspend fun mergeCategories(sources: List<String>, target: String): WriteReceipt = json.decodeFromString(

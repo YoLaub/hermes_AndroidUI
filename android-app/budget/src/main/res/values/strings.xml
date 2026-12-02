@@ -70,6 +70,11 @@
     <string name="overview_manage">Gérer ›</string>
     <string name="agent_queued">En attente · part quand Mario a fini</string>
     <string name="agent_unqueue">Retirer ce message</string>
+    <string name="classify_title">Choisir une catégorie</string>
+    <string name="classify_new">+ Nouvelle catégorie</string>
+    <string name="classify_saved">Enregistré dans %1$s</string>
+    <string name="classify_created_saved">Catégorie %1$s créée, opération enregistrée dedans</string>
+    <string name="classify_hint">Touche une opération pour la classer.</string>
     <string name="overview_see_all">Tout voir ›</string>
     <string name="transactions_all">Opérations du mois</string>
     <string name="transactions_total">%1$d opérations · %2$s</string>

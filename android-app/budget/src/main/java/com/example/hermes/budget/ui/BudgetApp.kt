@@ -69,7 +69,7 @@ private fun Tabs(vm: BudgetViewModel) {
     val transactions by vm.transactions.collectAsStateWithLifecycle()
     var showCategories by rememberSaveable { mutableStateOf(false) }
     if (transactions != null) {
-        androidx.activity.compose.BackHandler { vm.closeTransactions() }
+        androidx.activity.compose.BackHandler { vm.backFromTransactions() }
     } else if (showCategories) {
         androidx.activity.compose.BackHandler { showCategories = false; vm.refreshOverview() }
     }
@@ -99,8 +99,9 @@ private fun Tabs(vm: BudgetViewModel) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri, vm::unqueue)
                 Tab.Overview -> if (transactions != null) {
-                    TransactionsScreen(transactions!!, onBack = vm::closeTransactions, onRetry = vm::refreshTransactions,
-                        onSettings = vm::editConnection)
+                    TransactionsScreen(transactions!!, onBack = vm::backFromTransactions, onRetry = vm::refreshTransactions,
+                        onSettings = vm::editConnection, onPick = vm::chooseCategoryFor, onChoose = vm::classifyInto,
+                        onNewCategory = vm::newCategoryForChoice, onCreate = vm::createAndClassify)
                 } else if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)

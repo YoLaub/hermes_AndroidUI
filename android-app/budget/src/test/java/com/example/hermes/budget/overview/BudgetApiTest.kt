@@ -161,4 +161,20 @@ class BudgetApiTest {
         api.transactions(Month(2026, 11), Scope.All, TxnFilter.All)
         assertEquals("https://relay.test/api/budget/transactions?month=2026-11&scope=all&limit=500", relay.url)
     }
+
+    @Test
+    fun classifyingSendsOnlyTheCategory() = runTest {
+        val relay = FakeRelay(200, """{"change_group_id":"g1","rows":1,"id":"t1"}""")
+        val receipt = BudgetApi("https://relay.test", "tok", relay).classify("t1", "c1")
+        assertEquals("https://relay.test/api/budget/transactions/t1/category", relay.url)
+        assertEquals("POST", relay.method)
+        assertEquals("""{"category_id":"c1"}""", relay.sent)
+        assertEquals("g1", receipt.changeGroupId)
+    }
+
+    @Test
+    fun aCreatedCategoryReturnsItsId() = runTest {
+        val relay = FakeRelay(200, """{"change_group_id":"g2","rows":1,"id":"c9"}""")
+        assertEquals("c9", BudgetApi("https://relay.test", "tok", relay).createCategory(mapOf("name" to "Santé")).id)
+    }
 }

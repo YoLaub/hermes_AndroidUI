@@ -24,24 +24,112 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.hermes.budget.R
 import com.example.hermes.budget.TransactionsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import com.example.hermes.budget.overview.Category
+import com.example.hermes.budget.overview.Txn
 import com.example.hermes.budget.ui.Money
+import com.example.hermes.budget.ui.categories.CategoryEditor
+import com.example.hermes.budget.ui.categories.Swatch
 import com.example.hermes.budget.ui.overview.Card
 import com.example.hermes.budget.ui.overview.ProblemCard
 import com.example.hermes.budget.ui.overview.TxnRow
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
 
-/** Every transaction of the month for "Tout voir", or one category's (Non classé included), most recent first. */
+/**
+ * Every transaction of the month for "Tout voir", or one category's (Non classé included), most recent first.
+ * In Non classé, an operation opens the choice of its category, which can open the creation of a new one.
+ */
 @Composable
-fun TransactionsScreen(state: TransactionsState, onBack: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit) {
+fun TransactionsScreen(
+    state: TransactionsState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onSettings: () -> Unit,
+    onPick: (Txn) -> Unit,
+    onChoose: (Category) -> Unit,
+    onNewCategory: () -> Unit,
+    onCreate: (Map<String, Any?>) -> Unit,
+) {
+    when (val step = state.step) {
+        is TransactionsState.Step.Choose -> Choose(state, step.txn, onBack, onChoose, onNewCategory)
+        is TransactionsState.Step.Create -> Create(state, step.txn, onBack, onCreate)
+        TransactionsState.Step.List -> TransactionList(state, onBack, onRetry, onSettings, onPick)
+    }
+}
+
+@Composable
+private fun Header(title: String, subtitle: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = BudgetType.PageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = BudgetType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun Message(text: String?) {
+    text ?: return
+    Text(text, style = BudgetType.Secondary.copy(color = BudgetColors.WarningText),
+        modifier = Modifier.fillMaxWidth().background(BudgetColors.WarningBackground, RoundedCornerShape(10.dp)).padding(12.dp))
+}
+
+@Composable
+private fun Choose(state: TransactionsState, txn: Txn, onBack: () -> Unit, onChoose: (Category) -> Unit, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            Column(Modifier.weight(1f)) {
-                Text(state.title, style = BudgetType.PageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(state.month.label(), style = BudgetType.Small)
+        Header(stringResource(R.string.classify_title), txn.label, onBack)
+        Card { TxnRow(txn) }
+        Message(state.message)
+        OutlinedButton(onClick = onNew, enabled = !state.busy, shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.classify_new)) }
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = BudgetColors.Accent)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.categories, key = { it.id }) { category ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(BudgetColors.Surface, RoundedCornerShape(12.dp))
+                    .border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp))
+                    .clickable(enabled = !state.busy) { onChoose(category) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Swatch(category.color)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(category.name, style = BudgetType.BodyStrong)
+                        if (category.description.isNotBlank()) {
+                            Text(category.description, style = BudgetType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun Create(state: TransactionsState, txn: Txn, onBack: () -> Unit, onCreate: (Map<String, Any?>) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Header(stringResource(R.string.categories_new), txn.label, onBack)
+        Message(state.message)
+        CategoryEditor(null, state.busy, onCancel = onBack, onSave = onCreate)
+    }
+}
+
+@Composable
+private fun TransactionList(state: TransactionsState, onBack: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit,
+                            onPick: (Txn) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Header(state.title, state.month.label(), onBack)
         when {
             state.problem != null -> ProblemCard(state.problem, onRetry, onSettings)
             state.loading -> Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
@@ -51,10 +139,11 @@ fun TransactionsScreen(state: TransactionsState, onBack: () -> Unit, onRetry: ()
             else -> {
                 Text(stringResource(R.string.transactions_total, state.items.size, Money.format(state.items.sumOf { it.amount })),
                     style = BudgetType.Secondary)
+                if (state.canClassify) Text(stringResource(R.string.classify_hint), style = BudgetType.Small)
                 Card {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(state.items, key = { it.id }) { txn ->
-                            TxnRow(txn)
+                            Box(if (state.canClassify) Modifier.clickable { onPick(txn) } else Modifier) { TxnRow(txn) }
                             if (txn != state.items.last()) HorizontalDivider(Modifier.padding(top = 10.dp), color = BudgetColors.Rule)
                         }
                     }

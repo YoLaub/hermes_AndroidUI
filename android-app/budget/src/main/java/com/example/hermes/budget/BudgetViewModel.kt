@@ -62,7 +62,44 @@ data class TransactionsState(
     val loading: Boolean = true,
     val items: List<com.example.hermes.budget.overview.Txn> = emptyList(),
     val problem: OverviewState.Problem? = null,
-)
+    val step: Step = Step.List,
+    /** The categories offered at the Choose step: active ones, by name. */
+    val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
+    val busy: Boolean = false,
+    val message: String? = null,
+) {
+    /** List -> Choose (a category for one transaction) -> Create (a new category for it). */
+    sealed interface Step {
+        data object List : Step
+        data class Choose(val txn: com.example.hermes.budget.overview.Txn) : Step
+        data class Create(val txn: com.example.hermes.budget.overview.Txn) : Step
+    }
+
+    val canClassify: Boolean get() = filter == com.example.hermes.budget.overview.TxnFilter.Unclassified
+
+    fun choosing(txn: com.example.hermes.budget.overview.Txn) = copy(step = Step.Choose(txn), message = null)
+
+    fun creating(): TransactionsState = when (val current = step) {
+        is Step.Choose -> copy(step = Step.Create(current.txn), message = null)
+        else -> this
+    }
+
+    /** One step back; null when the list itself closes. */
+    fun back(): TransactionsState? = when (val current = step) {
+        Step.List -> null
+        is Step.Choose -> copy(step = Step.List, message = null)
+        is Step.Create -> copy(step = Step.Choose(current.txn), message = null)
+    }
+
+    /** Back on the list without the transaction just filed: it is no longer unclassified. */
+    fun classified(txnId: String) =
+        copy(step = Step.List, items = items.filterNot { it.id == txnId }, busy = false, message = null)
+
+    companion object {
+        fun choices(all: kotlin.collections.List<com.example.hermes.budget.overview.Category>) =
+            all.filterNot { it.archived }.sortedBy { it.name.lowercase() }
+    }
+}
 
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
@@ -135,7 +172,69 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTransactions() {
         transactionsJob?.cancel()
         _transactions.value = null
+        refreshOverview() // amounts per category may have moved
     }
+
+    /** The system back or the arrow: one step of the classify flow, or closes the list. */
+    fun backFromTransactions() {
+        val back = _transactions.value?.back()
+        if (back == null) closeTransactions() else _transactions.value = back
+    }
+
+    /** Non classé -> an operation: offers the active categories. */
+    fun chooseCategoryFor(txn: com.example.hermes.budget.overview.Txn) {
+        val relay = api ?: return
+        _transactions.update { it?.choosing(txn) }
+        viewModelScope.launch {
+            runCatching { relay.categories() }
+                .onSuccess { all -> _transactions.update { it?.copy(categories = TransactionsState.choices(all)) } }
+                .onFailure { e -> _transactions.update { it?.copy(message = refusal(e, "Chargement impossible")) } }
+        }
+    }
+
+    fun newCategoryForChoice() = _transactions.update { it?.creating() }
+
+    /** Files the transaction under an existing category, then back to the list with a toast. */
+    fun classifyInto(category: com.example.hermes.budget.overview.Category) {
+        val relay = api ?: return
+        val txn = (_transactions.value?.step as? TransactionsState.Step.Choose)?.txn ?: return
+        _transactions.update { it?.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            runCatching { relay.classify(txn.id, category.id) }
+                .onSuccess {
+                    _transactions.update { it?.classified(txn.id) }
+                    toast(getApplication<Application>().getString(R.string.classify_saved, category.name))
+                }
+                .onFailure { e -> _transactions.update { it?.copy(busy = false, message = refusal(e, "Classement impossible")) } }
+        }
+    }
+
+    /** Creates the category, files the transaction under it, then back to the list with a toast. */
+    fun createAndClassify(fields: Map<String, Any?>) {
+        val relay = api ?: return
+        val txn = (_transactions.value?.step as? TransactionsState.Step.Create)?.txn ?: return
+        val name = fields["name"] as? String ?: return
+        _transactions.update { it?.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val created = runCatching { relay.createCategory(fields).id ?: error("no id") }
+            val id = created.getOrElse { e ->
+                _transactions.update { it?.copy(busy = false, message = refusal(e, "Création impossible")) }
+                return@launch
+            }
+            runCatching { relay.classify(txn.id, id) }
+                .onSuccess {
+                    _transactions.update { it?.classified(txn.id) }
+                    toast(getApplication<Application>().getString(R.string.classify_created_saved, name))
+                }
+                .onFailure { e -> // the category exists now: back to the choice, where it is listed
+                    _transactions.update { it?.copy(busy = false, message = refusal(e, "Catégorie créée, classement impossible")) }
+                    chooseCategoryFor(txn)
+                }
+        }
+    }
+
+    private fun toast(text: String) =
+        android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_SHORT).show()
 
     fun refreshTransactions() {
         val wanted = _transactions.value ?: return
