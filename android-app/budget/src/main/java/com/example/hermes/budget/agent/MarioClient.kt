@@ -1,6 +1,7 @@
 package com.example.hermes.budget.agent
 
 import com.example.hermes.core.model.ApprovalRespondRequest
+import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.core.model.CancelStreamRequest
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.ChatStartRequest
@@ -11,9 +12,11 @@ import com.example.hermes.core.model.LoginRequest
 import com.example.hermes.core.model.NewSessionRequest
 import com.example.hermes.core.model.NewSessionResponse
 import com.example.hermes.core.model.SessionDetail
+import com.example.hermes.core.model.UploadResponse
 import com.example.hermes.core.network.AuthInterceptor
 import com.example.hermes.core.network.HermesSseClient
 import com.example.hermes.core.network.RequestProfile
+import com.example.hermes.features.chat.messageWithAttachments
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +27,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,9 +84,26 @@ class MarioClient(
         return json.decodeFromJsonElement<SessionDetail>(session).messages
     }
 
-    /** Starts a turn and returns its stream id; read it with [stream]. */
-    suspend fun start(sessionId: String, text: String): String {
-        val body = json.encodeToString(ChatStartRequest.serializer(), ChatStartRequest(sessionId, text, profile = PROFILE))
+    /** Sends a file to the session's attachment folder on the WebUI; pass the result to [start]. */
+    suspend fun upload(sessionId: String, filename: String, bytes: ByteArray, mime: String): UploadResponse {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session_id", sessionId)
+            .addFormDataPart("file", filename, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val text = call {
+            Request.Builder().url("$webuiUrl/api/upload").tag(RequestProfile::class.java, MARIO).post(form).build()
+        }
+        return json.decodeFromString(UploadResponse.serializer(), text)
+    }
+
+    /**
+     * Starts a turn and returns its stream id; read it with [stream]. The WebUI embeds images only, so other files
+     * are also named by path in the text, as the WebUI client does.
+     */
+    suspend fun start(sessionId: String, text: String, attachments: List<ChatAttachment> = emptyList()): String {
+        val request = ChatStartRequest(sessionId, messageWithAttachments(text, attachments), profile = PROFILE,
+            attachments = attachments)
+        val body = json.encodeToString(ChatStartRequest.serializer(), request)
         val reply = json.decodeFromString(ChatStartResponse.serializer(), call { post("/api/chat/start", body) })
         return reply.streamId ?: reply.activeStreamId ?: throw IOException(reply.error ?: "no stream id")
     }
