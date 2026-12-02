@@ -103,8 +103,9 @@ fun AgentScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val lastText = state.lines.lastOrNull()?.let { it.text.length + it.tools.size } ?: 0
-    LaunchedEffect(state.lines.size, lastText, state.pending) {
-        if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size)
+    LaunchedEffect(state.lines.size, lastText, state.pending, state.queued.size) {
+        // The last item: the queued messages and validations come after the lines.
+        if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size + state.queued.size + state.validations.size)
     }
 
     Column(Modifier.fillMaxSize()) {
