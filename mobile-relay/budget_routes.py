@@ -2,7 +2,8 @@
 
 Every route but /app-token needs the dedicated budget token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. Financial data is read only, except category configuration, confirmations and undo (actor `user`).
+blocking. Financial data is read only, except category configuration, a transaction's category, confirmations and undo
+(actor `user`).
 """
 from typing import Annotated, Optional
 
@@ -68,16 +69,26 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
 
     @router.get("/transactions")
     def transactions(request: Request, month: Optional[str] = None, scope: str = "all",
-                     category: Optional[str] = None, status: Optional[str] = None, limit: int = 200):
+                     category: Optional[str] = None, uncategorized: bool = False, status: Optional[str] = None,
+                     limit: int = 200):
         tools = authorize(request)
         if not 1 <= limit <= 500:
             raise HTTPException(400, "limit must be between 1 and 500")
         try:
             found = budget_views.transactions(tools.store, month=month, scope=scope, category=category,
-                                              status=status, limit=limit)
+                                              uncategorized=uncategorized, status=status, limit=limit)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         return {"transactions": found}
+
+    @router.post("/transactions/{transaction_id}/category")
+    def classify(request: Request, transaction_id: str, body: JsonObject):
+        tools = authorize(request)
+        if set(body) != {"category_id"} or not isinstance(body["category_id"], str):
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": "only category_id can be set"},
+                                status_code=400)
+        return run(tools, "budget_update_transaction", {"id": transaction_id, "category_id": body["category_id"],
+                                                        "status": "ok", "review_hint": None})
 
     @router.get("/categories")
     def categories(request: Request):

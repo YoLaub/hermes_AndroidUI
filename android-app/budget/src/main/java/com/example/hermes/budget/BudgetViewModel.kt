@@ -53,6 +53,63 @@ data class UpcomingState(
     val problem: OverviewState.Problem? = null,
 )
 
+/** The list behind "Tout voir" or a category of Aperçu: the month's transactions of one filter. */
+data class TransactionsState(
+    val filter: com.example.hermes.budget.overview.TxnFilter,
+    val title: String,
+    val month: Month,
+    val scope: Scope,
+    val loading: Boolean = true,
+    val items: List<com.example.hermes.budget.overview.Txn> = emptyList(),
+    val problem: OverviewState.Problem? = null,
+    val step: Step = Step.List,
+    /** The categories offered at the Choose step: active ones, by name. */
+    val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
+    val busy: Boolean = false,
+    val message: String? = null,
+) {
+    /** List -> Choose (a category for one transaction) -> Create (a new category for it). */
+    sealed interface Step {
+        data object List : Step
+        data class Choose(val txn: com.example.hermes.budget.overview.Txn) : Step
+        data class Create(val txn: com.example.hermes.budget.overview.Txn) : Step
+    }
+
+    fun choosing(txn: com.example.hermes.budget.overview.Txn) = copy(step = Step.Choose(txn), message = null)
+
+    fun creating(): TransactionsState = when (val current = step) {
+        is Step.Choose -> copy(step = Step.Create(current.txn), message = null)
+        else -> this
+    }
+
+    /** One step back; null when the list itself closes. */
+    fun back(): TransactionsState? = when (val current = step) {
+        Step.List -> null
+        is Step.Choose -> copy(step = Step.List, message = null)
+        is Step.Create -> copy(step = Step.Choose(current.txn), message = null)
+    }
+
+    /**
+     * Back on the list after filing a transaction under [categoryId]: it leaves a list it no longer belongs to
+     * (Non classé, its old category) and is updated in place elsewhere (the whole month, its new category).
+     */
+    fun classified(txnId: String, categoryId: String): TransactionsState {
+        val stays = when (filter) {
+            com.example.hermes.budget.overview.TxnFilter.All -> true
+            com.example.hermes.budget.overview.TxnFilter.Unclassified -> false
+            is com.example.hermes.budget.overview.TxnFilter.Category -> filter.id == categoryId
+        }
+        val updated = if (stays) items.map { if (it.id == txnId) it.copy(categoryId = categoryId, status = "ok", reviewHint = null) else it }
+        else items.filterNot { it.id == txnId }
+        return copy(step = Step.List, items = updated, busy = false, message = null)
+    }
+
+    companion object {
+        fun choices(all: kotlin.collections.List<com.example.hermes.budget.overview.Category>) =
+            all.filterNot { it.archived }.sortedBy { it.name.lowercase() }
+    }
+}
+
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
     val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
@@ -107,6 +164,110 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                     _upcoming.value = UpcomingState(problem = if (error is BudgetApi.TokenRejected)
                         OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
                 }
+        }
+    }
+
+    private var transactionsJob: Job? = null
+    private val _transactions = MutableStateFlow<TransactionsState?>(null)
+    val transactions: StateFlow<TransactionsState?> = _transactions
+
+    /** Opens the list for the overview's current month and scope. */
+    fun openTransactions(filter: com.example.hermes.budget.overview.TxnFilter, title: String) {
+        val shown = _overview.value
+        _transactions.value = TransactionsState(filter, title, shown.month, shown.scope)
+        refreshTransactions()
+    }
+
+    fun closeTransactions() {
+        transactionsJob?.cancel()
+        _transactions.value = null
+        refreshOverview() // amounts per category may have moved
+    }
+
+    /** The system back or the arrow: one step of the classify flow, or closes the list. */
+    fun backFromTransactions() {
+        val back = _transactions.value?.back()
+        if (back == null) closeTransactions() else _transactions.value = back
+    }
+
+    /** A list -> an operation: offers the active categories. */
+    fun chooseCategoryFor(txn: com.example.hermes.budget.overview.Txn) {
+        val relay = api ?: return
+        _transactions.update { it?.choosing(txn) }
+        viewModelScope.launch {
+            runCatching { relay.categories() }
+                .onSuccess { all -> _transactions.update { it?.copy(categories = TransactionsState.choices(all)) } }
+                .onFailure { e -> _transactions.update { it?.copy(message = refusal(e, "Chargement impossible")) } }
+        }
+    }
+
+    fun newCategoryForChoice() = _transactions.update { it?.creating() }
+
+    /** Files the transaction under an existing category, then back to the list with a toast. */
+    fun classifyInto(category: com.example.hermes.budget.overview.Category) {
+        val relay = api ?: return
+        val txn = (_transactions.value?.step as? TransactionsState.Step.Choose)?.txn ?: return
+        _transactions.update { it?.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            runCatching { relay.classify(txn.id, category.id) }
+                .onSuccess {
+                    _transactions.update { it?.classified(txn.id, category.id) }
+                    toast(getApplication<Application>().getString(R.string.classify_saved, category.name))
+                }
+                .onFailure { e -> _transactions.update { it?.copy(busy = false, message = refusal(e, "Classement impossible")) } }
+        }
+    }
+
+    /** Creates the category, files the transaction under it, then back to the list with a toast. */
+    fun createAndClassify(fields: Map<String, Any?>) {
+        val relay = api ?: return
+        val txn = (_transactions.value?.step as? TransactionsState.Step.Create)?.txn ?: return
+        val name = fields["name"] as? String ?: return
+        _transactions.update { it?.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val created = runCatching { relay.createCategory(fields).id ?: error("no id") }
+            val id = created.getOrElse { e ->
+                _transactions.update { it?.copy(busy = false, message = refusal(e, "Création impossible")) }
+                return@launch
+            }
+            runCatching { relay.classify(txn.id, id) }
+                .onSuccess {
+                    _transactions.update { it?.classified(txn.id, id) }
+                    toast(getApplication<Application>().getString(R.string.classify_created_saved, name))
+                }
+                .onFailure { e -> // the category exists now: back to the choice, where it is listed
+                    _transactions.update { it?.copy(busy = false, message = refusal(e, "Catégorie créée, classement impossible")) }
+                    chooseCategoryFor(txn)
+                }
+        }
+    }
+
+    private fun toast(text: String) =
+        android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_SHORT).show()
+
+    fun refreshTransactions() {
+        val wanted = _transactions.value ?: return
+        val relay = api ?: run {
+            _transactions.value = wanted.copy(loading = false, problem = OverviewState.Problem.NoToken)
+            return
+        }
+        transactionsJob?.cancel()
+        _transactions.value = wanted.copy(loading = true, problem = null)
+        transactionsJob = viewModelScope.launch {
+            val result = runCatching { relay.transactions(wanted.month, wanted.scope, wanted.filter) }
+            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) return@launch
+            _transactions.update { state ->
+                state?.let {
+                    result.fold(
+                        onSuccess = { items -> it.copy(loading = false, items = items) },
+                        onFailure = { error ->
+                            Log.w(TAG, "event=transactions_failed reason=${error.javaClass.simpleName}")
+                            it.copy(loading = false, problem = if (error is BudgetApi.TokenRejected)
+                                OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -279,18 +440,36 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         settings.saveSessionId(it)
     }
 
+    /** Sends now, or queues the message while Mario answers: it leaves with the next turn. */
     fun send(text: String) {
-        val mario = client ?: return
+        if (client == null) return
         val files = _chat.value.attachments
-        if ((text.isBlank() && files.isEmpty()) || _chat.value.streaming || _chat.value.uploading) return
+        if ((text.isBlank() && files.isEmpty()) || _chat.value.uploading) return
+        if (_chat.value.streaming) {
+            _chat.update { it.enqueue(text.trim()) }
+            return
+        }
+        if (_chat.value.queued.isNotEmpty()) { // left waiting by an error: they leave now, with this one
+            _chat.update { it.enqueue(text.trim()) }
+            sendQueued(afterError = true)
+            return
+        }
         _chat.update { it.send(text.trim()) }
+        startTurn(com.example.hermes.budget.agent.Outgoing(text.trim(), files))
+    }
+
+    fun unqueue(index: Int) = _chat.update { it.unqueue(index) }
+
+    private fun startTurn(outgoing: com.example.hermes.budget.agent.Outgoing) {
+        val mario = client ?: return
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
-                val stream = mario.start(session(mario), text.trim(), files)
+                val stream = mario.start(session(mario), outgoing.text, outgoing.attachments)
                 streamId = stream
                 mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
                 _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
             } finally {
@@ -298,10 +477,18 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
                 refreshLedger()
             }
+            sendQueued()
         }
     }
 
-    /** Receipts of this turn and writes waiting for validation, from the relay (never from Mario's text). */
+    /** After a turn, the queued messages leave together; after an error they wait for the next send. */
+    private fun sendQueued(afterError: Boolean = false) {
+        if (_chat.value.error != null && !afterError) return
+        var outgoing: com.example.hermes.budget.agent.Outgoing? = null
+        _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
+        outgoing?.let(::startTurn)
+    }
+
     fun refreshLedger() {
         val relay = api ?: return
         val since = turnSince

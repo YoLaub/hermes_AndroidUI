@@ -93,6 +93,7 @@ fun AgentScreen(
     onAttach: (Uri) -> Unit,
     onDetach: (String) -> Unit,
     newPhotoUri: () -> Uri,
+    onUnqueue: (Int) -> Unit,
 ) {
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) } // survives the activity being recreated behind the camera
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
@@ -102,8 +103,9 @@ fun AgentScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val lastText = state.lines.lastOrNull()?.let { it.text.length + it.tools.size } ?: 0
-    LaunchedEffect(state.lines.size, lastText, state.pending) {
-        if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size)
+    LaunchedEffect(state.lines.size, lastText, state.pending, state.queued.size) {
+        // The last item: the queued messages and validations come after the lines.
+        if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size + state.queued.size + state.validations.size)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -132,6 +134,7 @@ fun AgentScreen(
                     line.receipts.forEach { ReceiptRow(it, onUndo) }
                 }
             }
+            itemsIndexed(state.queued) { index, queued -> QueuedBubble(queued, onRemove = { onUnqueue(index) }) }
             items(state.validations, key = { it.id }) { ValidationCard(it, onConfirm, onReject) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -203,9 +206,36 @@ private fun Bubble(line: Line, typing: Boolean) {
                 }
             }
             if (line.text.isNotEmpty()) {
-                Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                // Long press selects: "Copier" or "Tout sélectionner" (Android's own text menu).
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(styled(line.text), style = BudgetType.Body.copy(color = if (mine) BudgetColors.Surface else BudgetColors.Text))
+                }
             } else if (typing && line.tools.isEmpty()) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BudgetColors.Accent)
+            }
+        }
+    }
+}
+
+/** A message waiting for Mario to finish: the user's side, faded, with its files and a way to take it back. */
+@Composable
+private fun QueuedBubble(queued: com.example.hermes.budget.agent.Queued, onRemove: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            Modifier.widthIn(max = 320.dp).border(1.dp, BudgetColors.Accent, RoundedCornerShape(12.dp))
+                .padding(start = 14.dp, top = 6.dp, bottom = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.agent_queued), style = BudgetType.Small, modifier = Modifier.weight(1f, fill = false))
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.agent_unqueue), Modifier.size(16.dp))
+                }
+            }
+            queued.attachments.forEach { file ->
+                Text(file.filename, style = BudgetType.Small.copy(color = BudgetColors.Text), modifier = Modifier.padding(end = 14.dp))
+            }
+            if (queued.text.isNotEmpty()) {
+                Text(queued.text, style = BudgetType.Body, modifier = Modifier.padding(end = 14.dp))
             }
         }
     }
@@ -321,10 +351,10 @@ private fun Composer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconButton(onClick = onPhoto, enabled = !streaming) {
+        IconButton(onClick = onPhoto) {
             Icon(Icons.Outlined.PhotoCamera, stringResource(R.string.agent_photo))
         }
-        IconButton(onClick = onPick, enabled = !streaming) {
+        IconButton(onClick = onPick) {
             Icon(Icons.Outlined.AttachFile, stringResource(R.string.agent_attach))
         }
         TextField(
@@ -340,7 +370,7 @@ private fun Composer(
             ),
             modifier = Modifier.weight(1f),
         )
-        if (streaming) {
+        if (streaming && !canSend) {
             FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp), shape = CircleShape) {
                 Icon(Icons.Filled.Stop, stringResource(R.string.agent_stop))
             }

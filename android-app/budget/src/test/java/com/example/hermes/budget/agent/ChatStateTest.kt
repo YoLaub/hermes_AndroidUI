@@ -144,4 +144,38 @@ class ChatStateTest {
         assertEquals(listOf("Importe" to listOf("releve.csv"), "" to listOf("ticket.jpg")),
             state.lines.map { it.text to it.files })
     }
+
+    // ── Queue: messages typed while Mario answers ────────────────────────────
+
+    @Test
+    fun aMessageTypedWhileMarioAnswersWaitsInTheQueueWithItsFiles() {
+        val queued = sent.attached(ticket).enqueue("Et le pain aussi")
+        assertEquals(listOf(Queued("Et le pain aussi", listOf(ticket))), queued.queued)
+        assertTrue(queued.attachments.isEmpty())
+        assertEquals(sent.lines, queued.lines)
+    }
+
+    @Test
+    fun theQueueLeavesAsOneTurnOnceMarioIsDone() {
+        val waiting = sent.enqueue("Et le pain").attached(statement).enqueue("Voici le relevé")
+            .on(HermesSseEvent.Token("Noté.")).on(HermesSseEvent.Done(null))
+        val (next, outgoing) = waiting.flushQueue()!!
+        assertEquals(Outgoing("Et le pain\n\nVoici le relevé", listOf(statement)), outgoing)
+        assertEquals(listOf("Et le pain", "Voici le relevé", ""), next.lines.takeLast(3).map { it.text })
+        assertEquals(listOf(Role.User, Role.User, Role.Mario), next.lines.takeLast(3).map { it.role })
+        assertEquals(listOf("releve.csv"), next.lines[next.lines.size - 2].files)
+        assertTrue(next.streaming && next.queued.isEmpty())
+    }
+
+    @Test
+    fun nothingLeavesWhileMarioStillAnswersOrWhenTheQueueIsEmpty() {
+        assertNull(sent.enqueue("Et le pain").flushQueue())
+        assertNull(sent.on(HermesSseEvent.Done(null)).flushQueue())
+    }
+
+    @Test
+    fun aQueuedMessageCanBeRemoved() {
+        val queued = sent.enqueue("a").enqueue("b").unqueue(0)
+        assertEquals(listOf("b"), queued.queued.map { it.text })
+    }
 }

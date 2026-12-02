@@ -104,7 +104,7 @@ fun CategoriesScreen(
             }
         }
         if (editing == NEW) {
-            Editor(null, state.busy, onCancel = { editing = null }) { fields -> onSave(null, fields) { ok -> if (ok) editing = null } }
+            CategoryEditor(null, state.busy, onCancel = { editing = null }) { fields -> onSave(null, fields) { ok -> if (ok) editing = null } }
         }
         if (state.loading && state.categories.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = BudgetColors.Accent) }
@@ -118,7 +118,7 @@ fun CategoriesScreen(
                     onSource = { sources = if (category.id in sources) sources - category.id else sources + category.id
                         if (target == category.id) target = null },
                     onTarget = { target = category.id; sources = sources - category.id })
-                editing == category.id -> Editor(category, state.busy, onCancel = { editing = null }) { fields ->
+                editing == category.id -> CategoryEditor(category, state.busy, onCancel = { editing = null }) { fields ->
                     onSave(category.id, fields) { ok -> if (ok) editing = null }
                 }
                 else -> Row(Modifier.fillMaxWidth().background(BudgetColors.Surface, RoundedCornerShape(12.dp))
@@ -169,7 +169,7 @@ private fun MergeRow(category: Category, isSource: Boolean, isTarget: Boolean, o
 }
 
 @Composable
-private fun Editor(category: Category?, busy: Boolean, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
+internal fun CategoryEditor(category: Category?, busy: Boolean, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
     var name by rememberSaveable(category?.id) { mutableStateOf(category?.name.orEmpty()) }
     var budget by rememberSaveable(category?.id) { mutableStateOf(Euros.edit(category?.monthlyBudget)) }
     var description by rememberSaveable(category?.id) { mutableStateOf(category?.description.orEmpty()) }
@@ -218,7 +218,7 @@ private fun Editor(category: Category?, busy: Boolean, onCancel: () -> Unit, onS
 }
 
 @Composable
-private fun Swatch(hex: String) = Box(Modifier.size(12.dp).background(parse(hex), CircleShape))
+internal fun Swatch(hex: String) = Box(Modifier.size(12.dp).background(parse(hex), CircleShape))
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {

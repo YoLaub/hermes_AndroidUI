@@ -25,6 +25,12 @@ data class Line(
     val files: List<String> = emptyList(),
 )
 
+/** A message typed while Mario answers, sent once he is done. */
+data class Queued(val text: String, val attachments: List<ChatAttachment> = emptyList())
+
+/** What the app sends to Mario for one turn. */
+data class Outgoing(val text: String, val attachments: List<ChatAttachment>)
+
 /** Mario is waiting for the user: a question with quick replies (clarify) or a tool approval. */
 sealed interface Pending {
     data class Question(val question: String, val options: List<String>) : Pending
@@ -44,7 +50,27 @@ data class ChatState(
     /** Files uploaded to the WebUI and waiting in the composer; they leave with the next message. */
     val attachments: List<ChatAttachment> = emptyList(),
     val uploading: Boolean = false,
+    /** Messages typed while Mario answers; they leave together as the next turn. */
+    val queued: List<Queued> = emptyList(),
 ) {
+    fun enqueue(text: String): ChatState =
+        copy(queued = queued + Queued(text, attachments), attachments = emptyList(), error = null)
+
+    fun unqueue(index: Int): ChatState = copy(queued = queued.filterIndexed { i, _ -> i != index })
+
+    /**
+     * Once Mario is done, the queued messages leave as one turn: each shows as its own line, and Mario receives
+     * their texts joined by a blank line with all their files. Null while he answers or when nothing waits.
+     */
+    fun flushQueue(): Pair<ChatState, Outgoing>? {
+        if (streaming || queued.isEmpty()) return null
+        val outgoing = Outgoing(queued.map { it.text }.filter { it.isNotBlank() }.joinToString("\n\n"),
+            queued.flatMap { it.attachments })
+        val userLines = queued.map { Line(Role.User, it.text, files = it.attachments.map { file -> file.filename }) }
+        return copy(lines = lines + userLines + Line(Role.Mario, ""), streaming = true, pending = null, error = null,
+            queued = emptyList()) to outgoing
+    }
+
     fun uploadStarted(): ChatState = copy(uploading = true, error = null)
 
     fun attached(file: ChatAttachment): ChatState = copy(attachments = attachments + file, uploading = false)
