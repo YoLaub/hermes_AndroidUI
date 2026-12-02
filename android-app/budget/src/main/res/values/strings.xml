@@ -68,6 +68,8 @@
     <string name="back">Retour</string>
     <string name="cancel">Annuler</string>
     <string name="overview_manage">Gérer ›</string>
+    <string name="agent_queued">En attente · part quand Mario a fini</string>
+    <string name="agent_unqueue">Retirer ce message</string>
     <string name="overview_see_all">Tout voir ›</string>
     <string name="transactions_all">Opérations du mois</string>
     <string name="transactions_total">%1$d opérations · %2$s</string>

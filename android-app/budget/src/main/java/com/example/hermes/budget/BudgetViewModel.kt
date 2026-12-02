@@ -332,18 +332,36 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         settings.saveSessionId(it)
     }
 
+    /** Sends now, or queues the message while Mario answers: it leaves with the next turn. */
     fun send(text: String) {
-        val mario = client ?: return
+        if (client == null) return
         val files = _chat.value.attachments
-        if ((text.isBlank() && files.isEmpty()) || _chat.value.streaming || _chat.value.uploading) return
+        if ((text.isBlank() && files.isEmpty()) || _chat.value.uploading) return
+        if (_chat.value.streaming) {
+            _chat.update { it.enqueue(text.trim()) }
+            return
+        }
+        if (_chat.value.queued.isNotEmpty()) { // left waiting by an error: they leave now, with this one
+            _chat.update { it.enqueue(text.trim()) }
+            sendQueued(afterError = true)
+            return
+        }
         _chat.update { it.send(text.trim()) }
+        startTurn(com.example.hermes.budget.agent.Outgoing(text.trim(), files))
+    }
+
+    fun unqueue(index: Int) = _chat.update { it.unqueue(index) }
+
+    private fun startTurn(outgoing: com.example.hermes.budget.agent.Outgoing) {
+        val mario = client ?: return
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
-                val stream = mario.start(session(mario), text.trim(), files)
+                val stream = mario.start(session(mario), outgoing.text, outgoing.attachments)
                 streamId = stream
                 mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
                 _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
             } finally {
@@ -351,10 +369,18 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
                 refreshLedger()
             }
+            sendQueued()
         }
     }
 
-    /** Receipts of this turn and writes waiting for validation, from the relay (never from Mario's text). */
+    /** After a turn, the queued messages leave together; after an error they wait for the next send. */
+    private fun sendQueued(afterError: Boolean = false) {
+        if (_chat.value.error != null && !afterError) return
+        var outgoing: com.example.hermes.budget.agent.Outgoing? = null
+        _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
+        outgoing?.let(::startTurn)
+    }
+
     fun refreshLedger() {
         val relay = api ?: return
         val since = turnSince

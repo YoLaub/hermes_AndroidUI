@@ -97,7 +97,7 @@ private fun Tabs(vm: BudgetViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri)
+                    vm::editConnection, vm::undo, vm::confirm, vm::reject, vm::attach, vm::detach, vm::newPhotoUri, vm::unqueue)
                 Tab.Overview -> if (transactions != null) {
                     TransactionsScreen(transactions!!, onBack = vm::closeTransactions, onRetry = vm::refreshTransactions,
                         onSettings = vm::editConnection)
