@@ -28,6 +28,8 @@ data class ChatUiState(
     val pendingClarify: ClarifyPayload? = null,
     val compressingNotice: String? = null,
     val warningNotice: String? = null,
+    /** Last word on the standing goal (set, judge's progress, achieved, paused). */
+    val goalNotice: String? = null,
     val inputText: String = "",
     val pendingAttachments: List<ChatAttachment> = emptyList(),
     val profiles: List<ProfileInfo> = emptyList(),
@@ -662,6 +664,11 @@ class ChatViewModel(
             return
         }
 
+        goalCommandArgs(text)?.let { args ->
+            runGoalCommand(text, args)
+            return
+        }
+
         if (sendPlan(state.isStreaming) == SendPlan.Queue) {
             _uiState.update {
                 it.copy(
@@ -673,6 +680,46 @@ class ChatViewModel(
             return
         }
         dispatchTurn(text, state.pendingAttachments, clearComposer = true)
+    }
+
+    /** /goal goes to /api/goal, like the WebUI's own command; never sent to the agent as a chat message. */
+    private fun runGoalCommand(text: String, args: String) {
+        _uiState.update { it.copy(inputText = "") }
+        viewModelScope.launch {
+            var sid = _uiState.value.sessionId
+            if (sid.isNullOrBlank()) {
+                sid = createNewSessionInternal()
+                if (sid.isNullOrBlank()) {
+                    _uiState.update { it.copy(error = "Impossible de créer une conversation avec le serveur") }
+                    return@launch
+                }
+            }
+            val result = repository.goalCommand(sid, args)
+            result.onFailure { e ->
+                _uiState.update { it.copy(error = goalFailureText(e.localizedMessage)) }
+            }
+            result.onSuccess { answer ->
+                _uiState.update { it.copy(goalNotice = answer.message?.ifBlank { null } ?: it.goalNotice) }
+                val streamId = answer.streamId
+                if (!streamId.isNullOrBlank()) {
+                    val echo = ChatMessage(role = "user", content = text, timestamp = System.currentTimeMillis() / 1000.0)
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + echo,
+                            isStreaming = true,
+                            streamingTokens = "",
+                            streamingReasoning = "",
+                            streamingToolCalls = emptyList(),
+                            activeStreamId = streamId,
+                            error = null
+                        )
+                    }
+                    listenToStream(streamId)
+                } else if (!answer.ok && answer.message.isNullOrBlank()) {
+                    _uiState.update { it.copy(error = answer.error ?: "Échec de la commande /goal") }
+                }
+            }
+        }
     }
 
     /** Sends the oldest queued message. Called only after the previous turn is fully settled. */
@@ -830,6 +877,14 @@ class ChatViewModel(
                         }
                         is HermesSseEvent.Warning -> {
                             _uiState.update { it.copy(warningNotice = event.message) }
+                        }
+                        is HermesSseEvent.Goal -> {
+                            val notice = if (event.state == "evaluating") "Évaluation de l'objectif…" else event.message
+                            if (!notice.isNullOrBlank()) _uiState.update { it.copy(goalNotice = notice) }
+                        }
+                        is HermesSseEvent.GoalContinue -> {
+                            // Sent once this turn is settled, like the WebUI: the queue drains after the stream ends.
+                            _uiState.update { it.copy(queuedMessages = it.queuedMessages.withGoalContinuation(event.prompt)) }
                         }
                         is HermesSseEvent.Done -> {
                             flushBuffers(force = true)

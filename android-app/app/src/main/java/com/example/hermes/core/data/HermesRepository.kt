@@ -281,6 +281,12 @@ class HermesRepository(
         return apiClient.startChatTurn(getBaseUrl(), request)
     }
 
+    /** A /goal command for the session; setting a goal also starts its first turn (`streamId`). */
+    suspend fun goalCommand(sessionId: String, args: String): Result<GoalResponse> {
+        val profile = preferences.activeProfile.first()
+        return apiClient.goalCommand(getBaseUrl(), GoalRequest(sessionId = sessionId, args = args, profile = profile))
+    }
+
     fun streamChatEvents(streamId: String): Flow<HermesSseEvent> {
         var base = HermesPreferences.DEFAULT_SERVER_URL
         try {
