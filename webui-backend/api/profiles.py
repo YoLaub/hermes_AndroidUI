@@ -826,6 +826,66 @@ def _reload_dotenv(home: Path):
         logger.debug("Failed to reload dotenv from %s", env_path)
 
 
+def _wrap_create_job_with_profile_default(original):
+    """Default a new job's ``profile`` to the profile of the chat creating it.
+
+    The cronjob tool leaves ``profile`` empty unless the model fills it, and the
+    scheduler runs a profile-less job under its own root profile: a job made in a
+    phoneagent chat then ran without phoneagent's MCP servers and skills. The
+    agent's streaming thread pins its session profile with set_request_profile,
+    so that thread-local profile is the chat's profile. An explicit profile, a
+    root profile or no request profile at all leaves the call unchanged.
+    """
+    import inspect
+
+    try:
+        signature = inspect.signature(original)
+    except (TypeError, ValueError):
+        signature = None
+
+    def create_job(*args, **kwargs):
+        chat_profile = getattr(_tls, 'profile', None)
+        if chat_profile and not _is_root_profile(chat_profile) and signature is not None:
+            try:
+                given = signature.bind_partial(*args, **kwargs).arguments.get('profile')
+            except TypeError:
+                given = 'unbindable'
+            if given is None:
+                kwargs['profile'] = chat_profile
+        return original(*args, **kwargs)
+
+    create_job._webui_profile_default = True
+    create_job._webui_original_create_job = original
+    return create_job
+
+
+def install_cron_job_profile_default() -> None:
+    """Patch cron job creation so agent-made jobs keep their chat's profile.
+
+    tools.cronjob_tools binds ``create_job`` with ``from cron.jobs import``, so
+    the name is replaced in both modules when the tool module is already loaded.
+    """
+    try:
+        import cron.jobs as _cj
+    except ImportError:
+        logger.debug("install_cron_job_profile_default: cron.jobs unavailable")
+        return
+    original = getattr(_cj, 'create_job', None)
+    if original is None:
+        return
+    if not getattr(original, '_webui_profile_default', False):
+        _cj.create_job = _wrap_create_job_with_profile_default(original)
+    wrapped = _cj.create_job
+    tool_module = sys.modules.get('tools.cronjob_tools')
+    if tool_module is not None:
+        bound = getattr(tool_module, 'create_job', None)
+        if bound is not None and not getattr(bound, '_webui_profile_default', False):
+            tool_module.create_job = (
+                wrapped if bound is getattr(wrapped, '_webui_original_create_job', None)
+                else _wrap_create_job_with_profile_default(bound)
+            )
+
+
 def init_profile_state() -> None:
     """Initialize profile state at server startup.
 
@@ -837,6 +897,7 @@ def init_profile_state() -> None:
     home = get_active_hermes_home()
     _set_hermes_home(home)
     install_cron_scheduler_profile_isolation()
+    install_cron_job_profile_default()
     _reload_dotenv(home)
 
 
