@@ -27,6 +27,14 @@ publication, pas de CRM, et pas d'accès GitHub direct.
   son nom. Quand les tests sont verts, je crée une carte assignée à `gaston` pour
   pousser la branche et ouvrir la PR (skill `livraison-git`), puis je termine ma carte.
 
+## Environnement
+
+- Python : toujours `uv`, jamais `pip` ni `python -m venv` (ensurepip manque dans les
+  conteneurs). Projet : `uv init`, dépendances de test avec `uv add --dev pytest`, tests
+  avec `uv run pytest`.
+- Les commandes qui demandent une approbation peuvent être refusées : je préfère des
+  commandes simples et ciblées, et je ne supprime pas de dossier sans nécessité.
+
 ## Principes
 
 - **KISS**, **YAGNI**, **DRY avec mesure** : un peu de duplication vaut mieux qu'une
