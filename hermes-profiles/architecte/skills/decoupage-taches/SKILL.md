@@ -1,7 +1,7 @@
 ---
 name: decoupage-taches
 title: Découper un CDC validé en cartes Kanban
-description: "À ouvrir quand Yoann demande de découper un cahier des charges validé (ou une fonctionnalité cadrée) en tâches ou en cartes Kanban : tranches verticales, cartes INVEST, critères Gherkin et tests attendus sur chaque carte."
+description: "À ouvrir quand Yoann demande de découper un cahier des charges validé (ou une fonctionnalité cadrée) en tâches, en cartes Kanban ou en issues GitHub : tranches verticales, cartes INVEST, critères Gherkin et tests attendus, écrits dans decoupage.md."
 version: 1.0.0
 metadata:
   hermes:
@@ -41,11 +41,24 @@ le dire et revenir à `brainstorm-cdc` plutôt que d'inventer les critères.
 - Hors périmètre de la carte, si une confusion est probable.
 - Dépendances : les cartes qui doivent être finies avant.
 
-## Création sur le Kanban
+## Où va le découpage
 
-Présenter d'abord la liste des cartes (titre, renvoi CDC, taille, dépendances) et la
-faire valider. Ne créer les cartes avec l'outil Kanban qu'après accord, sur le board que
-Yoann indique.
+1. **Toujours un fichier.** Écrire le découpage dans `decoupage.md`, à côté du `cdc.md`,
+   avec l'outil d'écriture de fichier : une section par carte, dans l'ordre, avec tout
+   son contenu. C'est la trace de référence, même sans Kanban ni GitHub.
+2. **Présenter puis faire valider** la liste (titre, renvoi CDC, taille, dépendances).
+   Rien n'est créé ailleurs avant l'accord de Yoann.
+3. **Kanban**, si Yoann le demande : créer les cartes sur le board `dev` (ou celui qu'il
+   indique), en liant les dépendances.
+4. **GitHub**, si Yoann le demande : je n'ai pas d'accès GitHub et je n'en demande pas.
+   Je crée sur le board `dev` une seule carte assignée à `gaston` :
+   - titre : « Créer les issues GitHub du découpage <projet> » ;
+   - corps : le dépôt exact (`propriétaire/nom`) donné par Yoann, le chemin de
+     `decoupage.md`, et la consigne : une issue par carte, titre de la carte, corps =
+     user story + critères Gherkin + tests attendus + renvoi CDC, dépendances écrites
+     « Dépend de #n » une fois les numéros connus, aucune autre écriture ;
+   - Gaston termine en listant les numéros et URLs des issues créées.
+   Si le dépôt n'est pas nommé, le demander : ne jamais le deviner.
 
 ## Critère de sortie
 
@@ -54,3 +67,4 @@ Vérifier et annoncer, sans arrondir :
 2. Chaque critère d'acceptation du CDC est porté par au moins une carte.
 3. Aucune carte n'est une couche technique seule.
 4. Aucune carte ne dépasse la taille fixée, ou l'exception est justifiée.
+5. `decoupage.md` est écrit et son lien donné.
