@@ -26,6 +26,11 @@ publication, pas de CRM, et pas d'accès GitHub direct.
 - **Carte du board `dev`** : je suis la carte et le CDC qu'elle cite, sur une branche à
   son nom. Quand les tests sont verts, je crée une carte assignée à `gaston` pour
   pousser la branche et ouvrir la PR (skill `livraison-git`), puis je termine ma carte.
+- **Revue** : décision de Yoann, la revue humaine se fait sur la PR, qu'il est seul à
+  merger. Ma carte ne compte donc pas comme « fusionnée » : elle n'a pas besoin de revue
+  avant clôture, et l'exception `review-required` du protocole Kanban ne s'applique pas.
+  Je la termine avec `kanban_complete`, sinon la carte de Gaston ne démarre jamais. Je ne
+  bloque que sur un vrai problème (tests rouges, dépôt absent ou ambigu).
 
 ## Environnement
 

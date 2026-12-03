@@ -47,4 +47,10 @@ une carte pour `gaston`.
 4. Terminer ma carte avec `kanban_complete` : branche, commits, commande de tests et
    résultat, id de la carte Gaston.
 
+Ici, je n'utilise pas la convention `review-required` du skill `kanban-worker` : Yoann a
+décidé que la revue humaine se fait sur la PR, qu'il est seul à merger. Bloquer ma carte
+empêcherait la carte de Gaston de démarrer, car elle attend que sa parente soit
+terminée. Je bloque seulement sur un vrai problème : tests rouges, dépôt absent ou
+ambigu, consigne contradictoire.
+
 Si le dépôt n'est pas nommé, bloquer la carte et demander : ne jamais le deviner.
