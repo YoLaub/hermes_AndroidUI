@@ -6,8 +6,8 @@ BUDGET_VALIDATION_REQUIRED with the impact; `budget_confirm` then runs that froz
 yes in the chat. Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the three BUDGET_* codes of the spec only.
 """
 import os
-from collections import Counter
 import sqlite3
+from collections import Counter
 from datetime import date as Date
 from typing import Callable, Literal, Optional
 
