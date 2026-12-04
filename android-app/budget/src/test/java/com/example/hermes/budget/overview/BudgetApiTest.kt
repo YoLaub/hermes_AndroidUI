@@ -32,7 +32,9 @@ class BudgetApiTest {
          "internal_transfers":-30000,"transaction_count":5,
          "latest":[{"id":"t1","account_id":"a","date":"2026-11-12","amount":-1999,"label":"Pharmacie",
                     "category_id":null,"kind":"normal","source":"hermes","status":"to_review","review_hint":"Santé ?"}],
-         "categories":[{"category_id":"c1","name":"Logement","color":"#2F5FA7","monthly_budget":null,"amount":-85000},
+         "categories":[{"category_id":"c1","name":"Logement","color":"#2F5FA7","monthly_budget":null,"amount":-85000,
+                        "children":[{"category_id":"c2","name":"Loyer","color":"#2F5FA7","monthly_budget":null,
+                                     "amount":-85000,"children":[]}]},
                        {"category_id":null,"name":null,"color":null,"monthly_budget":null,"amount":-1999}]}
     """.trimIndent()
 
@@ -46,6 +48,8 @@ class BudgetApiTest {
         assertEquals(-30000L, summary.internalTransfers)
         assertEquals("to_review", summary.latest.single().status)
         assertEquals(null, summary.categories!![1].name)
+        assertEquals("Loyer", summary.categories!![0].children.single().name)
+        assertEquals(emptyList<CategorySpend>(), summary.categories!![1].children)
     }
 
     @Test
@@ -109,9 +113,10 @@ class BudgetApiTest {
     @Test
     fun categoriesAreListedCreatedAndPatched() = runTest {
         val relay = FakeRelay(200, """{"categories":[{"id":"c1","name":"Courses","color":"#0E6B68","description":"Supermarché",
-            "monthly_budget":40000,"archived":0}]}""")
+            "monthly_budget":40000,"archived":0,"parent_id":"g1"}]}""")
         val api = BudgetApi("https://relay.test", "tok", relay)
         val category = api.categories().single()
+        assertEquals("g1", category.parentId)
         assertEquals(40000L, category.monthlyBudget)
         assertEquals(false, category.archived)
         api.createCategory(mapOf("name" to "Santé", "color" to "#2F5FA7", "monthly_budget" to null))

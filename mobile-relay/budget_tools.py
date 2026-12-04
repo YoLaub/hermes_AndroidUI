@@ -7,12 +7,13 @@ yes in the chat. Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the three BUDG
 """
 import os
 import sqlite3
+from collections import Counter
 from datetime import date as Date
 from typing import Callable, Literal, Optional
 
 import budget_views
 from budget_store import CATEGORY_COLORS, BudgetStore, Op, UndoRefused
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 BUDGET_PROFILE = "mario"
 ACTOR = "hermes"
@@ -100,10 +101,35 @@ class ImportRow(Args):
 
 
 class AddTransactionsFromImport(Args):
-    """Add the rows of one statement or receipt as one undoable group. More than 10 rows needs validation."""
+    """Add the rows of one statement or receipt as one undoable group. Lines already in the account (same date,
+    amount and label) are skipped, so sending a statement twice adds nothing. For a bank statement, give its
+    opening_balance and closing_balance: the import is refused when the lines do not add up to the difference, which
+    means a line was missed. More than 10 new rows needs validation."""
     account_id: str = Field(**ID)
     source_ref: str = Field(min_length=1, max_length=300)
     rows: list[ImportRow] = Field(min_length=1, max_length=1000)
+    opening_balance: Optional[int] = Field(
+        default=None, description="Bank statement only: its opening balance in cents, to prove no line was missed.")
+    closing_balance: Optional[int] = Field(
+        default=None, description="Bank statement only: its closing balance in cents, with opening_balance.")
+
+    @model_validator(mode="after")
+    def _lines_match_the_balances(self):
+        if (self.opening_balance is None) != (self.closing_balance is None):
+            raise ValueError("give opening_balance and closing_balance together, or neither")
+        if self.opening_balance is not None:
+            lines = sum(row.amount for row in self.rows)
+            moved = self.closing_balance - self.opening_balance
+            if lines != moved:
+                raise ValueError(
+                    f"the {len(self.rows)} lines add up to {lines / 100:.2f} but the statement balances move by "
+                    f"{moved / 100:.2f}: {(moved - lines) / 100:+.2f} is missing. Nothing was written; read the "
+                    "statement again for the lines you missed or misread, then send every line.")
+        return self
+
+
+PARENT = ("The group this category belongs to, itself a category: e.g. Alimentaire and Vêtements in Courses. One "
+          "level only: a group cannot be in a group.")
 
 
 class CreateCategory(Args):
@@ -112,15 +138,17 @@ class CreateCategory(Args):
     color: Color
     description: str = Field(default="", max_length=2000)
     monthly_budget: Optional[int] = None
+    parent_id: Optional[str] = Field(default=None, description=PARENT)
 
 
 class UpdateCategory(Args):
-    """Rename a category or change its description, color, monthly budget or archived flag."""
+    """Rename a category or change its description, color, monthly budget, group or archived flag."""
     id: str = Field(**ID)
     name: Optional[str] = Field(None, **LABEL)
     color: Optional[Color] = None
     description: Optional[str] = Field(default=None, max_length=2000)
     monthly_budget: Optional[int] = None
+    parent_id: Optional[str] = Field(default=None, description=PARENT + " null takes it out of its group.")
     archived: Optional[bool] = None
 
 
@@ -245,6 +273,10 @@ def _bools_as_ints(values: dict) -> dict:
     return {k: int(v) if isinstance(v, bool) else v for k, v in values.items()}
 
 
+def _line_key(transaction: dict) -> tuple:
+    return transaction["date"], transaction["amount"], " ".join(transaction["label"].split()).casefold()
+
+
 def _impact(transactions: list) -> dict:
     dates = sorted(t["date"] for t in transactions)
     return {"rows": len(transactions), "from": dates[0] if dates else None, "to": dates[-1] if dates else None,
@@ -361,27 +393,64 @@ class BudgetTools:
         self._require("account", args.account_id)
         for row in args.rows:
             self._require("category", row.category_id)
-        if len(args.rows) > VALIDATION_THRESHOLD:
-            impact = _impact([row.model_dump() for row in args.rows])
+        new_rows = self._new_rows(args)
+        if len(new_rows) > VALIDATION_THRESHOLD:
+            impact = _impact([row.model_dump() for row in new_rows])
             self._validation_required("budget_add_transactions_from_import", args.model_dump(), impact,
                                       f"Add {impact['rows']} transactions from {args.source_ref}?")
         return self._run_import(args)
 
+    def _new_rows(self, args: AddTransactionsFromImport) -> list:
+        """The rows not yet in the account. A line already there (same date, amount and label, ignoring case and
+        spacing) is skipped, once per copy: a statement with two identical lines adds the second one only if the
+        account holds a single copy."""
+        present = Counter(_line_key(t) for t in self.store.rows("transactions", account_id=args.account_id))
+        new_rows = []
+        for row in args.rows:
+            key = _line_key(row.model_dump())
+            if present[key]:
+                present[key] -= 1
+            else:
+                new_rows.append(row)
+        return new_rows
+
     def _run_import(self, args: AddTransactionsFromImport, author: Optional[str] = None) -> dict:
+        new_rows = self._new_rows(args)
+        skipped = len(args.rows) - len(new_rows)
+        summary = f"{len(new_rows)} transactions imported from {args.source_ref}"
+        if skipped:
+            summary += f", {skipped} already present skipped"
+        if not new_rows:
+            return {"change_group_id": None, "rows": 0, "skipped": skipped, "summary": summary}
         ops = [Op.insert("transactions", {**row.model_dump(exclude_none=True), "account_id": args.account_id,
                                           "source": "import", "source_ref": args.source_ref})
-               for row in args.rows]
+               for row in new_rows]
         group = self.store.apply(author or self.actor, ops)
-        return self._receipt(group, len(ops), f"{len(ops)} transactions imported from {args.source_ref}")
+        return {**self._receipt(group, len(ops), summary), "skipped": skipped}
 
     def _create_category(self, args: CreateCategory) -> dict:
+        self._check_group(None, args.parent_id)
         return self._write_one(Op.insert("category", args.model_dump(exclude_none=True)),
                                f"category {args.name} created")
 
     def _update_category(self, args: UpdateCategory) -> dict:
         self._require("category", args.id)
+        if "parent_id" in args.model_fields_set:
+            self._check_group(args.id, args.parent_id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
         return self._write_one(Op.update("category", args.id, values), "category updated")
+
+    def _check_group(self, category_id: Optional[str], parent_id: Optional[str]) -> None:
+        """Groups have one level: the parent is a top-level category, and a category holding others stays on top."""
+        if parent_id is None:
+            return
+        if parent_id == category_id:
+            raise BudgetError("INVALID_ARGUMENTS", "a category cannot be its own group")
+        self._require("category", parent_id)
+        if self.store.get("category", parent_id)["parent_id"] is not None:
+            raise BudgetError("INVALID_ARGUMENTS", "the group is itself in a group: groups have one level only")
+        if category_id is not None and self.store.rows("category", parent_id=category_id):
+            raise BudgetError("INVALID_ARGUMENTS", "this category is a group: take its categories out first")
 
     def _upsert_recurring(self, args: UpsertRecurring) -> dict:
         self._require("account", args.account_id)
@@ -443,7 +512,7 @@ class BudgetTools:
         group = self.store.apply(author or self.actor, ops)
         return self._receipt(group, len(ops), f"{len(ops)} transactions reclassified")
 
-    def _move_category_ops(self, category_id: str, target: Optional[str]) -> tuple:
+    def _move_category_ops(self, category_id: str, target: Optional[str], merge: bool = False) -> tuple:
         moved = self.store.find_transactions(category_id=category_id)
         ops = [Op.update("transactions", t["id"], {"category_id": target}) for t in moved]
         ops += [Op.update("recurring", r["id"], {"category_id": target})
@@ -451,6 +520,12 @@ class BudgetTools:
         for rule in self.store.rows("category_rule", category_id=category_id):
             ops.append(Op.update("category_rule", rule["id"], {"category_id": target}) if target
                        else Op.delete("category_rule", rule["id"]))
+        # A merge hands its categories to a top-level target; otherwise (deletion, or a target inside the merged
+        # group) they go back to the top.
+        target_row = self.store.get("category", target) if target and merge else None
+        holder = target if target_row and target_row["parent_id"] is None else None
+        for child in self.store.rows("category", parent_id=category_id):
+            ops.append(Op.update("category", child["id"], {"parent_id": holder}))
         ops.append(Op.delete("category", category_id))
         return ops, len(moved)
 
@@ -459,7 +534,7 @@ class BudgetTools:
         ops, moved = [], 0
         for source in sources:
             self._require("category", source)
-            source_ops, count = self._move_category_ops(source, target)
+            source_ops, count = self._move_category_ops(source, target, merge=True)
             ops += source_ops
             moved += count
         return self._receipt(self.store.apply(author, ops), moved, f"categories merged, {moved} moved")

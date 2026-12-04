@@ -21,10 +21,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +52,7 @@ import com.example.hermes.budget.CategoriesState
 import com.example.hermes.budget.R
 import com.example.hermes.budget.agent.Receipts
 import com.example.hermes.budget.categories.CategoryForm
+import com.example.hermes.budget.categories.CategoryGroups
 import com.example.hermes.budget.categories.Euros
 import com.example.hermes.budget.overview.Category
 import com.example.hermes.budget.ui.Money
@@ -104,7 +108,7 @@ fun CategoriesScreen(
             }
         }
         if (editing == NEW) {
-            CategoryEditor(null, state.busy, onCancel = { editing = null }) { fields -> onSave(null, fields) { ok -> if (ok) editing = null } }
+            CategoryEditor(null, state.busy, state.categories, onCancel = { editing = null }) { fields -> onSave(null, fields) { ok -> if (ok) editing = null } }
         }
         if (state.loading && state.categories.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = BudgetColors.Accent) }
@@ -112,16 +116,17 @@ fun CategoriesScreen(
         if (!state.loading && state.categories.isEmpty() && editing != NEW) {
             Text(stringResource(R.string.categories_empty), style = BudgetType.Secondary)
         }
-        state.categories.sortedBy { it.archived }.forEach { category ->
+        CategoryGroups.ordered(state.categories).forEach { category ->
+            val inGroup = category.parentId != null && state.categories.any { it.id == category.parentId }
             when {
                 merging -> MergeRow(category, category.id in sources, category.id == target,
                     onSource = { sources = if (category.id in sources) sources - category.id else sources + category.id
                         if (target == category.id) target = null },
                     onTarget = { target = category.id; sources = sources - category.id })
-                editing == category.id -> CategoryEditor(category, state.busy, onCancel = { editing = null }) { fields ->
+                editing == category.id -> CategoryEditor(category, state.busy, state.categories, onCancel = { editing = null }) { fields ->
                     onSave(category.id, fields) { ok -> if (ok) editing = null }
                 }
-                else -> Row(Modifier.fillMaxWidth().background(BudgetColors.Surface, RoundedCornerShape(12.dp))
+                else -> Row(Modifier.fillMaxWidth().padding(start = if (inGroup) 24.dp else 0.dp).background(BudgetColors.Surface, RoundedCornerShape(12.dp))
                     .border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp)).clickable { editing = category.id; merging = false }
                     .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Swatch(category.color)
@@ -169,14 +174,21 @@ private fun MergeRow(category: Category, isSource: Boolean, isTarget: Boolean, o
 }
 
 @Composable
-internal fun CategoryEditor(category: Category?, busy: Boolean, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
+internal fun CategoryEditor(
+    category: Category?,
+    busy: Boolean,
+    all: List<Category>,
+    onCancel: () -> Unit,
+    onSave: (Map<String, Any?>) -> Unit,
+) {
     var name by rememberSaveable(category?.id) { mutableStateOf(category?.name.orEmpty()) }
     var budget by rememberSaveable(category?.id) { mutableStateOf(Euros.edit(category?.monthlyBudget)) }
     var description by rememberSaveable(category?.id) { mutableStateOf(category?.description.orEmpty()) }
     var color by rememberSaveable(category?.id) { mutableStateOf(category?.color ?: COLORS.first()) }
     var archived by rememberSaveable(category?.id) { mutableStateOf(category?.archived ?: false) }
+    var parent by rememberSaveable(category?.id) { mutableStateOf(category?.parentId) }
     var tried by rememberSaveable(category?.id) { mutableStateOf(false) }
-    val form = CategoryForm(name, color, description, budget)
+    val form = CategoryForm(name, color, description, budget, parent)
     val errors = if (tried) form.errors() else emptySet()
     Card {
         Text(stringResource(if (category == null) R.string.categories_new else R.string.categories_edit), style = BudgetType.BodyStrong)
@@ -197,6 +209,8 @@ internal fun CategoryEditor(category: Category?, busy: Boolean, onCancel: () -> 
                 }
             }
         }
+        val groups = CategoryGroups.groupChoices(all, category)
+        if (groups.isNotEmpty()) GroupPicker(groups, parent) { parent = it }
         if (category != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.categories_archive), style = BudgetType.Body, modifier = Modifier.weight(1f))
@@ -212,6 +226,28 @@ internal fun CategoryEditor(category: Category?, busy: Boolean, onCancel: () -> 
             }
             OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 44.dp)) {
                 Text(stringResource(R.string.cancel))
+            }
+        }
+    }
+}
+
+/** "Groupe": none (top level) or one of [groups]. */
+@Composable
+private fun GroupPicker(groups: List<Category>, selected: String?, onPick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val none = stringResource(R.string.categories_group_none)
+    Box {
+        OutlinedButton(onClick = { open = true }, shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.categories_group, groups.firstOrNull { it.id == selected }?.name ?: none),
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(none) }, onClick = { onPick(null); open = false })
+            groups.forEach { group ->
+                DropdownMenuItem(text = { Text(group.name) }, leadingIcon = { Swatch(group.color) },
+                    onClick = { onPick(group.id); open = false })
             }
         }
     }

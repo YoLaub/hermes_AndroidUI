@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS category (
     monthly_budget INTEGER {_cents("monthly_budget", nullable=True)},
     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    parent_id TEXT REFERENCES category(id)
 );
 CREATE TABLE IF NOT EXISTS transactions (
     id TEXT PRIMARY KEY,
@@ -183,6 +184,9 @@ class BudgetStore:
             for column in ("question", "rejected_at"):
                 if column not in pending_columns:
                     conn.execute(f"ALTER TABLE pending_confirmation ADD COLUMN {column} TEXT")
+            category_columns = {row["name"] for row in conn.execute("PRAGMA table_info(category)")}
+            if "parent_id" not in category_columns:
+                conn.execute("ALTER TABLE category ADD COLUMN parent_id TEXT REFERENCES category(id)")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }

@@ -45,6 +45,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 
 **category**
 - `name`, `color` (une des 6 couleurs du design), `description` (lue par Hermes à chaque classification), `monthly_budget` (nullable), `archived`
+- `parent_id` (nullable) : le groupe de la catégorie, lui-même une catégorie (ex. Alimentaire et Vêtements dans Courses, Assurances dans Charges fixes). Un seul niveau : un groupe n'est pas dans un groupe, et une catégorie qui en contient d'autres reste en haut. Supprimer un groupe remet ses catégories en haut ; le fusionner les confie à la cible si elle est en haut. Décidé le 2026-12-05
 
 **transaction**
 - `account_id`, `date`, `amount` (négatif = dépense), `label`
@@ -74,9 +75,9 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 |---|---|
 | `add_transaction` | crée une opération (source `hermes`) |
 | `update_transaction` | modifie montant, date, libellé, catégorie, statut |
-| `add_transactions_from_import` | crée un lot (relevé, ticket) |
+| `add_transactions_from_import` | crée un lot (relevé, ticket). Une ligne déjà présente sur le compte (même date, même montant, même libellé à la casse et aux espaces près) est ignorée, une fois par exemplaire : renvoyer un relevé n'ajoute rien, et le reçu compte les lignes ignorées (`skipped`). Pour un relevé bancaire, Mario donne aussi `opening_balance` et `closing_balance` (ensemble ou aucun) : si la somme des lignes ne fait pas leur différence, rien n'est écrit et l'erreur `INVALID_ARGUMENTS` donne l'écart (une ligne manque ou est mal lue). Décidé le 2026-12-05 |
 | `create_category` | crée une catégorie avec description |
-| `update_category` | renomme, change description, couleur, budget |
+| `update_category` | renomme, change description, couleur, budget, groupe (`parent_id`, `null` pour le sortir) |
 | `merge_categories` | fusionne N catégories en une, reclasse les opérations |
 | `delete_category` | supprime avec reclassement vers une catégorie cible |
 | `reclassify` | reclasse un lot d'opérations selon un filtre |
@@ -93,7 +94,7 @@ Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transac
 ### Règles d'autonomie
 
 - **Écriture directe** puis annulable : ajout d'opération, correction d'une opération, création de catégorie, mise à jour de description.
-- **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
+- **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus ; pour un import, seules les lignes nouvelles comptent). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
   Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. **Seul l'utilisateur confirme**, par les boutons Valider / Refuser de l'appli, qui lisent l'impact gelé sur le relais (`GET /pending`) : Mario n'a pas d'outil de confirmation.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 
@@ -121,7 +122,7 @@ La liste des catégories avec leurs descriptions, les règles `category_rule`, e
 
 Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton budget dédié** qui n'ouvre que ces routes et se révoque seul (ni mémoire, ni contrôle mobile).
 
-- `GET /summary?month=2026-11&scope=all|checking|savings` : solde, revenus, dépenses, net, répartition par catégorie, 4 dernières opérations, nombre d'opérations du mois.
+- `GET /summary?month=2026-11&scope=all|checking|savings` : solde, revenus, dépenses, net, répartition par catégorie, 4 dernières opérations, nombre d'opérations du mois. La répartition ne liste que les catégories du haut : un groupe additionne ses catégories et les détaille dans `children` (ses dépenses directes y figurent sous son propre nom) ; `children` est vide pour une catégorie simple.
 - `GET /forecast?days=30` : série du solde jour par jour, solde au dernier jour, point bas (date, montant), alerte de découvert, prochaines opérations récurrentes, objectifs.
 - `GET /transactions?month=&scope=&category=&uncategorized=&status=` (`uncategorized=true` : opérations sans catégorie)
 - `POST /transactions/:id/category` (corps `{"category_id": ...}` seul, sinon `INVALID_ARGUMENTS`) : classe une opération, statut `ok`, indice de vérification effacé.

@@ -83,15 +83,31 @@ def summary(store: BudgetStore, month: Optional[str] = None, scope: str = "all")
 
 
 def _by_category(store: BudgetStore, spending: list) -> list:
+    """Spending per top-level category, biggest first. A group adds up its categories, listed in `children`; its
+    own direct spending appears there too, under its own name."""
     categories = {c["id"]: c for c in store.rows("category")}
     totals: dict = {}
     for t in spending:
         totals[t["category_id"]] = totals.get(t["category_id"], 0) + t["amount"]
-    breakdown = []
-    for category_id, amount in totals.items():
+
+    def entry(category_id, amount):
         category = categories.get(category_id) or {}
-        breakdown.append({"category_id": category_id, "name": category.get("name"), "color": category.get("color"),
-                          "monthly_budget": category.get("monthly_budget"), "amount": amount})
+        return {"category_id": category_id, "name": category.get("name"), "color": category.get("color"),
+                "monthly_budget": category.get("monthly_budget"), "amount": amount, "children": []}
+
+    def top(category_id):
+        parent = (categories.get(category_id) or {}).get("parent_id")
+        return parent if parent in categories else category_id
+
+    groups: dict = {}
+    for category_id, amount in totals.items():
+        groups.setdefault(top(category_id), {})[category_id] = amount
+    breakdown = []
+    for group_id, members in groups.items():
+        row = entry(group_id, sum(members.values()))
+        if set(members) != {group_id}:
+            row["children"] = sorted((entry(c, a) for c, a in members.items()), key=lambda c: c["amount"])
+        breakdown.append(row)
     return sorted(breakdown, key=lambda c: c["amount"])
 
 

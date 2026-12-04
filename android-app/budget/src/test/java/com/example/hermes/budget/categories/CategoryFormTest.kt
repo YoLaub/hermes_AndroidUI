@@ -33,7 +33,7 @@ class CategoryFormTest {
     fun theFormNeedsANameAndAValidBudget() {
         val ok = CategoryForm(name = " Santé ", color = "#2F5FA7", description = "Pharmacie", budget = "50")
         assertEquals(emptySet<CategoryForm.Field>(), ok.errors())
-        assertEquals(mapOf("name" to "Santé", "color" to "#2F5FA7", "description" to "Pharmacie", "monthly_budget" to 5000L),
+        assertEquals(mapOf("name" to "Santé", "color" to "#2F5FA7", "description" to "Pharmacie", "monthly_budget" to 5000L, "parent_id" to null),
             ok.payload())
         assertEquals(setOf(CategoryForm.Field.Name, CategoryForm.Field.Budget),
             CategoryForm(name = " ", color = "#2F5FA7", description = "", budget = "x").errors())
