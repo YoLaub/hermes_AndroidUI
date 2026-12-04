@@ -69,6 +69,36 @@ def test_category_breakdown_biggest_spending_first_with_unclassified(store, book
     assert cats[1]["color"] == "#0E6B68" and cats[1]["monthly_budget"] == 40000
 
 
+def test_plain_categories_have_no_children_in_the_breakdown(store, books):
+    cats = summary(store, month="2026-11", scope="checking")["categories"]
+    assert all(c["children"] == [] for c in cats)
+
+
+def test_a_group_sums_its_categories_and_lists_them(store, books):
+    fixed = insert(store, "category", name="Charges fixes", color="#2F5FA7")
+    insurance = insert(store, "category", name="Assurances", color="#7A5AA6", parent_id=fixed)
+    phone = insert(store, "category", name="Téléphone", color="#5F6B78", parent_id=fixed)
+    txn(store, books["checking"], "2026-11-03", -6600, "MAAF", category_id=insurance)
+    txn(store, books["checking"], "2026-11-04", -6100, "Free", category_id=phone)
+    txn(store, books["checking"], "2026-11-06", -500, "Frais fixes divers", category_id=fixed)
+    cats = summary(store, month="2026-11", scope="checking")["categories"]
+    group = next(c for c in cats if c["category_id"] == fixed)
+    assert group["name"] == "Charges fixes" and group["amount"] == -6600 - 6100 - 500
+    assert [(c["name"], c["amount"]) for c in group["children"]] == [
+        ("Assurances", -6600), ("Téléphone", -6100), ("Charges fixes", -500)]
+    assert not any(c["category_id"] in (insurance, phone) for c in cats)
+    assert [c["name"] for c in cats][:2] == ["Logement", "Charges fixes"]
+
+
+def test_a_group_without_spending_of_its_own_still_shows(store, books):
+    fixed = insert(store, "category", name="Charges fixes", color="#2F5FA7")
+    phone = insert(store, "category", name="Téléphone", color="#5F6B78", parent_id=fixed)
+    txn(store, books["checking"], "2026-11-04", -6100, "Free", category_id=phone)
+    group = next(c for c in summary(store, month="2026-11", scope="checking")["categories"]
+                 if c["category_id"] == fixed)
+    assert group["amount"] == -6100 and [c["name"] for c in group["children"]] == ["Téléphone"]
+
+
 def test_latest_four_transactions_of_the_month(store, books):
     latest = summary(store, month="2026-11", scope="all")["latest"]
     assert len(latest) == 4 and latest[0]["date"] == "2026-11-30"

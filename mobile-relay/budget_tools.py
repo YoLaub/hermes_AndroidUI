@@ -128,21 +128,27 @@ class AddTransactionsFromImport(Args):
         return self
 
 
+PARENT = ("The group this category belongs to, itself a category: e.g. Alimentaire and Vêtements in Courses. One "
+          "level only: a group cannot be in a group.")
+
+
 class CreateCategory(Args):
     """Create a category. Write its description from the history: it is read at every classification."""
     name: str = Field(**LABEL)
     color: Color
     description: str = Field(default="", max_length=2000)
     monthly_budget: Optional[int] = None
+    parent_id: Optional[str] = Field(default=None, description=PARENT)
 
 
 class UpdateCategory(Args):
-    """Rename a category or change its description, color, monthly budget or archived flag."""
+    """Rename a category or change its description, color, monthly budget, group or archived flag."""
     id: str = Field(**ID)
     name: Optional[str] = Field(None, **LABEL)
     color: Optional[Color] = None
     description: Optional[str] = Field(default=None, max_length=2000)
     monthly_budget: Optional[int] = None
+    parent_id: Optional[str] = Field(default=None, description=PARENT + " null takes it out of its group.")
     archived: Optional[bool] = None
 
 
@@ -423,13 +429,28 @@ class BudgetTools:
         return {**self._receipt(group, len(ops), summary), "skipped": skipped}
 
     def _create_category(self, args: CreateCategory) -> dict:
+        self._check_group(None, args.parent_id)
         return self._write_one(Op.insert("category", args.model_dump(exclude_none=True)),
                                f"category {args.name} created")
 
     def _update_category(self, args: UpdateCategory) -> dict:
         self._require("category", args.id)
+        if "parent_id" in args.model_fields_set:
+            self._check_group(args.id, args.parent_id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
         return self._write_one(Op.update("category", args.id, values), "category updated")
+
+    def _check_group(self, category_id: Optional[str], parent_id: Optional[str]) -> None:
+        """Groups have one level: the parent is a top-level category, and a category holding others stays on top."""
+        if parent_id is None:
+            return
+        if parent_id == category_id:
+            raise BudgetError("INVALID_ARGUMENTS", "a category cannot be its own group")
+        self._require("category", parent_id)
+        if self.store.get("category", parent_id)["parent_id"] is not None:
+            raise BudgetError("INVALID_ARGUMENTS", "the group is itself in a group: groups have one level only")
+        if category_id is not None and self.store.rows("category", parent_id=category_id):
+            raise BudgetError("INVALID_ARGUMENTS", "this category is a group: take its categories out first")
 
     def _upsert_recurring(self, args: UpsertRecurring) -> dict:
         self._require("account", args.account_id)
@@ -491,7 +512,7 @@ class BudgetTools:
         group = self.store.apply(author or self.actor, ops)
         return self._receipt(group, len(ops), f"{len(ops)} transactions reclassified")
 
-    def _move_category_ops(self, category_id: str, target: Optional[str]) -> tuple:
+    def _move_category_ops(self, category_id: str, target: Optional[str], merge: bool = False) -> tuple:
         moved = self.store.find_transactions(category_id=category_id)
         ops = [Op.update("transactions", t["id"], {"category_id": target}) for t in moved]
         ops += [Op.update("recurring", r["id"], {"category_id": target})
@@ -499,6 +520,12 @@ class BudgetTools:
         for rule in self.store.rows("category_rule", category_id=category_id):
             ops.append(Op.update("category_rule", rule["id"], {"category_id": target}) if target
                        else Op.delete("category_rule", rule["id"]))
+        # A merge hands its categories to a top-level target; otherwise (deletion, or a target inside the merged
+        # group) they go back to the top.
+        target_row = self.store.get("category", target) if target and merge else None
+        holder = target if target_row and target_row["parent_id"] is None else None
+        for child in self.store.rows("category", parent_id=category_id):
+            ops.append(Op.update("category", child["id"], {"parent_id": holder}))
         ops.append(Op.delete("category", category_id))
         return ops, len(moved)
 
@@ -507,7 +534,7 @@ class BudgetTools:
         ops, moved = [], 0
         for source in sources:
             self._require("category", source)
-            source_ops, count = self._move_category_ops(source, target)
+            source_ops, count = self._move_category_ops(source, target, merge=True)
             ops += source_ops
             moved += count
         return self._receipt(self.store.apply(author, ops), moved, f"categories merged, {moved} moved")

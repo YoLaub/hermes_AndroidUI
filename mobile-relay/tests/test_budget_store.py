@@ -221,3 +221,19 @@ def test_a_budget_file_from_the_first_version_gains_the_new_pending_columns(tmp_
     [pending] = store.list_pending()
     assert pending["id"] == "p1" and pending["impact"] == {"rows": 12} and pending["question"] == ""
     assert store.reject_pending("p1") and store.list_pending() == []
+
+
+def test_a_budget_file_without_category_groups_gains_parent_id(tmp_path):
+    path = str(tmp_path / "budget.db")
+    old = sqlite3.connect(path)
+    old.execute("""CREATE TABLE category (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '', monthly_budget INTEGER, archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+    old.execute("INSERT INTO category VALUES ('c1', 'Courses', '#0E6B68', '', NULL, 0, 'x', 'x')")
+    old.commit()
+    old.close()
+    store = BudgetStore(path)
+    assert store.get("category", "c1")["parent_id"] is None
+    group = store.apply("user", [Op.insert("category", {"name": "Alimentaire", "color": "#0E6B68",
+                                                        "parent_id": "c1"})])
+    assert store.changes(group)[0]["after"]["parent_id"] == "c1"

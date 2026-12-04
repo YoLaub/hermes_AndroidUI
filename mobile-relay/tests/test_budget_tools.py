@@ -121,6 +121,52 @@ def test_category_create_and_update_are_direct(tools, cat):
     assert error_of(tools, "budget_create_category", name="X", color="#FF0000").code == "INVALID_ARGUMENTS"
 
 
+def test_a_category_can_be_put_in_a_group_and_taken_out(tools, cat):
+    food = call(tools, "budget_create_category", name="Alimentaire", color="#0E6B68", parent_id=cat)["id"]
+    assert tools.store.get("category", food)["parent_id"] == cat
+    receipt = call(tools, "budget_update_category", id=food, parent_id=None)
+    assert tools.store.get("category", food)["parent_id"] is None
+    call(tools, "budget_undo", change_group_id=receipt["change_group_id"])
+    assert tools.store.get("category", food)["parent_id"] == cat
+
+
+def test_groups_have_one_level_only(tools, cat):
+    food = call(tools, "budget_create_category", name="Alimentaire", color="#0E6B68", parent_id=cat)["id"]
+    other = call(tools, "budget_create_category", name="Charges fixes", color="#2F5FA7")["id"]
+    assert error_of(tools, "budget_create_category", name="Bio", color="#0E6B68",
+                    parent_id=food).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "budget_update_category", id=cat, parent_id=other).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "budget_update_category", id=other, parent_id=other).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "budget_update_category", id=other, parent_id="nope").code == "BUDGET_NOT_FOUND"
+
+
+def test_deleting_a_group_leaves_its_categories_at_the_top(tools, acc, cat):
+    food = call(tools, "budget_create_category", name="Alimentaire", color="#0E6B68", parent_id=cat)["id"]
+    other = call(tools, "budget_create_category", name="Divers", color="#98A2AD")["id"]
+    refused = error_of(tools, "budget_delete_category", id=cat, reassign_to=other)
+    receipt = user_confirm(tools, refused.payload["confirmation_id"])
+    assert tools.store.get("category", cat) is None and tools.store.get("category", food)["parent_id"] is None
+    call(tools, "budget_undo", change_group_id=receipt["change_group_id"])
+    assert tools.store.get("category", food)["parent_id"] == cat
+
+
+def test_merging_a_group_moves_its_categories_to_the_target(tools, cat):
+    food = call(tools, "budget_create_category", name="Alimentaire", color="#0E6B68", parent_id=cat)["id"]
+    target = call(tools, "budget_create_category", name="Achats", color="#B8741A")["id"]
+    refused = error_of(tools, "budget_merge_categories", source_ids=[cat], target_id=target)
+    user_confirm(tools, refused.payload["confirmation_id"])
+    assert tools.store.get("category", food)["parent_id"] == target
+
+
+def test_merging_a_group_into_one_of_its_categories_lifts_that_one_to_the_top(tools, cat):
+    food = call(tools, "budget_create_category", name="Alimentaire", color="#0E6B68", parent_id=cat)["id"]
+    cloth = call(tools, "budget_create_category", name="Vêtements", color="#0E6B68", parent_id=cat)["id"]
+    refused = error_of(tools, "budget_merge_categories", source_ids=[cat], target_id=food)
+    user_confirm(tools, refused.payload["confirmation_id"])
+    assert tools.store.get("category", food)["parent_id"] is None
+    assert tools.store.get("category", cloth)["parent_id"] is None
+
+
 def test_upserts_create_then_update(tools, acc, cat):
     rec = call(tools, "budget_upsert_recurring", label="Loyer", amount=-85000, day_of_month=5, account_id=acc,
                category_id=cat)["id"]
