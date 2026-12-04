@@ -74,7 +74,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 |---|---|
 | `add_transaction` | crée une opération (source `hermes`) |
 | `update_transaction` | modifie montant, date, libellé, catégorie, statut |
-| `add_transactions_from_import` | crée un lot (relevé, ticket). Une ligne déjà présente sur le compte (même date, même montant, même libellé à la casse et aux espaces près) est ignorée, une fois par exemplaire : renvoyer un relevé n'ajoute rien, et le reçu compte les lignes ignorées (`skipped`). Décidé le 2026-12-05 |
+| `add_transactions_from_import` | crée un lot (relevé, ticket). Une ligne déjà présente sur le compte (même date, même montant, même libellé à la casse et aux espaces près) est ignorée, une fois par exemplaire : renvoyer un relevé n'ajoute rien, et le reçu compte les lignes ignorées (`skipped`). Pour un relevé bancaire, Mario donne aussi `opening_balance` et `closing_balance` (ensemble ou aucun) : si la somme des lignes ne fait pas leur différence, rien n'est écrit et l'erreur `INVALID_ARGUMENTS` donne l'écart (une ligne manque ou est mal lue). Décidé le 2026-12-05 |
 | `create_category` | crée une catégorie avec description |
 | `update_category` | renomme, change description, couleur, budget |
 | `merge_categories` | fusionne N catégories en une, reclasse les opérations |

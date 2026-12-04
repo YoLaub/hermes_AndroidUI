@@ -193,6 +193,34 @@ def test_duplicates_are_looked_for_in_the_same_account_only(tools, acc):
     assert receipt["rows"] == 3 and receipt["skipped"] == 0
 
 
+# ── Statement balances ───────────────────────────────────────────────────────
+
+def test_an_import_whose_lines_match_the_statement_balances_goes_through(tools, acc):
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf",
+                   rows=rows(3), opening_balance=50000, closing_balance=50000 - 600)
+    assert receipt["rows"] == 3
+
+
+def test_an_import_missing_a_line_is_refused_with_the_gap(tools, acc):
+    refused = error_of(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf",
+                       rows=rows(3), opening_balance=50000, closing_balance=50000 - 1000)
+    assert refused.code == "INVALID_ARGUMENTS" and "-4.00" in str(refused)
+    assert tools.store.count("transactions") == 0
+
+
+def test_the_balance_check_counts_the_lines_already_imported(tools, acc):
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf", rows=rows(2))
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf",
+                   rows=rows(3), opening_balance=0, closing_balance=-600)
+    assert receipt["rows"] == 1 and receipt["skipped"] == 2
+
+
+def test_statement_balances_go_together(tools, acc):
+    refused = error_of(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf",
+                       rows=rows(3), opening_balance=50000)
+    assert refused.code == "INVALID_ARGUMENTS"
+
+
 # ── Validation in the chat ───────────────────────────────────────────────────
 
 def test_import_of_more_than_10_rows_needs_validation_and_writes_nothing(tools, acc):

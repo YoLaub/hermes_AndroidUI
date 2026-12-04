@@ -13,7 +13,7 @@ from typing import Callable, Literal, Optional
 
 import budget_views
 from budget_store import CATEGORY_COLORS, BudgetStore, Op, UndoRefused
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 BUDGET_PROFILE = "mario"
 ACTOR = "hermes"
@@ -102,11 +102,30 @@ class ImportRow(Args):
 
 class AddTransactionsFromImport(Args):
     """Add the rows of one statement or receipt as one undoable group. Lines already in the account (same date,
-    amount and label) are skipped, so sending a statement twice adds nothing. More than 10 new rows needs
-    validation."""
+    amount and label) are skipped, so sending a statement twice adds nothing. For a bank statement, give its
+    opening_balance and closing_balance: the import is refused when the lines do not add up to the difference, which
+    means a line was missed. More than 10 new rows needs validation."""
     account_id: str = Field(**ID)
     source_ref: str = Field(min_length=1, max_length=300)
     rows: list[ImportRow] = Field(min_length=1, max_length=1000)
+    opening_balance: Optional[int] = Field(
+        default=None, description="Bank statement only: its opening balance in cents, to prove no line was missed.")
+    closing_balance: Optional[int] = Field(
+        default=None, description="Bank statement only: its closing balance in cents, with opening_balance.")
+
+    @model_validator(mode="after")
+    def _lines_match_the_balances(self):
+        if (self.opening_balance is None) != (self.closing_balance is None):
+            raise ValueError("give opening_balance and closing_balance together, or neither")
+        if self.opening_balance is not None:
+            lines = sum(row.amount for row in self.rows)
+            moved = self.closing_balance - self.opening_balance
+            if lines != moved:
+                raise ValueError(
+                    f"the {len(self.rows)} lines add up to {lines / 100:.2f} but the statement balances move by "
+                    f"{moved / 100:.2f}: {(moved - lines) / 100:+.2f} is missing. Nothing was written; read the "
+                    "statement again for the lines you missed or misread, then send every line.")
+        return self
 
 
 class CreateCategory(Args):
