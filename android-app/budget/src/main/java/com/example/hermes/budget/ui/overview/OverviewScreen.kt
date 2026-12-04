@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +32,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -181,22 +187,49 @@ private fun Categories(spending: List<CategorySpend>, onManage: () -> Unit, onOp
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val unclassified = stringResource(R.string.overview_unclassified)
+                var open by rememberSaveable { mutableStateOf(setOf<String>()) }
                 spending.forEach { category ->
                     val name = category.name ?: unclassified
-                    val filter = category.categoryId?.let { TxnFilter.Category(it) } ?: TxnFilter.Unclassified
-                    Row(Modifier.heightIn(min = 32.dp).clickable { onOpen(filter, name) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).background(parse(category.color ?: Ring.UNCLASSIFIED_COLOR), CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text(name, style = BudgetType.Body,
-                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(Money.formatWhole(category.amount), style = BudgetType.Body)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                            tint = BudgetColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    val groupId = category.categoryId?.takeIf { category.children.isNotEmpty() }
+                    if (groupId != null) {
+                        val expanded = groupId in open
+                        SpendRow(name, category.color, category.amount, expanded = expanded) {
+                            open = if (expanded) open - groupId else open + groupId
+                        }
+                        if (expanded) category.children.forEach { child ->
+                            val childName = child.name ?: unclassified
+                            SpendRow(childName, child.color, child.amount, indent = true) {
+                                onOpen(child.categoryId?.let { TxnFilter.Category(it) } ?: TxnFilter.Unclassified, childName)
+                            }
+                        }
+                    } else {
+                        SpendRow(name, category.color, category.amount) {
+                            onOpen(category.categoryId?.let { TxnFilter.Category(it) } ?: TxnFilter.Unclassified, name)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** One legend line; a group's line ([expanded] not null) folds its categories open or shut instead of opening a list. */
+@Composable
+private fun SpendRow(name: String, color: String?, amount: Long, indent: Boolean = false, expanded: Boolean? = null,
+                     onClick: () -> Unit) {
+    Row(Modifier.heightIn(min = 32.dp).clickable(onClick = onClick).padding(start = if (indent) 18.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(if (indent) 8.dp else 10.dp).background(parse(color ?: Ring.UNCLASSIFIED_COLOR), CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text(name, style = if (indent) BudgetType.Small else BudgetType.Body,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(Money.formatWhole(amount), style = if (indent) BudgetType.Small else BudgetType.Body)
+        Icon(when (expanded) {
+            null -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+            true -> Icons.Filled.KeyboardArrowUp
+            false -> Icons.Filled.KeyboardArrowDown
+        }, contentDescription = expanded?.let { stringResource(if (it) R.string.overview_group_fold else R.string.overview_group_unfold) },
+            tint = BudgetColors.TextSecondary, modifier = Modifier.size(18.dp))
     }
 }
 

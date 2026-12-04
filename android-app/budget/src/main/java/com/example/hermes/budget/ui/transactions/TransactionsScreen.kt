@@ -103,7 +103,9 @@ private fun Choose(state: TransactionsState, txn: Txn, onBack: () -> Unit, onCho
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = BudgetColors.Accent)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.categories, key = { it.id }) { category ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(BudgetColors.Surface, RoundedCornerShape(12.dp))
+                val inGroup = category.parentId != null && state.categories.any { it.id == category.parentId }
+                Row(Modifier.fillMaxWidth().padding(start = if (inGroup) 24.dp else 0.dp).heightIn(min = 52.dp)
+                    .background(BudgetColors.Surface, RoundedCornerShape(12.dp))
                     .border(1.dp, BudgetColors.Rule, RoundedCornerShape(12.dp))
                     .clickable(enabled = !state.busy) { onChoose(category) }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +129,7 @@ private fun Create(state: TransactionsState, txn: Txn, onBack: () -> Unit, onCre
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Header(stringResource(R.string.categories_new), txn.label, onBack)
         Message(state.message)
-        CategoryEditor(null, state.busy, onCancel = onBack, onSave = onCreate)
+        CategoryEditor(null, state.busy, state.categories, onCancel = onBack, onSave = onCreate)
     }
 }
 

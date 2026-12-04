@@ -47,6 +47,8 @@ data class CategorySpend(
     val color: String? = null,
     val amount: Long,
     @SerialName("monthly_budget") val monthlyBudget: Long? = null,
+    /** For a group: its categories this month, its own direct spending under its own name. */
+    val children: List<CategorySpend> = emptyList(),
 )
 
 @Serializable
@@ -69,6 +71,8 @@ data class Category(
     val description: String = "",
     @SerialName("monthly_budget") val monthlyBudget: Long? = null,
     @SerialName("archived") val archivedFlag: Int = 0,
+    /** The group it belongs to (itself a category), one level deep; null at the top. */
+    @SerialName("parent_id") val parentId: String? = null,
 ) {
     val archived: Boolean get() = archivedFlag != 0
 }

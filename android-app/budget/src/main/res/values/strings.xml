@@ -100,6 +100,10 @@
     <string name="categories_description_hint">Mario la lit à chaque classement.</string>
     <string name="categories_archive">Archivée</string>
     <string name="categories_save">Enregistrer</string>
+    <string name="categories_group">Groupe : %1$s</string>
+    <string name="categories_group_none">aucun</string>
+    <string name="overview_group_unfold">Déplier le groupe</string>
+    <string name="overview_group_fold">Replier le groupe</string>
     <string name="upcoming_title">À venir</string>
     <string name="upcoming_curve">Solde sur %1$d jours</string>
     <string name="upcoming_low_point">Point bas le %1$s : %2$s</string>

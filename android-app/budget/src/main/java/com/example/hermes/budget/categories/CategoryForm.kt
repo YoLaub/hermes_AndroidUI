@@ -23,7 +23,13 @@ object Euros {
 }
 
 /** The category being edited or created in the Categories screen (spec §7.6). */
-data class CategoryForm(val name: String, val color: String, val description: String, val budget: String) {
+data class CategoryForm(
+    val name: String,
+    val color: String,
+    val description: String,
+    val budget: String,
+    val parentId: String? = null,
+) {
     enum class Field { Name, Budget }
 
     fun errors(): Set<Field> = buildSet {
@@ -34,6 +40,6 @@ data class CategoryForm(val name: String, val color: String, val description: St
     /** The JSON fields of POST /categories and PATCH /categories/:id. */
     fun payload(): Map<String, Any?> = mapOf(
         "name" to name.trim(), "color" to color, "description" to description.trim(),
-        "monthly_budget" to Euros.parse(budget),
+        "monthly_budget" to Euros.parse(budget), "parent_id" to parentId,
     )
 }

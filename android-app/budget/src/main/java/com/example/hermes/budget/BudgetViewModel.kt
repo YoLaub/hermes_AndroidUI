@@ -63,7 +63,7 @@ data class TransactionsState(
     val items: List<com.example.hermes.budget.overview.Txn> = emptyList(),
     val problem: OverviewState.Problem? = null,
     val step: Step = Step.List,
-    /** The categories offered at the Choose step: active ones, by name. */
+    /** The categories offered at the Choose step: active ones, each group followed by its categories. */
     val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
@@ -114,7 +114,7 @@ data class TransactionsState(
 
     companion object {
         fun choices(all: kotlin.collections.List<com.example.hermes.budget.overview.Category>) =
-            all.filterNot { it.archived }.sortedBy { it.name.lowercase() }
+            com.example.hermes.budget.categories.CategoryGroups.ordered(all.filterNot { it.archived })
     }
 }
 
