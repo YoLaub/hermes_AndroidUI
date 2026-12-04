@@ -74,7 +74,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 |---|---|
 | `add_transaction` | crée une opération (source `hermes`) |
 | `update_transaction` | modifie montant, date, libellé, catégorie, statut |
-| `add_transactions_from_import` | crée un lot (relevé, ticket) |
+| `add_transactions_from_import` | crée un lot (relevé, ticket). Une ligne déjà présente sur le compte (même date, même montant, même libellé à la casse et aux espaces près) est ignorée, une fois par exemplaire : renvoyer un relevé n'ajoute rien, et le reçu compte les lignes ignorées (`skipped`). Décidé le 2026-12-05 |
 | `create_category` | crée une catégorie avec description |
 | `update_category` | renomme, change description, couleur, budget |
 | `merge_categories` | fusionne N catégories en une, reclasse les opérations |
@@ -93,7 +93,7 @@ Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transac
 ### Règles d'autonomie
 
 - **Écriture directe** puis annulable : ajout d'opération, correction d'une opération, création de catégorie, mise à jour de description.
-- **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
+- **Validation dans le chat** avant d'agir : toute suppression, toute fusion, tout lot de **plus de 10 lignes** (reclassement inclus ; pour un import, seules les lignes nouvelles comptent). La demande affiche l'impact (nombre d'opérations, période, montant) et deux boutons Valider / Annuler.
   Mécanisme : l'outil n'écrit rien, gèle l'écriture exacte côté relais (pour un reclassement : la liste des opérations visées) et répond `BUDGET_VALIDATION_REQUIRED` avec `confirmation_id` et l'impact. **Seul l'utilisateur confirme**, par les boutons Valider / Refuser de l'appli, qui lisent l'impact gelé sur le relais (`GET /pending`) : Mario n'a pas d'outil de confirmation.
 - Chaque réponse qui écrit renvoie un **reçu** : ce qui a changé, nombre de lignes, bouton Annuler (`undo` du `change_group_id`).
 

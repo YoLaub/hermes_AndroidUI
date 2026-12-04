@@ -149,6 +149,50 @@ def test_import_of_at_most_10_rows_is_direct_and_one_undoable_group(tools, acc):
     assert tools.store.count("transactions") == 0
 
 
+def test_reimporting_the_same_statement_adds_nothing(tools, acc):
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="releve.pdf", rows=rows(5))
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="releve.pdf",
+                   rows=rows(5))
+    assert receipt["rows"] == 0 and receipt["skipped"] == 5 and receipt["change_group_id"] is None
+    assert tools.store.count("transactions") == 5
+
+
+def test_an_overlapping_statement_adds_only_the_new_lines(tools, acc):
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="oct.pdf", rows=rows(4))
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="nov.pdf",
+                   rows=rows(6))
+    assert receipt["rows"] == 2 and receipt["skipped"] == 4 and tools.store.count("transactions") == 6
+
+
+def test_a_line_already_added_by_hand_is_not_imported_twice(tools, acc):
+    add(tools, acc, date="2026-11-01", amount=-100, label="Ligne 0")
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf", rows=rows(2))
+    assert receipt["rows"] == 1 and receipt["skipped"] == 1
+
+
+def test_duplicates_compare_labels_without_case_or_extra_spaces(tools, acc):
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="a.pdf",
+         rows=[{"date": "2026-10-21", "amount": 10000, "label": "VIR DGFIP  Finances"}])
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="b.pdf",
+                   rows=[{"date": "2026-10-21", "amount": 10000, "label": " vir dgfip finances"}])
+    assert receipt["rows"] == 0 and receipt["skipped"] == 1
+
+
+def test_identical_lines_of_one_statement_are_both_kept_and_counted(tools, acc):
+    twin = {"date": "2026-10-21", "amount": 10000, "label": "VIR DGFIP"}
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="a.pdf", rows=[twin])
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="b.pdf",
+                   rows=[twin, twin])
+    assert receipt["rows"] == 1 and receipt["skipped"] == 1 and tools.store.count("transactions") == 2
+
+
+def test_duplicates_are_looked_for_in_the_same_account_only(tools, acc):
+    other = call(tools, "budget_upsert_account", name="Livret", type="savings")["id"]
+    call(tools, "budget_add_transactions_from_import", account_id=other, source_ref="a.pdf", rows=rows(3))
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="a.pdf", rows=rows(3))
+    assert receipt["rows"] == 3 and receipt["skipped"] == 0
+
+
 # ── Validation in the chat ───────────────────────────────────────────────────
 
 def test_import_of_more_than_10_rows_needs_validation_and_writes_nothing(tools, acc):
@@ -159,6 +203,20 @@ def test_import_of_more_than_10_rows_needs_validation_and_writes_nothing(tools, 
     assert impact == {"rows": 11, "from": "2026-11-01", "to": "2026-11-11", "amount": -6600}
     receipt = user_confirm(tools, refused.payload["confirmation_id"])
     assert receipt["rows"] == 11 and tools.store.count("transactions") == 11
+
+
+def test_validation_counts_only_the_new_lines(tools, acc):
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf", rows=rows(10))
+    receipt = call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.pdf", rows=rows(15))
+    assert receipt["rows"] == 5 and receipt["skipped"] == 10
+
+
+def test_a_confirmed_import_skips_lines_added_since_it_was_frozen(tools, acc):
+    refused = error_of(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.csv",
+                       rows=rows(11))
+    call(tools, "budget_add_transactions_from_import", account_id=acc, source_ref="r.csv", rows=rows(3))
+    receipt = user_confirm(tools, refused.payload["confirmation_id"])
+    assert receipt["rows"] == 8 and receipt["skipped"] == 3 and tools.store.count("transactions") == 11
 
 
 def test_a_confirmation_is_used_once(tools, acc):

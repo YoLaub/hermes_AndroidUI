@@ -6,6 +6,7 @@ BUDGET_VALIDATION_REQUIRED with the impact; `budget_confirm` then runs that froz
 yes in the chat. Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the three BUDGET_* codes of the spec only.
 """
 import os
+from collections import Counter
 import sqlite3
 from datetime import date as Date
 from typing import Callable, Literal, Optional
@@ -100,7 +101,9 @@ class ImportRow(Args):
 
 
 class AddTransactionsFromImport(Args):
-    """Add the rows of one statement or receipt as one undoable group. More than 10 rows needs validation."""
+    """Add the rows of one statement or receipt as one undoable group. Lines already in the account (same date,
+    amount and label) are skipped, so sending a statement twice adds nothing. More than 10 new rows needs
+    validation."""
     account_id: str = Field(**ID)
     source_ref: str = Field(min_length=1, max_length=300)
     rows: list[ImportRow] = Field(min_length=1, max_length=1000)
@@ -245,6 +248,10 @@ def _bools_as_ints(values: dict) -> dict:
     return {k: int(v) if isinstance(v, bool) else v for k, v in values.items()}
 
 
+def _line_key(transaction: dict) -> tuple:
+    return transaction["date"], transaction["amount"], " ".join(transaction["label"].split()).casefold()
+
+
 def _impact(transactions: list) -> dict:
     dates = sorted(t["date"] for t in transactions)
     return {"rows": len(transactions), "from": dates[0] if dates else None, "to": dates[-1] if dates else None,
@@ -361,18 +368,40 @@ class BudgetTools:
         self._require("account", args.account_id)
         for row in args.rows:
             self._require("category", row.category_id)
-        if len(args.rows) > VALIDATION_THRESHOLD:
-            impact = _impact([row.model_dump() for row in args.rows])
+        new_rows = self._new_rows(args)
+        if len(new_rows) > VALIDATION_THRESHOLD:
+            impact = _impact([row.model_dump() for row in new_rows])
             self._validation_required("budget_add_transactions_from_import", args.model_dump(), impact,
                                       f"Add {impact['rows']} transactions from {args.source_ref}?")
         return self._run_import(args)
 
+    def _new_rows(self, args: AddTransactionsFromImport) -> list:
+        """The rows not yet in the account. A line already there (same date, amount and label, ignoring case and
+        spacing) is skipped, once per copy: a statement with two identical lines adds the second one only if the
+        account holds a single copy."""
+        present = Counter(_line_key(t) for t in self.store.rows("transactions", account_id=args.account_id))
+        new_rows = []
+        for row in args.rows:
+            key = _line_key(row.model_dump())
+            if present[key]:
+                present[key] -= 1
+            else:
+                new_rows.append(row)
+        return new_rows
+
     def _run_import(self, args: AddTransactionsFromImport, author: Optional[str] = None) -> dict:
+        new_rows = self._new_rows(args)
+        skipped = len(args.rows) - len(new_rows)
+        summary = f"{len(new_rows)} transactions imported from {args.source_ref}"
+        if skipped:
+            summary += f", {skipped} already present skipped"
+        if not new_rows:
+            return {"change_group_id": None, "rows": 0, "skipped": skipped, "summary": summary}
         ops = [Op.insert("transactions", {**row.model_dump(exclude_none=True), "account_id": args.account_id,
                                           "source": "import", "source_ref": args.source_ref})
-               for row in args.rows]
+               for row in new_rows]
         group = self.store.apply(author or self.actor, ops)
-        return self._receipt(group, len(ops), f"{len(ops)} transactions imported from {args.source_ref}")
+        return {**self._receipt(group, len(ops), summary), "skipped": skipped}
 
     def _create_category(self, args: CreateCategory) -> dict:
         return self._write_one(Op.insert("category", args.model_dump(exclude_none=True)),
