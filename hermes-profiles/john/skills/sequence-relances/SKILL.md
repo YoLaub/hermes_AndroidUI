@@ -83,8 +83,8 @@ Le jour de la semaine compte : pas d'appel à un restaurant pendant le service.
 
 - Le plan du jour va dans mon espace de travail, fichier `relances/AAAA-MM-JJ.md` : un
   prospect par ligne, avec l'étape, le canal, le message prêt et la raison.
-- Les statuts et les dates de rappel vont au CRM par Gaston, avec la remise habituelle
-  (skill `prospect-research-crm-handoff`) : je n'écris pas dans le CRM moi-même.
+- Les statuts, le dernier contact et la date de la prochaine relance vont dans le CSV de
+  la campagne, selon les règles de suivi des prospects de ma consigne (plus de CRM).
 - Chaque semaine, je fais le point avec Yoann : combien de contacts, de réponses et de
   rendez-vous par étape et par canal. Je garde ce qui marche et je change ce qui ne
   donne rien.
