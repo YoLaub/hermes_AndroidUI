@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DonutLarge
@@ -34,15 +35,17 @@ import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
 import com.example.hermes.budget.ui.categories.CategoriesScreen
 import com.example.hermes.budget.ui.overview.OverviewScreen
+import com.example.hermes.budget.ui.review.ReviewScreen
 import com.example.hermes.budget.ui.transactions.TransactionsScreen
 import com.example.hermes.budget.ui.upcoming.UpcomingScreen
 import com.example.hermes.budget.ui.setup.SetupScreen
 import com.example.hermes.budget.ui.theme.BudgetColors
 import com.example.hermes.budget.ui.theme.BudgetType
 
-/** The three tabs of spec §7. */
+/** The three tabs of spec §7, plus Mario's fortnightly review. */
 enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
     Overview(R.string.tab_overview, Icons.Outlined.DonutLarge),
+    Review(R.string.tab_review, Icons.Outlined.Assessment),
     Upcoming(R.string.tab_upcoming, Icons.Outlined.CalendarMonth),
     Agent(R.string.tab_agent, Icons.Outlined.ChatBubbleOutline),
 }
@@ -67,6 +70,7 @@ private fun Tabs(vm: BudgetViewModel) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     val transactions by vm.transactions.collectAsStateWithLifecycle()
+    val review by vm.review.collectAsStateWithLifecycle()
     var showCategories by rememberSaveable { mutableStateOf(false) }
     if (transactions != null) {
         androidx.activity.compose.BackHandler { vm.backFromTransactions() }
@@ -77,6 +81,7 @@ private fun Tabs(vm: BudgetViewModel) {
     LaunchedEffect(tab) {
         if (tab == Tab.Overview) vm.refreshOverview()
         if (tab == Tab.Upcoming) vm.refreshUpcoming()
+        if (tab == Tab.Review) vm.refreshReview()
     }
     Scaffold(
         containerColor = BudgetColors.Background,
@@ -111,6 +116,8 @@ private fun Tabs(vm: BudgetViewModel) {
                         onManageCategories = { showCategories = true; vm.loadCategories() },
                         onOpenTransactions = vm::openTransactions)
                 }
+                Tab.Review -> ReviewScreen(review, onRetry = vm::refreshReview, onSettings = vm::editConnection,
+                    onShow = vm::showReview, onOpenOverview = { tab = Tab.Overview }, onAskMario = { tab = Tab.Agent })
                 Tab.Upcoming -> UpcomingScreen(upcoming, vm::refreshUpcoming, vm::editConnection)
             }
         }

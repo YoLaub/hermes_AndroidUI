@@ -53,6 +53,17 @@ data class UpcomingState(
     val problem: OverviewState.Problem? = null,
 )
 
+/** The Bilan tab: Mario's reviews, newest first, and the one on screen. */
+data class ReviewState(
+    val reviews: List<com.example.hermes.budget.overview.Review> = emptyList(),
+    val shownId: String? = null,
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val problem: OverviewState.Problem? = null,
+) {
+    val shown: com.example.hermes.budget.overview.Review? get() = reviews.firstOrNull { it.id == shownId } ?: reviews.firstOrNull()
+}
+
 /** The list behind "Tout voir" or a category of Aperçu: the month's transactions of one filter. */
 data class TransactionsState(
     val filter: com.example.hermes.budget.overview.TxnFilter,
@@ -173,6 +184,30 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                         OverviewState.Problem.TokenRejected else OverviewState.Problem.Network)
                 }
         }
+    }
+
+    private val _review = MutableStateFlow(ReviewState())
+    val review: StateFlow<ReviewState> = _review
+
+    fun refreshReview() {
+        val relay = api ?: run {
+            _review.value = ReviewState(problem = OverviewState.Problem.NoToken)
+            return
+        }
+        _review.update { it.copy(loading = true, problem = null) }
+        viewModelScope.launch {
+            runCatching { relay.reviews() }
+                .onSuccess { found -> _review.update { ReviewState(found, it.shownId, loaded = true) } }
+                .onFailure { error ->
+                    Log.w(TAG, "event=reviews_failed reason=${error.javaClass.simpleName}")
+                    _review.update { it.copy(loading = false, problem = if (error is BudgetApi.TokenRejected)
+                        OverviewState.Problem.TokenRejected else OverviewState.Problem.Network) }
+                }
+        }
+    }
+
+    fun showReview(id: String) {
+        _review.update { it.copy(shownId = id) }
     }
 
     private var transactionsJob: Job? = null
