@@ -2,7 +2,7 @@
 
 Every route but /app-token needs the dedicated budget token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. Financial data is read only, except category configuration, a transaction's category or internal-transfer
+blocking. Financial data and Mario's reviews are read only, except category configuration, a transaction's category or internal-transfer
 mark, confirmations and undo (actor `user`).
 """
 from typing import Annotated, Optional
@@ -112,6 +112,21 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.post("/categories/merge")
     def merge_categories(request: Request, body: JsonObject):
         return run(authorize(request), "budget_merge_categories", body)
+
+    @router.get("/reviews")
+    def reviews(request: Request, limit: int = 12):
+        tools = authorize(request)
+        if not 1 <= limit <= 50:
+            raise HTTPException(400, "limit must be between 1 and 50")
+        return {"reviews": tools.store.reviews(limit=limit)}
+
+    @router.get("/reviews/{review_id}")
+    def review(request: Request, review_id: str):
+        found = authorize(request).store.review(review_id)
+        if found is None:
+            return JSONResponse({"error_code": "BUDGET_NOT_FOUND", "message": f"review {review_id} not found"},
+                                status_code=404)
+        return found
 
     @router.get("/pending")
     def pending(request: Request):
