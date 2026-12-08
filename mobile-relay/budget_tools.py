@@ -239,6 +239,42 @@ class GetForecast(Args):
     scope: Literal["checking", "savings", "all"] = "checking"
 
 
+class ReviewItem(Args):
+    text: str = Field(min_length=1, max_length=300)
+    amount: Optional[int] = None
+    date: Optional[str] = None
+
+
+ITEMS = {"default": [], "max_length": 10}
+
+
+class PublishReview(Args):
+    """Publish the fortnightly review to the Budget app, which notifies the user. Write only your comments, short
+    and in French: the relay adds the figures itself (balances at period_end, income, spending, lines to review,
+    15-day forecast). watch: what deserves attention (price changes, missing or unknown debits, notable category
+    gaps); todo: what the user has to do; upcoming: due dates in the next 15 days; pending: open points carried
+    over. Amounts in cents, dates as YYYY-MM-DD. status provisional when a statement of the period is missing."""
+    period_start: str
+    period_end: str
+    status: Literal["complete", "provisional"]
+    headline: str = Field(min_length=1, max_length=200)
+    watch: list[ReviewItem] = Field(**ITEMS)
+    todo: list[ReviewItem] = Field(**ITEMS)
+    upcoming: list[ReviewItem] = Field(**ITEMS)
+    pending: list[ReviewItem] = Field(**ITEMS)
+
+    @field_validator("period_start", "period_end")
+    @classmethod
+    def _period_dates(cls, value):
+        return _iso_date(value)
+
+    @model_validator(mode="after")
+    def _period(self):
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        return self
+
+
 MODELS: dict[str, type[Args]] = {
     "budget_upsert_account": UpsertAccount,
     "budget_add_transaction": AddTransaction,
@@ -258,6 +294,7 @@ MODELS: dict[str, type[Args]] = {
     "budget_list_accounts": ListAccounts,
     "budget_query_transactions": QueryTransactions,
     "budget_get_forecast": GetForecast,
+    "budget_publish_review": PublishReview,
 }
 
 # Tools that only the Budget app may run: the user's own validation of a frozen write.
@@ -309,6 +346,7 @@ class BudgetTools:
             "budget_list_accounts": self._list_accounts,
             "budget_query_transactions": self._query_transactions,
             "budget_get_forecast": self._get_forecast,
+            "budget_publish_review": self._publish_review,
         }
 
     def call(self, profile: str, name: str, arguments: dict) -> dict:
@@ -560,6 +598,18 @@ class BudgetTools:
             receipt = self._run_merge(frozen["source_ids"], frozen["target_id"], author)
         self.store.mark_pending_used(args.confirmation_id)
         return receipt
+
+    # ── Review ───────────────────────────────────────────────────────────────
+
+    def _publish_review(self, args: PublishReview) -> dict:
+        if args.period_end > self.store.today():
+            raise BudgetError("INVALID_ARGUMENTS", "period_end is in the future")
+        figures = budget_views.review_figures(self.store, args.period_start, args.period_end)
+        comments = args.model_dump(include={"watch", "todo", "upcoming", "pending"})
+        review_id = self.store.add_review(args.period_start, args.period_end, args.status, args.headline, figures,
+                                          comments)
+        return {"id": review_id, "summary": f"review {args.period_start} → {args.period_end} published",
+                "figures": figures}
 
     # ── Reads ────────────────────────────────────────────────────────────────
 

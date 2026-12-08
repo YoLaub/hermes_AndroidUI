@@ -119,6 +119,17 @@ CREATE TABLE IF NOT EXISTS pending_confirmation (
     expires_at TEXT NOT NULL,
     used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS review (
+    id TEXT PRIMARY KEY,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('complete', 'provisional')),
+    headline TEXT NOT NULL,
+    figures TEXT NOT NULL,
+    comments TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_created ON review (created_at);
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -351,6 +362,35 @@ class BudgetStore:
                                "created_at": first["created_at"], "undone": first["undone_at"] is not None,
                                "counts": counts, "amount": amount})
         return result
+
+    # ── Reviews (Mario's fortnightly report: kept as published, outside change_log) ──
+
+    def add_review(self, period_start: str, period_end: str, status: str, headline: str, figures: dict,
+                   comments: dict) -> str:
+        review_id = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute("INSERT INTO review (id, period_start, period_end, status, headline, figures, comments, "
+                         "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (review_id, period_start, period_end, status, headline, json.dumps(figures),
+                          json.dumps(comments), self._now()))
+        return review_id
+
+    def reviews(self, limit: int = 12) -> list:
+        """The latest reviews, newest first."""
+        with self._connect() as conn:
+            found = conn.execute("SELECT * FROM review ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))
+            return [self._decode_review(row) for row in found]
+
+    def review(self, review_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM review WHERE id = ?", (review_id,)).fetchone()
+        return self._decode_review(row) if row else None
+
+    @staticmethod
+    def _decode_review(row: sqlite3.Row) -> dict:
+        review = dict(row)
+        review["figures"] = json.loads(review["figures"])
+        return {**review, **json.loads(review.pop("comments"))}
 
     def mark_pending_used(self, pending_id: str) -> None:
         with self._connect() as conn:

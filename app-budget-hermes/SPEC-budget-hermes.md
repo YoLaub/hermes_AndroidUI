@@ -16,7 +16,7 @@ L'agent saisit, l'utilisateur consulte.
 
 **v1** : comptes courant et épargne, EUR uniquement, usage solo, saisie par message, photo de ticket, import de relevé (CSV/PDF), prévisions 30 jours, objectifs d'épargne, catégories gérables.
 
-**Hors v1** : synchro bancaire, multi-devises, budget partagé, crédits (4e filtre), notifications push.
+**Hors v1** : synchro bancaire, multi-devises, budget partagé, crédits (4e filtre), notifications push par un serveur (la notification du bilan vient d'une vérification périodique de l'appli, voir §7).
 
 ## 3. Architecture
 
@@ -64,6 +64,12 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 **category_rule**
 - `match` (libellé ou motif), `category_id`. Règles ponctuelles, ex. « Pharmacie → Santé ».
 
+**review** (bilan de quinzaine de Mario, gardé tel que publié, hors `change_log` : ni annulable ni modifiable)
+- `period_start`, `period_end`, `status` (`complete` | `provisional`), `headline` (une phrase)
+- `figures` (JSON calculé par le relais à la publication : soldes de chaque compte à `period_end`, entrées, sorties et net de la période hors virements internes, opérations à revoir, net du bilan précédent, point bas et découvert de la prévision à 15 jours)
+- commentaires de Mario, 10 au plus par rubrique, chacun `{text, amount?, date?}` : `watch` (à surveiller), `todo` (à faire), `upcoming` (échéances des 15 jours), `pending` (en suspens)
+- Décidé le 2026-12-08
+
 **change_log** (historique et annulation)
 - `change_group_id`, `actor` (`user` | `hermes`), `entity`, `entity_id`, `before` (JSON), `after` (JSON), `created_at`, `undone_at`
 
@@ -87,6 +93,7 @@ Montants en **centimes (entier)**, devise EUR. Dates en ISO 8601. Tous les objet
 | `list_categories`, `query_transactions`, `get_forecast` | lecture |
 | `upsert_account` | crée ou modifie un compte (ajout : aucun outil de la v0 ne créait les comptes) |
 | `list_accounts` | lecture : comptes avec identifiant, type et solde du jour (ajout : sans lui, Mario ne retrouve pas l'identifiant d'un compte sans opération) |
+| `publish_review` | publie le bilan de quinzaine : Mario ne donne que la période, le statut, la phrase de tête et ses commentaires ; le relais calcule les chiffres. `period_end` ne peut pas être dans le futur. Lancé le 10 et le 25 de chaque mois par une tâche cron du profil `mario`. Décidé le 2026-12-08 |
 | `confirm(confirmation_id)` | réservé à l'appli (route `POST /confirmations/:id`) : exécute, une fois et dans les 30 minutes, l'écriture gelée ; jamais exposé à Mario |
 
 Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transaction`), n'est listé et utilisable que pour le profil `mario`. `get_forecast` arrive avec l'étape 6.
@@ -132,6 +139,7 @@ Routes servies par le relais sous `/api/budget/*`, protégées par un **jeton bu
 - `POST /confirmations/:id` : exécute une écriture gelée (demandée par Mario ou par l'appli), une fois, dans les 30 minutes. `POST /undo/:change_group_id` : annule un groupe (`undone_by = user`).
 - `GET /pending` : écritures en attente de validation (impact gelé, question, auteur, expiration) ; `POST /pending/:id/reject` les ferme sans rien écrire.
 - `GET /changes?since=` : groupes de modifications récents (auteur, date, annulé ou non, lignes par entité et opération, effet net sur les montants) ; l'appli en tire les reçus avec Annuler.
+- `GET /reviews?limit=` (1 à 50, 12 par défaut) : bilans de Mario, du plus récent au plus ancien, complets ; `GET /reviews/:id` : un bilan (`BUDGET_NOT_FOUND` sinon).
 - `POST /app-token` : réservé au jeton admin du relais ; délivre le jeton budget de l'appli et révoque le précédent. Seule son empreinte SHA-256 est stockée dans `budget.db`.
 - Erreurs : corps `{"error_code", "message", ...}` ; `INVALID_ARGUMENTS` 400, `BUDGET_NOT_FOUND` 404, `BUDGET_VALIDATION_REQUIRED` et `BUDGET_UNDO_REFUSED` 409 (le 409 de validation porte `confirmation_id` et `impact`).
 - Chat : canal existant du profil Hermes.
