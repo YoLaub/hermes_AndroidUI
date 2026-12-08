@@ -144,6 +144,46 @@ data class Summary(
     val goals: List<Goal>? = null,
 )
 
+@Serializable
+data class AccountBalance(val id: String, val name: String, val type: String, val balance: Long)
+
+@Serializable
+data class ReviewForecast(val days: Int, @SerialName("low_point") val lowPoint: ForecastPoint, val overdraft: Boolean)
+
+/** The figures of a review, computed by the relay when Mario publishes it (never copied by him). */
+@Serializable
+data class ReviewFigures(
+    val balances: List<AccountBalance> = emptyList(),
+    val income: Long = 0,
+    val expenses: Long = 0,
+    val net: Long = 0,
+    @SerialName("to_review") val toReview: Int = 0,
+    @SerialName("previous_net") val previousNet: Long? = null,
+    val forecast: ReviewForecast? = null,
+)
+
+/** One of Mario's comments in a review: a short text, with an amount or a date when it has one. */
+@Serializable
+data class ReviewItem(val text: String, val amount: Long? = null, val date: String? = null)
+
+/** Mario's fortnightly review (GET /api/budget/reviews, spec §4 review). */
+@Serializable
+data class Review(
+    val id: String,
+    @SerialName("period_start") val periodStart: String,
+    @SerialName("period_end") val periodEnd: String,
+    val status: String,
+    val headline: String,
+    @SerialName("created_at") val createdAt: String,
+    val figures: ReviewFigures,
+    val watch: List<ReviewItem> = emptyList(),
+    val todo: List<ReviewItem> = emptyList(),
+    val upcoming: List<ReviewItem> = emptyList(),
+    val pending: List<ReviewItem> = emptyList(),
+) {
+    val provisional: Boolean get() = status == "provisional"
+}
+
 /** The relay's Budget app API, with the budget token. It never sees the WebUI cookie. */
 class BudgetApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
     class TokenRejected : IOException("budget token rejected")
@@ -165,6 +205,9 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
 
     @Serializable
     private data class TxnList(val transactions: List<Txn> = emptyList())
+
+    @Serializable
+    private data class ReviewList(val reviews: List<Review> = emptyList())
 
     @Serializable
     private data class PendingList(val pending: List<PendingValidation> = emptyList())
@@ -212,6 +255,13 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         val url = "$relayUrl/api/budget/forecast".toHttpUrl().newBuilder()
             .addQueryParameter("days", days.toString()).addQueryParameter("scope", scope.wire).build()
         return json.decodeFromString(Forecast.serializer(), get(url.toString()))
+    }
+
+    /** Mario's reviews, newest first. */
+    suspend fun reviews(limit: Int = 12): List<Review> {
+        val url = "$relayUrl/api/budget/reviews".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", limit.toString()).build()
+        return json.decodeFromString(ReviewList.serializer(), get(url.toString())).reviews
     }
 
     suspend fun pending(): List<PendingValidation> =
