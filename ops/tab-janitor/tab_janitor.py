@@ -55,7 +55,7 @@ async def _answers(ws_url):
 
 async def _failing(pages):
     results = await asyncio.gather(*(_answers(p["webSocketDebuggerUrl"]) for p in pages))
-    return {p["id"] for p, ok in zip(pages, results) if not ok}
+    return {p["id"] for p, ok in zip(pages, results, strict=True) if not ok}
 
 
 def _log(msg):
