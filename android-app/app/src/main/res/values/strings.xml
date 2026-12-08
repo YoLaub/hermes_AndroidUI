@@ -496,6 +496,9 @@
     <!-- Sessions and chat -->
     <string name="chat_thinking_2">Raisonnement</string>
     <string name="chat_clarification_needed">Précision demandée</string>
+    <string name="chat_clarify_answer_hint">Ta réponse</string>
+    <string name="chat_clarify_other_hint">Autre réponse…</string>
+    <string name="chat_clarify_send">Envoyer la réponse</string>
     <string name="chat_user">Vous</string>
     <string name="chat_tool">Outil : %1$s</string>
     <string name="chat_yolo" translatable="false">YOLO</string>

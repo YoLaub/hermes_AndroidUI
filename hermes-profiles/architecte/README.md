@@ -25,6 +25,8 @@ Third-party skills also installed on the profile, copied from `gaston`:
 - `platform_toolsets.cli` and `.webui`: browser, clarify, file, kanban, memory,
   session_search, skills, todo, vision, web. `api_server`: browser, web, kanban.
   No terminal, messaging, cronjob or computer_use.
+- `toolsets: [hermes-cli, kanban]`: the top-level key is what makes Hermes expose the kanban
+  tools outside a dispatcher-spawned worker; `platform_toolsets` alone is not enough.
 - `mcp_servers: {}` (no mobile relay).
 - `memory.provider: ""` (built-in memory; no agent-memory token issued for this profile).
 - Codex auth: its own login (`hermes -p architecte auth add openai-codex`), never a copy
