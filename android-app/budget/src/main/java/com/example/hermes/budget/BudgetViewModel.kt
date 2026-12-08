@@ -206,6 +206,23 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _reviewTabRequested = MutableStateFlow(false)
+    /** True when the review notice was tapped: the tabs switch to Bilan, then call [reviewTabOpened]. */
+    val reviewTabRequested: StateFlow<Boolean> = _reviewTabRequested
+
+    fun requestReviewTab() {
+        _reviewTabRequested.value = true
+    }
+
+    fun reviewTabOpened() {
+        _reviewTabRequested.value = false
+    }
+
+    /** The latest review is on screen: the background check will not announce it. */
+    fun latestReviewSeen(id: String) {
+        viewModelScope.launch { settings.saveSeenReviewId(id) }
+    }
+
     fun showReview(id: String) {
         _review.update { it.copy(shownId = id) }
     }

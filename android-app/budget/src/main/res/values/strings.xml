@@ -120,6 +120,8 @@
     <string name="review_pending">En suspens</string>
     <string name="review_ask_mario">En parler à Mario</string>
     <string name="review_history">Bilans précédents</string>
+    <string name="review_channel">Bilans de Mario</string>
+    <string name="review_notification_title">Le bilan de Mario est prêt</string>
     <string name="upcoming_title">À venir</string>
     <string name="upcoming_curve">Solde sur %1$d jours</string>
     <string name="upcoming_low_point">Point bas le %1$s : %2$s</string>

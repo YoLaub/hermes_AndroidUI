@@ -71,6 +71,17 @@ private fun Tabs(vm: BudgetViewModel) {
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     val transactions by vm.transactions.collectAsStateWithLifecycle()
     val review by vm.review.collectAsStateWithLifecycle()
+    val reviewTabRequested by vm.reviewTabRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(reviewTabRequested) {
+        if (reviewTabRequested) {
+            tab = Tab.Review
+            vm.reviewTabOpened()
+        }
+    }
+    val latestReview = review.reviews.firstOrNull()?.id
+    LaunchedEffect(tab, latestReview) {
+        if (tab == Tab.Review && latestReview != null) vm.latestReviewSeen(latestReview)
+    }
     var showCategories by rememberSaveable { mutableStateOf(false) }
     if (transactions != null) {
         androidx.activity.compose.BackHandler { vm.backFromTransactions() }
