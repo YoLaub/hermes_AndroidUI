@@ -5292,6 +5292,11 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/clarify/respond":
         return _handle_clarify_respond(handler, body)
 
+    # ── Voice reply (POST): speak text with the active profile's TTS settings ──
+    if parsed.path == "/api/tts":
+        from api.voice import handle_tts
+        return handle_tts(handler, body)
+
     # ── Commands (POST) ──
     if parsed.path == "/api/commands/exec":
         from api.commands import execute_plugin_command
