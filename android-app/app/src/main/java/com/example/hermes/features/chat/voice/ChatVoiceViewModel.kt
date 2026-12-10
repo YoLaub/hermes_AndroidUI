@@ -36,6 +36,8 @@ data class ChatTurn(
     val isStreaming: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val error: String? = null,
+    /** The reply text written so far, while [isStreaming]. */
+    val streamingText: String = "",
 )
 
 data class ChatVoiceState(
@@ -73,11 +75,12 @@ class ChatVoiceViewModel(
         viewModelScope.launch {
             var wasStreaming = false
             chatTurns.collect { turn ->
+                val starting = !wasStreaming && turn.isStreaming
                 val finished = wasStreaming && !turn.isStreaming
                 wasStreaming = turn.isStreaming
-                if (finished && turn.error == null && _state.value.voiceMode) {
-                    turn.messages.lastOrNull()?.takeIf { it.role == "assistant" }?.let(::readAloud)
-                }
+                if (starting) stopReading()
+                if (turn.isStreaming) onWriting(turn.streamingText)
+                if (finished) onReplyEnd(turn)
             }
         }
         viewModelScope.launch {
@@ -115,25 +118,31 @@ class ChatVoiceViewModel(
         viewModelScope.launch { modeStore?.set(on) }
     }
 
+    // Reading of the reply in progress: its texts go to synthesis, then to the player.
+    private var speech: SpeechStream? = null
+    private var texts: Channel<String>? = null
+    private var written = ""
+
     private fun stopReading() {
         readingJobs.forEach { it.cancel() }
         readingJobs = emptyList()
+        texts?.close()
+        texts = null
+        speech = null
+        written = ""
         player.stop()
     }
 
-    private fun readAloud(reply: ChatMessage) {
+    /** Starts a reading; returns the channel its texts go to, in order. */
+    private fun startReading(): Channel<String> {
         stopReading()
-        val split = splitAudioMedia(reply.content)
-        // The agent already spoke this reply with its TTS tool: play that file, do not pay twice.
-        split.audioPaths.firstOrNull()?.let { play(it); return }
-        val chunks = speechChunks(speechText(split.text))
-        if (chunks.isEmpty()) return
         _state.update { it.copy(speakFailed = false) }
+        val queue = Channel<String>(Channel.UNLIMITED)
         // Synthesis runs ahead of playback: each piece is ready before the previous one ends.
         val ready = Channel<String>(Channel.UNLIMITED)
         val producer = viewModelScope.launch {
-            for (chunk in chunks) {
-                val local = synthesizer.speak(chunk).mapCatching { fetcher.fetch(it).getOrThrow() }.getOrNull()
+            for (text in queue) {
+                val local = synthesizer.speak(text).mapCatching { fetcher.fetch(it).getOrThrow() }.getOrNull()
                 if (local == null) {
                     _state.update { it.copy(speakFailed = true) }
                     break
@@ -149,6 +158,51 @@ class ChatVoiceViewModel(
             }
         }
         readingJobs = listOf(producer, consumer)
+        texts = queue
+        return queue
+    }
+
+    /** Speaks each sentence as soon as the agent has written it. */
+    private fun onWriting(text: String) {
+        if (!_state.value.voiceMode || text.isEmpty()) return
+        val stream = speech?.takeIf { text.length >= written.length } ?: run {
+            // First words of the reply, or the text restarted: begin a new piece stream.
+            speech?.finish(written)?.forEach { texts?.trySend(it) }
+            val queue = texts ?: startReading()
+            SpeechStream().also { speech = it; texts = queue }
+        }
+        written = text
+        stream.feed(text).forEach { texts?.trySend(it) }
+    }
+
+    private fun onReplyEnd(turn: ChatTurn) {
+        val stream = speech
+        if (stream != null) {
+            if (turn.error == null) {
+                // The final reply holds the last words, which may not have reached the stream yet.
+                val final = turn.messages.lastOrNull()?.takeIf { it.role == "assistant" }?.content
+                val text = if (final != null && final.startsWith(written)) final else written
+                stream.finish(text).forEach { texts?.trySend(it) }
+            }
+            texts?.close()
+            speech = null
+            return
+        }
+        // Nothing was read while writing (voice mode turned on late, or no streamed text).
+        if (turn.error == null && _state.value.voiceMode) {
+            turn.messages.lastOrNull()?.takeIf { it.role == "assistant" }?.let(::readAloud)
+        }
+    }
+
+    private fun readAloud(reply: ChatMessage) {
+        val split = splitAudioMedia(reply.content)
+        // The agent already spoke this reply with its TTS tool: play that file, do not pay twice.
+        split.audioPaths.firstOrNull()?.let { stopReading(); play(it); return }
+        val chunks = speechChunks(speechText(split.text))
+        if (chunks.isEmpty()) return
+        val queue = startReading()
+        chunks.forEach { queue.trySend(it) }
+        queue.close()
     }
 
     override fun onCleared() {

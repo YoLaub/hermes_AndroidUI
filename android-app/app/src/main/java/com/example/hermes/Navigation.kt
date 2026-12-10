@@ -113,7 +113,7 @@ fun MainNavigation() {
                     override val enabled = container.preferences.voiceReplies
                     override suspend fun set(on: Boolean) = container.preferences.setVoiceReplies(on)
                 },
-                chatTurns = chatViewModel.uiState.map { ChatTurn(it.isStreaming, it.messages, it.error) }.distinctUntilChanged(),
+                chatTurns = chatViewModel.uiState.map { ChatTurn(it.isStreaming, it.messages, it.error, it.streamingTokens) }.distinctUntilChanged(),
             )
         }
     })

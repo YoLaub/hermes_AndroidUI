@@ -227,4 +227,62 @@ class ChatVoiceViewModelTest {
         player.finishCurrent()
         assertEquals(listOf("/cache/webui_tts_1.mp3", "/cache/tts_old.mp3"), player.played)
     }
+
+    private fun stream(vararg partials: String) {
+        for (p in partials) turns.value = ChatTurn(isStreaming = true, messages = turns.value.messages, streamingText = p)
+    }
+
+    private fun end(content: String, error: String? = null) {
+        turns.value = ChatTurn(isStreaming = false, messages = listOf(ChatMessage(role = "assistant", content = content)), error = error)
+    }
+
+    @Test
+    fun `the first sentence is spoken while the agent is still writing`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour", "Bonjour Yoann. Je", "Bonjour Yoann. Je regarde")
+        assertEquals(listOf("Bonjour Yoann."), spoken)
+        assertEquals(listOf("/cache/webui_tts_1.mp3"), player.played)
+    }
+
+    @Test
+    fun `the end of the reply is spoken once it is written, each word once`() {
+        mode.enabled.value = true
+        viewModel()
+        val full = "Bonjour Yoann. Je regarde ton agenda. Tu as deux rendez-vous demain"
+        stream("Bonjour Yoann. Je", "Bonjour Yoann. Je regarde ton agenda. Tu")
+        end(full)
+        assertEquals(full, spoken.joinToString(" "))
+    }
+
+    @Test
+    fun `nothing is read while writing when voice mode is off`() {
+        viewModel()
+        stream("Bonjour Yoann. Je regarde")
+        end("Bonjour Yoann. Je regarde.")
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun `the rest is dropped when the reply ends in error`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour Yoann. Je regarde")
+        end("Bonjour Yoann. Je regarde", error = "boom")
+        assertEquals(listOf("Bonjour Yoann."), spoken)
+    }
+
+    @Test
+    fun `a new question stops the reading of the previous reply`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour Yoann. Je regarde ton agenda. Puis")
+        end("Bonjour Yoann. Je regarde ton agenda. Puis la météo.")
+        val before = player.played.size
+        stream("Autre réponse. Et")
+        player.finishCurrent()
+        assertEquals("/cache/webui_tts_${spoken.size}.mp3", player.played.last())
+        assertEquals("Autre réponse.", spoken.last())
+        assertTrue(player.played.size == before + 1)
+    }
 }
