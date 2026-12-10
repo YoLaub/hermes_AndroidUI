@@ -58,7 +58,8 @@ def test_every_spec_tool_is_exposed_with_a_json_schema():
             "budget_create_category", "budget_update_category", "budget_merge_categories",
             "budget_delete_category", "budget_reclassify", "budget_upsert_recurring", "budget_upsert_goal",
             "budget_add_category_rule", "budget_undo", "budget_list_categories",
-            "budget_query_transactions", "budget_upsert_account", "budget_get_forecast", "budget_list_accounts"} == names
+            "budget_query_transactions", "budget_upsert_account", "budget_get_forecast", "budget_list_accounts",
+            "budget_publish_review"} == names
     assert all(tool["inputSchema"]["type"] == "object" and tool["description"] for tool in TOOLS)
 
 

@@ -18,17 +18,26 @@ data class AudioPlayerState(
     val durationMs: Int = 0
 )
 
-class AudioPlayerManager(private val context: Context) {
+/** Plays local audio files. */
+interface VoicePlayer {
+    val state: StateFlow<AudioPlayerState>
+    /** Plays [localPath], or pauses it when it is the one playing. */
+    fun play(localPath: String)
+    fun stop()
+}
+
+class AudioPlayerManager(private val context: Context) : VoicePlayer {
     private val TAG = "AudioPlayerMgr"
     private var mediaPlayer: MediaPlayer? = null
 
     private val _state = MutableStateFlow(AudioPlayerState())
-    val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
+    override val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
 
     private var progressJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
-    fun play(filePath: String) {
+    override fun play(localPath: String) {
+        val filePath = localPath
         val file = File(filePath)
         if (!file.exists()) {
             Log.w(TAG, "Audio file does not exist: $filePath")
@@ -82,7 +91,7 @@ class AudioPlayerManager(private val context: Context) {
         _state.update { it.copy(isPlaying = false) }
     }
 
-    fun stop() {
+    override fun stop() {
         progressJob?.cancel()
         progressJob = null
         try {

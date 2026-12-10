@@ -57,6 +57,19 @@ class BudgetSettings(private val context: Context, cipher: SecretCipher = keysto
         context.budgetStore.edit { if (id == null) it.remove(SESSION_ID) else it[SESSION_ID] = id }
     }
 
+    /** The latest review opened in the Bilan tab, and the latest one the background check announced. */
+    suspend fun seenReviewId(): String? = context.budgetStore.data.first()[SEEN_REVIEW]
+
+    suspend fun saveSeenReviewId(id: String) {
+        context.budgetStore.edit { it[SEEN_REVIEW] = id }
+    }
+
+    suspend fun notifiedReviewId(): String? = context.budgetStore.data.first()[NOTIFIED_REVIEW]
+
+    suspend fun saveNotifiedReviewId(id: String) {
+        context.budgetStore.edit { it[NOTIFIED_REVIEW] = id }
+    }
+
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String?): Boolean {
@@ -83,5 +96,7 @@ class BudgetSettings(private val context: Context, cipher: SecretCipher = keysto
         private val BUDGET_TOKEN = stringPreferencesKey("budget_token")
         private val SESSION_COOKIE = stringPreferencesKey("session_cookie")
         private val SESSION_ID = stringPreferencesKey("session_id")
+        private val SEEN_REVIEW = stringPreferencesKey("seen_review_id")
+        private val NOTIFIED_REVIEW = stringPreferencesKey("notified_review_id")
     }
 }

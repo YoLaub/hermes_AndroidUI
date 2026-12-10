@@ -191,4 +191,28 @@ class BudgetApiTest {
         assertEquals("POST", relay.method)
         assertEquals("g3", receipt.changeGroupId)
     }
+
+    @Test
+    fun reviewsAreReadNewestFirstWithTheRelayFiguresAndMarioComments() = runTest {
+        val json = """{"reviews":[{"id":"r2","period_start":"2026-11-26","period_end":"2026-12-10","status":"provisional",
+            "headline":"Quinzaine calme.","created_at":"2026-12-10T08:00:03.000000+00:00",
+            "figures":{"balances":[{"id":"a","name":"Courant","type":"checking","balance":76881}],
+                       "income":125000,"expenses":-109259,"net":15741,"to_review":3,"previous_net":null,
+                       "forecast":{"days":15,"low_point":{"date":"2026-12-18","balance":-2000},"overdraft":true}},
+            "watch":[{"text":"Assurance auto","amount":-3334,"date":null}],
+            "todo":[{"text":"Envoyer le relevé du livret","amount":null,"date":null}],
+            "upcoming":[{"text":"Taxe foncière","amount":-42000,"date":"2026-12-15"}],"pending":[]}]}"""
+        val relay = FakeRelay(200, json)
+        val review = BudgetApi("https://relay.test", "tok", relay).reviews(limit = 1).single()
+        assertEquals("https://relay.test/api/budget/reviews?limit=1", relay.url)
+        assertEquals("r2", review.id)
+        assertTrue(review.provisional)
+        assertEquals(76881L, review.figures.balances.single().balance)
+        assertEquals(null, review.figures.previousNet)
+        assertTrue(review.figures.forecast!!.overdraft)
+        assertEquals("2026-12-18", review.figures.forecast!!.lowPoint.date)
+        assertEquals(-3334L, review.watch.single().amount)
+        assertEquals("2026-12-15", review.upcoming.single().date)
+        assertEquals(emptyList<ReviewItem>(), review.pending)
+    }
 }

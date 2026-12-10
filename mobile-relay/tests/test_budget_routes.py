@@ -268,3 +268,29 @@ def test_the_app_marks_a_transfer_between_own_accounts(client, app_auth, store, 
     missing = client.post("/api/budget/transactions/nope/internal-transfer", headers=app_auth)
     assert missing.status_code == 404 and missing.json()["error_code"] == "BUDGET_NOT_FOUND"
     assert client.post(f"/api/budget/transactions/{txn}/internal-transfer").status_code == 401
+
+
+# ── Reviews ──────────────────────────────────────────────────────────────────
+
+def _publish(period_end="2026-11-14"):
+    return budget_tools.tools_for("hermes").call("mario", "budget_publish_review", {
+        "period_start": "2026-11-01", "period_end": period_end, "status": "complete", "headline": "Calme.",
+        "todo": [{"text": "Classer 2 opérations"}]})["id"]
+
+
+def test_the_app_reads_mario_reviews_newest_first(client, app_auth, account):
+    first, second = _publish(), _publish("2026-11-28")
+
+    listed = client.get("/api/budget/reviews", headers=app_auth).json()["reviews"]
+    assert [r["id"] for r in listed] == [second, first]
+    assert listed[0]["todo"] == [{"text": "Classer 2 opérations", "amount": None, "date": None}]
+    assert "net" in listed[0]["figures"]
+    assert [r["id"] for r in client.get("/api/budget/reviews?limit=1", headers=app_auth).json()["reviews"]] == [second]
+    assert client.get(f"/api/budget/reviews/{first}", headers=app_auth).json()["id"] == first
+
+
+def test_review_routes_need_the_token_and_report_unknown_ids(client, app_auth):
+    assert client.get("/api/budget/reviews").status_code == 401
+    missing = client.get("/api/budget/reviews/nope", headers=app_auth)
+    assert missing.status_code == 404 and missing.json()["error_code"] == "BUDGET_NOT_FOUND"
+    assert client.get("/api/budget/reviews?limit=0", headers=app_auth).status_code == 400

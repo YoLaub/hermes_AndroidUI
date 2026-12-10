@@ -12,6 +12,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.hermes.core.audio.AudioPlayerManager
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.example.hermes.features.chat.voice.ChatTurn
+import com.example.hermes.features.chat.voice.VoiceModeStore
+import java.io.File
+import com.example.hermes.core.network.MediaApi
+import com.example.hermes.features.chat.voice.ChatVoiceViewModel
 import com.example.hermes.core.audio.SpeechRecognitionManager
 import com.example.hermes.features.auth.AuthScreen
 import com.example.hermes.features.auth.AuthViewModel
@@ -83,6 +90,34 @@ fun MainNavigation() {
         }
     })
 
+    val chatVoiceViewModel: ChatVoiceViewModel = viewModel(factory = viewModelFactory {
+        initializer {
+            val media = MediaApi(container.repository.apiClient.okHttpClient)
+            val dir = File(appContext.cacheDir, "voice").apply { mkdirs() }
+            ChatVoiceViewModel(
+                fetcher = { remote ->
+                    runCatching {
+                        val ext = remote.substringAfterLast('.', "mp3").lowercase()
+                        val file = File(dir, "${remote.hashCode().toUInt().toString(16)}.$ext")
+                        if (file.length() == 0L) {
+                            val part = File(dir, file.name + ".part")
+                            part.outputStream().use { media.download(container.repository.getBaseUrl(), remote, it) }
+                            part.renameTo(file)
+                        }
+                        file.absolutePath
+                    }
+                },
+                player = AudioPlayerManager(appContext),
+                synthesizer = { text -> runCatching { media.speak(container.repository.getBaseUrl(), text) } },
+                modeStore = object : VoiceModeStore {
+                    override val enabled = container.preferences.voiceReplies
+                    override suspend fun set(on: Boolean) = container.preferences.setVoiceReplies(on)
+                },
+                chatTurns = chatViewModel.uiState.map { ChatTurn(it.isStreaming, it.messages, it.error) }.distinctUntilChanged(),
+            )
+        }
+    })
+
     val filesViewModel: FilesViewModel = viewModel(factory = viewModelFactory {
         initializer {
             FilesViewModel(RemoteDocumentsRepository(DocumentsApi(container.repository.apiClient.okHttpClient)) {
@@ -113,7 +148,7 @@ fun MainNavigation() {
         )
     } else {
         AppScaffold(
-            vm = AppViewModels(chatViewModel, kanbanViewModel, notesViewModel, calendarViewModel, forumViewModel, mobileControlViewModel, filesViewModel),
+            vm = AppViewModels(chatViewModel, kanbanViewModel, notesViewModel, calendarViewModel, forumViewModel, mobileControlViewModel, filesViewModel, chatVoiceViewModel),
             avatarStore = container.avatarStore,
             onDisconnect = { connected = false },
         )

@@ -82,6 +82,29 @@ def summary(store: BudgetStore, month: Optional[str] = None, scope: str = "all")
     return result
 
 
+REVIEW_FORECAST_DAYS = 15
+
+
+def review_figures(store: BudgetStore, period_start: str, period_end: str) -> dict:
+    """The figures of a review, computed here so Mario never copies a number: each account's balance at the end of
+    the period, income and spending over it (all accounts, internal transfers excluded), the transactions still to
+    review, the net of the previous review, and the checking forecast for the next 15 days."""
+    moves = store.find_transactions(date_from=period_start, date_to=period_end)
+    normal = [t for t in moves if t["kind"] == "normal"]
+    income = sum(t["amount"] for t in normal if t["amount"] > 0)
+    expenses = sum(t["amount"] for t in normal if t["amount"] < 0)
+    previous = store.reviews(limit=1)
+    ahead = forecast(store, days=REVIEW_FORECAST_DAYS)
+    return {
+        "balances": [{"id": a["id"], "name": a["name"], "type": a["type"],
+                      "balance": _balance(store, [a], period_end)} for a in store.rows("account")],
+        "income": income, "expenses": expenses, "net": income + expenses,
+        "to_review": len(store.find_transactions(status="to_review")),
+        "previous_net": previous[0]["figures"]["net"] if previous else None,
+        "forecast": {"days": REVIEW_FORECAST_DAYS, "low_point": ahead["low_point"], "overdraft": ahead["overdraft"]},
+    }
+
+
 def _by_category(store: BudgetStore, spending: list) -> list:
     """Spending per top-level category, biggest first. A group adds up its categories, listed in `children`; its
     own direct spending appears there too, under its own name."""
