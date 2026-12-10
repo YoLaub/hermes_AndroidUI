@@ -30,6 +30,9 @@ class ChatVoiceViewModelTest {
         override fun stop() {
             state.value = AudioPlayerState()
         }
+        fun finishCurrent() {
+            state.value = state.value.copy(isPlaying = false, finished = true)
+        }
     }
 
     private val fetched = mutableListOf<String>()
@@ -169,5 +172,117 @@ class ChatVoiceViewModelTest {
         vm.toggleVoiceMode()
         assertFalse(vm.state.value.isPlaying)
         assertFalse(mode.enabled.value)
+    }
+
+    private val longReply = (1..12).joinToString(" ") { "Phrase numéro $it du compte rendu de John." }
+
+    @Test
+    fun `a long reply starts with its first sentence and prepares the rest meanwhile`() {
+        mode.enabled.value = true
+        viewModel()
+        finish(ChatMessage(role = "assistant", content = longReply))
+        assertEquals("Phrase numéro 1 du compte rendu de John.", spoken.first())
+        assertTrue(spoken.size > 1)
+        assertEquals(listOf("/cache/webui_tts_1.mp3"), player.played)
+    }
+
+    @Test
+    fun `each piece plays when the previous one ends, in order`() {
+        mode.enabled.value = true
+        viewModel()
+        finish(ChatMessage(role = "assistant", content = longReply))
+        repeat(spoken.size - 1) { player.finishCurrent() }
+        assertEquals(spoken.indices.map { "/cache/webui_tts_${it + 1}.mp3" }, player.played)
+    }
+
+    @Test
+    fun `turning voice mode off drops the pieces still waiting`() {
+        mode.enabled.value = true
+        val vm = viewModel()
+        finish(ChatMessage(role = "assistant", content = longReply))
+        vm.toggleVoiceMode()
+        player.finishCurrent()
+        assertEquals(1, player.played.size)
+    }
+
+    @Test
+    fun `a new reply replaces the one being read`() {
+        mode.enabled.value = true
+        viewModel()
+        finish(ChatMessage(role = "assistant", content = longReply))
+        val before = spoken.size
+        finish(ChatMessage(role = "assistant", content = "Nouvelle réponse."))
+        assertEquals("Nouvelle réponse.", spoken.last())
+        assertEquals("/cache/webui_tts_${before + 1}.mp3", player.played.last())
+        player.finishCurrent()
+        assertEquals("/cache/webui_tts_${before + 1}.mp3", player.played.last())
+    }
+
+    @Test
+    fun `tapping a reply's audio stops the reading in progress`() {
+        mode.enabled.value = true
+        val vm = viewModel()
+        finish(ChatMessage(role = "assistant", content = longReply))
+        vm.play("/h/audio_cache/tts_old.mp3")
+        player.finishCurrent()
+        assertEquals(listOf("/cache/webui_tts_1.mp3", "/cache/tts_old.mp3"), player.played)
+    }
+
+    private fun stream(vararg partials: String) {
+        for (p in partials) turns.value = ChatTurn(isStreaming = true, messages = turns.value.messages, streamingText = p)
+    }
+
+    private fun end(content: String, error: String? = null) {
+        turns.value = ChatTurn(isStreaming = false, messages = listOf(ChatMessage(role = "assistant", content = content)), error = error)
+    }
+
+    @Test
+    fun `the first sentence is spoken while the agent is still writing`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour", "Bonjour Yoann. Je", "Bonjour Yoann. Je regarde")
+        assertEquals(listOf("Bonjour Yoann."), spoken)
+        assertEquals(listOf("/cache/webui_tts_1.mp3"), player.played)
+    }
+
+    @Test
+    fun `the end of the reply is spoken once it is written, each word once`() {
+        mode.enabled.value = true
+        viewModel()
+        val full = "Bonjour Yoann. Je regarde ton agenda. Tu as deux rendez-vous demain"
+        stream("Bonjour Yoann. Je", "Bonjour Yoann. Je regarde ton agenda. Tu")
+        end(full)
+        assertEquals(full, spoken.joinToString(" "))
+    }
+
+    @Test
+    fun `nothing is read while writing when voice mode is off`() {
+        viewModel()
+        stream("Bonjour Yoann. Je regarde")
+        end("Bonjour Yoann. Je regarde.")
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun `the rest is dropped when the reply ends in error`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour Yoann. Je regarde")
+        end("Bonjour Yoann. Je regarde", error = "boom")
+        assertEquals(listOf("Bonjour Yoann."), spoken)
+    }
+
+    @Test
+    fun `a new question stops the reading of the previous reply`() {
+        mode.enabled.value = true
+        viewModel()
+        stream("Bonjour Yoann. Je regarde ton agenda. Puis")
+        end("Bonjour Yoann. Je regarde ton agenda. Puis la météo.")
+        val before = player.played.size
+        stream("Autre réponse. Et")
+        player.finishCurrent()
+        assertEquals("/cache/webui_tts_${spoken.size}.mp3", player.played.last())
+        assertEquals("Autre réponse.", spoken.last())
+        assertTrue(player.played.size == before + 1)
     }
 }
