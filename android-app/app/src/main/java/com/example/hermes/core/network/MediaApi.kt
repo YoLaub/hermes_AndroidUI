@@ -4,7 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.io.OutputStream
 
@@ -31,6 +38,22 @@ class MediaApi(client: OkHttpClient) {
                 }
             }
             if (total == 0L) throw IOException("Audio vide")
+        }
+    }
+
+    /** Has the server speak [text] with the active profile's voice; returns the audio file's server path. */
+    suspend fun speak(base: String, text: String): String = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("text", JsonPrimitive(text)) }.toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url("${base.trimEnd('/')}/api/tts").post(body).build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val payload = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+            if (!response.isSuccessful) {
+                val reason = payload?.get("error")?.jsonPrimitive?.content ?: raw.take(300)
+                throw IOException("Synthèse vocale refusée (HTTP ${response.code}) : $reason")
+            }
+            payload?.get("path")?.jsonPrimitive?.content ?: throw IOException("Synthèse vocale sans fichier")
         }
     }
 

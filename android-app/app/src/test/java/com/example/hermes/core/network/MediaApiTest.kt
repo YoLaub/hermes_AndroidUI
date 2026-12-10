@@ -10,6 +10,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -45,5 +47,33 @@ class MediaApiTest {
         val error = runCatching { runBlocking { MediaApi(client(body = ByteArray(0))).download("https://h.example", "/a.mp3", ByteArrayOutputStream()) } }
             .exceptionOrNull()
         assertTrue(error is IOException)
+    }
+
+    @Test
+    fun `speaking posts the text and returns the server file path`() = runBlocking {
+        var seen: Request? = null
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            seen = chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"path": "/h/audio_cache/webui_tts_1.mp3"}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val path = MediaApi(client).speak("https://h.example/", "Bonjour \"Yoann\"")
+        assertEquals("/h/audio_cache/webui_tts_1.mp3", path)
+        assertEquals("/api/tts", seen!!.url.encodedPath)
+        assertEquals("POST", seen!!.method)
+        val buffer = okio.Buffer(); seen!!.body!!.writeTo(buffer)
+        val sent = kotlinx.serialization.json.Json.parseToJsonElement(buffer.readUtf8()).jsonObject["text"]!!.jsonPrimitive.content
+        assertEquals("Bonjour \"Yoann\"", sent)
+    }
+
+    @Test
+    fun `a synthesis error carries the server message`() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(502).message("x")
+                .body("""{"error": "402 no credit"}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val error = runCatching { runBlocking { MediaApi(client).speak("https://h.example", "x") } }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertTrue(error!!.message!!.contains("402 no credit"))
     }
 }
