@@ -40,3 +40,40 @@ fun speechText(content: String): String = content
     .replace(Regex("""\s+"""), " ")
     .replace(Regex("""\s+([.,;:!?])"""), "$1")
     .trim()
+
+/**
+ * Cuts speech text into pieces synthesized one after another, so the voice starts
+ * after the first sentence instead of after the whole reply. The first piece is a
+ * single sentence; the next ones group sentences up to [maxChars].
+ */
+fun speechChunks(text: String, maxChars: Int = 300): List<String> {
+    val pieces = text.trim().split(Regex("""(?<=[.!?…])\s+"""))
+        .filter { it.isNotBlank() }
+        .flatMap { sentence -> if (sentence.length <= maxChars) listOf(sentence) else splitWords(sentence, maxChars) }
+    if (pieces.isEmpty()) return emptyList()
+    val chunks = mutableListOf(pieces.first())
+    var current = ""
+    for (piece in pieces.drop(1)) {
+        current = when {
+            current.isEmpty() -> piece
+            current.length + 1 + piece.length <= maxChars -> "$current $piece"
+            else -> { chunks += current; piece }
+        }
+    }
+    if (current.isNotEmpty()) chunks += current
+    return chunks
+}
+
+private fun splitWords(sentence: String, maxChars: Int): List<String> {
+    val out = mutableListOf<String>()
+    var current = ""
+    for (word in sentence.split(Regex("""\s+"""))) {
+        current = when {
+            current.isEmpty() -> word
+            current.length + 1 + word.length <= maxChars -> "$current $word"
+            else -> { out += current; word }
+        }
+    }
+    if (current.isNotEmpty()) out += current
+    return out
+}
