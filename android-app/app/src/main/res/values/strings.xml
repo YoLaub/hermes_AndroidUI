@@ -502,6 +502,9 @@
     <string name="chat_audio_play">Écouter la réponse vocale</string>
     <string name="chat_audio_pause">Mettre en pause</string>
     <string name="chat_audio_failed">Audio indisponible, réessayer</string>
+    <string name="chat_voice_on">Lecture vocale activée, toucher pour couper</string>
+    <string name="chat_voice_off">Lecture vocale coupée, toucher pour activer</string>
+    <string name="chat_voice_failed">Lecture vocale impossible pour cette réponse</string>
     <string name="chat_user">Vous</string>
     <string name="chat_tool">Outil : %1$s</string>
     <string name="chat_yolo" translatable="false">YOLO</string>

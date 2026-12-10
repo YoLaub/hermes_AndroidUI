@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +82,17 @@ class HermesPreferences(
         val KEY_MOBILE_DEVICE_TOKEN = stringPreferencesKey("mobile_device_token")
         val KEY_MOBILE_RELAY_URL = stringPreferencesKey("mobile_relay_url")
         val KEY_MEMORY_OWNER_TOKEN = stringPreferencesKey("memory_owner_token")
+        val KEY_VOICE_REPLIES = booleanPreferencesKey("voice_replies")
         const val DEFAULT_SERVER_URL = "https://hermes.john-world.men"
         const val DEFAULT_OPENBAO_URL = "https://hermes-bao.john-world.men"
         const val DEFAULT_OPENBAO_MOUNT = "hermes"
+    }
+
+    /** Chat voice mode: finished replies are read aloud. */
+    val voiceReplies: Flow<Boolean> = context.dataStore.data.map { it[KEY_VOICE_REPLIES] ?: false }
+
+    suspend fun setVoiceReplies(on: Boolean) {
+        context.dataStore.edit { it[KEY_VOICE_REPLIES] = on }
     }
 
     val serverUrl: Flow<String> = context.dataStore.data.map { preferences ->

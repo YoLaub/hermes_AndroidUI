@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,10 +74,12 @@ fun ChatTopBar(
     profileName: String,
     isStreaming: Boolean,
     yoloEnabled: Boolean,
+    voiceMode: Boolean,
     canDeleteSession: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenProfiles: () -> Unit,
     onToggleYolo: () -> Unit,
+    onToggleVoice: () -> Unit,
     onNewSession: () -> Unit,
     onDeleteSession: () -> Unit,
     onOpenAgentSettings: () -> Unit,
@@ -128,6 +132,13 @@ fun ChatTopBar(
             }
         },
         actions = {
+            IconButton(onClick = onToggleVoice) {
+                Icon(
+                    if (voiceMode) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                    contentDescription = stringResource(if (voiceMode) R.string.chat_voice_on else R.string.chat_voice_off),
+                    tint = if (voiceMode) HermesColors.Primary else HermesColors.OnSurfaceVariant,
+                )
+            }
             IconButton(onClick = onToggleYolo) {
                 Icon(
                     if (yoloEnabled) Icons.Outlined.GppMaybe else Icons.Outlined.GppGood,

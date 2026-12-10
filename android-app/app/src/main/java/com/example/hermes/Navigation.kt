@@ -12,6 +12,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.hermes.core.audio.AudioPlayerManager
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.example.hermes.features.chat.voice.ChatTurn
+import com.example.hermes.features.chat.voice.VoiceModeStore
 import java.io.File
 import com.example.hermes.core.network.MediaApi
 import com.example.hermes.features.chat.voice.ChatVoiceViewModel
@@ -104,6 +108,12 @@ fun MainNavigation() {
                     }
                 },
                 player = AudioPlayerManager(appContext),
+                synthesizer = { text -> runCatching { media.speak(container.repository.getBaseUrl(), text) } },
+                modeStore = object : VoiceModeStore {
+                    override val enabled = container.preferences.voiceReplies
+                    override suspend fun set(on: Boolean) = container.preferences.setVoiceReplies(on)
+                },
+                chatTurns = chatViewModel.uiState.map { ChatTurn(it.isStreaming, it.messages, it.error) }.distinctUntilChanged(),
             )
         }
     })
