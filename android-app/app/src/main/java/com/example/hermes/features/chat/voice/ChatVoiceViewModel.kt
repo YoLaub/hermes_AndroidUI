@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hermes.core.audio.VoicePlayer
 import com.example.hermes.core.model.ChatMessage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +64,7 @@ class ChatVoiceViewModel(
     val state: StateFlow<ChatVoiceState> = _state.asStateFlow()
 
     private val localByRemote = mutableMapOf<String, String>()
+    private var readingJobs: List<Job> = emptyList()
 
     init {
         modeStore?.let { store ->
@@ -86,6 +90,9 @@ class ChatVoiceViewModel(
 
     /** Plays (or pauses) the audio at [remotePath], downloading it the first time. */
     fun play(remotePath: String) {
+        // A tap on a reply's audio takes over from the reply being read aloud.
+        readingJobs.forEach { it.cancel() }
+        readingJobs = emptyList()
         localByRemote[remotePath]?.let { player.play(it); return }
         viewModelScope.launch {
             _state.update { it.copy(loading = remotePath, failed = it.failed - remotePath) }
@@ -104,22 +111,44 @@ class ChatVoiceViewModel(
     fun toggleVoiceMode() {
         val on = !_state.value.voiceMode
         _state.update { it.copy(voiceMode = on, speakFailed = false) }
-        if (!on) player.stop()
+        if (!on) stopReading()
         viewModelScope.launch { modeStore?.set(on) }
     }
 
+    private fun stopReading() {
+        readingJobs.forEach { it.cancel() }
+        readingJobs = emptyList()
+        player.stop()
+    }
+
     private fun readAloud(reply: ChatMessage) {
+        stopReading()
         val split = splitAudioMedia(reply.content)
         // The agent already spoke this reply with its TTS tool: play that file, do not pay twice.
         split.audioPaths.firstOrNull()?.let { play(it); return }
-        val text = speechText(split.text)
-        if (text.isBlank()) return
-        viewModelScope.launch {
-            _state.update { it.copy(speakFailed = false) }
-            synthesizer.speak(text)
-                .onSuccess { play(it) }
-                .onFailure { _state.update { it.copy(speakFailed = true) } }
+        val chunks = speechChunks(speechText(split.text))
+        if (chunks.isEmpty()) return
+        _state.update { it.copy(speakFailed = false) }
+        // Synthesis runs ahead of playback: each piece is ready before the previous one ends.
+        val ready = Channel<String>(Channel.UNLIMITED)
+        val producer = viewModelScope.launch {
+            for (chunk in chunks) {
+                val local = synthesizer.speak(chunk).mapCatching { fetcher.fetch(it).getOrThrow() }.getOrNull()
+                if (local == null) {
+                    _state.update { it.copy(speakFailed = true) }
+                    break
+                }
+                ready.send(local)
+            }
+            ready.close()
         }
+        val consumer = viewModelScope.launch {
+            for (local in ready) {
+                player.play(local)
+                player.state.first { it.currentPath != local || it.finished }
+            }
+        }
+        readingJobs = listOf(producer, consumer)
     }
 
     override fun onCleared() {

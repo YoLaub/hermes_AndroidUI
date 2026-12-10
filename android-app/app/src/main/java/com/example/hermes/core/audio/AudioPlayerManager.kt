@@ -15,7 +15,9 @@ data class AudioPlayerState(
     val currentPath: String? = null,
     val progress: Float = 0f,
     val currentPositionMs: Int = 0,
-    val durationMs: Int = 0
+    val durationMs: Int = 0,
+    /** The file in [currentPath] played to its end. */
+    val finished: Boolean = false,
 )
 
 /** Plays local audio files. */
@@ -51,7 +53,7 @@ class AudioPlayerManager(private val context: Context) : VoicePlayer {
 
         if (_state.value.currentPath == filePath && mediaPlayer != null) {
             mediaPlayer?.start()
-            _state.update { it.copy(isPlaying = true) }
+            _state.update { it.copy(isPlaying = true, finished = false) }
             startProgressTracker()
             return
         }
@@ -64,7 +66,7 @@ class AudioPlayerManager(private val context: Context) : VoicePlayer {
                 prepare()
                 val totalDuration = duration
                 setOnCompletionListener {
-                    _state.update { it.copy(isPlaying = false, progress = 0f, currentPositionMs = 0) }
+                    _state.update { it.copy(isPlaying = false, progress = 0f, currentPositionMs = 0, finished = true) }
                     progressJob?.cancel()
                 }
                 start()
