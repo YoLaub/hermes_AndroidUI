@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.hermes.core.model.ChatMessage
+import com.example.hermes.features.chat.voice.ChatVoiceState
+import com.example.hermes.features.chat.voice.splitAudioMedia
 import com.example.hermes.theme.*
 import kotlinx.coroutines.delay
 import androidx.compose.ui.res.stringResource
@@ -28,7 +30,9 @@ import com.example.hermes.R
 @Composable
 fun MessageBubble(
     message: ChatMessage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    voice: ChatVoiceState = ChatVoiceState(),
+    onPlayAudio: (String) -> Unit = {},
 ) {
     val isUser = message.role == "user"
     val clipboardManager = LocalClipboardManager.current
@@ -119,10 +123,13 @@ fun MessageBubble(
                     }
 
                     // Extract any inline <think>...</think> from content if reasoning is not set
-                    val (extractedReasoning, displayContent) = parseContentAndReasoning(
+                    val (extractedReasoning, parsedContent) = parseContentAndReasoning(
                         content = message.content,
                         explicitReasoning = message.reasoning
                     )
+                    // Voice replies arrive as MEDIA:<path> tags; they become players, not text.
+                    val audioSplit = if (isUser) null else splitAudioMedia(parsedContent)
+                    val displayContent = audioSplit?.text ?: parsedContent
 
                     // Reasoning Trace if present (assistant)
                     extractedReasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
@@ -136,6 +143,15 @@ fun MessageBubble(
                             ToolCallCard(toolCall = toolCall)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    audioSplit?.audioPaths?.forEach { path ->
+                        AudioReplyChip(
+                            isPlaying = voice.isPlaying && voice.playingRemote == path,
+                            isLoading = voice.loading == path,
+                            failed = path in voice.failed,
+                            onClick = { onPlayAudio(path) },
+                        )
                     }
 
                     // Cleaned Message Content

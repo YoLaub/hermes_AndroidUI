@@ -1,5 +1,6 @@
 package com.example.hermes.features.chat
 
+import com.example.hermes.features.chat.voice.ChatVoiceViewModel
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,12 +41,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
+    voiceViewModel: ChatVoiceViewModel,
     tools: AgentToolsState,
     snackbarHostState: SnackbarHostState,
     onOpenAgent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val voice by voiceViewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -281,7 +284,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp)
                     ) {
                         items(state.messages) { msg ->
-                            MessageBubble(message = msg)
+                            MessageBubble(message = msg, voice = voice, onPlayAudio = voiceViewModel::play)
                         }
 
                         // Live Streaming Message

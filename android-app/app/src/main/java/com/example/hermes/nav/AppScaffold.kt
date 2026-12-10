@@ -1,5 +1,6 @@
 package com.example.hermes.nav
 
+import com.example.hermes.features.chat.voice.ChatVoiceViewModel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +98,7 @@ class AppViewModels(
     val forum: ForumViewModel,
     val mobileControl: MobileControlViewModel,
     val files: FilesViewModel,
+    val voice: ChatVoiceViewModel,
 )
 
 /** The signed-in app: five tabs, one back stack each, the agent sheets and dialogs above them. */
@@ -201,6 +203,7 @@ private fun AppScaffoldContent(vm: AppViewModels, avatarStore: AvatarStore, onDi
                         entry<ChatRoute> {
                             ChatScreen(
                                 viewModel = vm.chat,
+                                voiceViewModel = vm.voice,
                                 tools = tools,
                                 snackbarHostState = snackbarHostState,
                                 onOpenAgent = { onSelect(Tab.Agent) },

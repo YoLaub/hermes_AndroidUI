@@ -499,6 +499,9 @@
     <string name="chat_clarify_answer_hint">Ta réponse</string>
     <string name="chat_clarify_other_hint">Autre réponse…</string>
     <string name="chat_clarify_send">Envoyer la réponse</string>
+    <string name="chat_audio_play">Écouter la réponse vocale</string>
+    <string name="chat_audio_pause">Mettre en pause</string>
+    <string name="chat_audio_failed">Audio indisponible, réessayer</string>
     <string name="chat_user">Vous</string>
     <string name="chat_tool">Outil : %1$s</string>
     <string name="chat_yolo" translatable="false">YOLO</string>
