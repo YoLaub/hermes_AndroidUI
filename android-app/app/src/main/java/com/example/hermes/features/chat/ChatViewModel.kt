@@ -672,6 +672,13 @@ class ChatViewModel(
             return
         }
 
+        // Like the WebUI's own /new: a fresh session, so the agent rereads its instructions.
+        if (isNewSessionCommand(text)) {
+            _uiState.update { it.copy(inputText = "") }
+            createNewSession()
+            return
+        }
+
         if (sendPlan(state.isStreaming) == SendPlan.Queue) {
             _uiState.update {
                 it.copy(
