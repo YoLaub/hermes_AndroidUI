@@ -62,13 +62,15 @@ Decisions carried from Budget (Proposal for TDAH, to confirm):
 - The phone keeps only a read cache.
 - The TDAH profile is **not** added to `profile_policy.py`: no mobile control. Calendar access goes through the phone with confirmation (§5.4).
 
-**Open**: name of the Hermes profile (placeholder `tdah` below); one profile or several (CDC: "profils à définir").
+**Decided 2026-12-13**: one new, dedicated Hermes profile `tdah` (own memory and rules, no mobile control), as `mario` is for Budget.
+
+**Decided 2026-12-13**: the `tdah` profile gets **only the relay's `tdah_*` tools**; Hermes' other tools (terminal, files, etc.) are switched off for it, so every action it takes goes through the relay's check (§5.2). Open: whether read-only web access is added. Consequence: digital project missions are narrower at first.
 
 ### 3.1 AgentChannel: the chat behind an interface
 
 Decided 2026-12-12: the screens never talk to the WebUI or the relay directly. They talk to one interface, so the transport can change later (a private, WebUI-less version is planned where the relay talks to Hermes) without touching the screens.
 
-Proposal (Kotlin, in `:hermes-core` so Budget can adopt it later):
+Decided 2026-12-13: it lives in `:hermes-core`, so Budget can adopt it later and the future WebUI-less repo can take it as is. Budget is not changed for now. Shape (Proposal):
 
 ```kotlin
 interface AgentChannel {
@@ -103,20 +105,22 @@ sealed interface AgentEvent {
 Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, every write logged in `change_log`.
 
 **capture** (a drop, as received)
-- `source` (`text` | `voice` | `photo`), `raw_text` (text or transcription), `file_ref` (nullable), `received_at`
+- `source` (`text` | `voice` | `photo`), `raw_text` (text or transcription), `file_ref` (nullable, photos only), `received_at`
 - `status` (`new` | `processed` | `kept`): `kept` = stays as is, no task created
-- Open: retention and deletion of voice and photo files.
+- Voice (Decided 2026-12-13): transcribed **on the phone** by Android speech recognition; only the text is sent; the audio is not kept anywhere.
+- Open: retention and deletion of photo files.
 
 **item** (what the agent or the person made of a capture)
 - `capture_id` (nullable: an item can be created in chat), `kind` (`task` | `deadline` | `thought` | `idea`), `title`, `note`
 - `due_at` (nullable), `project_id` (nullable), `group_id` (nullable)
-- `state` (`open` | `done` | `delegated` | `postponed` | `abandoned`), `state_reason` (text, required for `postponed` and `abandoned`), `postponed_until` (nullable), `delegated_to` (text or mission id)
+- `state` (`open` | `done` | `delegated` | `postponed` | `abandoned`), `state_reason` (text, **optional**, Decided 2026-12-13: the app offers one-tap quick reasons such as "not now" or "no longer useful"; the change is logged either way), `postponed_until` (nullable), `delegated_to` (text or mission id)
 - `source` (`user` | `agent`), `review_hint` (the agent's doubt, as in Budget)
 - `abandoned` is a state, never a deletion: the item stays visible in history.
 
 **next_action** (what the home screen shows)
 - `item_id`, `reason` (one short sentence), `chosen_by` (`agent` | `user`), `chosen_at`
-- One current row. Changing it is a logged write. How the agent chooses is Open (rules in the profile, not in the app).
+- One current row. Changing it is a logged write.
+- Decided 2026-12-13: **the agent chooses** and writes the reason; the person can pick another item in one gesture (`chosen_by = user`). The agent's choosing rules live in the `tdah` profile, not in the app (Open: the rules and their inputs).
 
 **project**
 - `title`, `kind` (`idea` | `real_world` | `digital`), `state` (`exploring` | `planned` | `delegated` | `done` | `abandoned`), `outcome` (expected result), `limits` (text)
@@ -127,7 +131,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 **authorisation**
 - `mission_id`, `capability` (ex. `calendar.write`, `reminder.create`; list Open), `scope` (JSON), `granted_at`, `revoked_at`
 
-**change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention Open (Budget: 90 days).
+**change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention **90 days**, purged like Budget's (Decided 2026-12-13); past that, a change can no longer be undone, the current state stays.
 
 ## 5. Agent contract
 
@@ -138,7 +142,7 @@ Prefix `tdah_`, listed and usable for the TDAH profile only.
 | Tool | Effect |
 |---|---|
 | `add_capture` | stores a drop (text, transcription, photo ref) |
-| `create_item`, `update_item` | create or change an item; state changes require `state_reason` where §4 says so |
+| `create_item`, `update_item` | create or change an item; the agent always gives a `state_reason` when it postpones or abandons (optional only for the person) |
 | `set_next_action` | sets the next action with its reason |
 | `upsert_project` | creates or changes a project |
 | `create_mission` | creates a mission in `needs_decision`: it starts only when the person grants its authorisations in the app |
@@ -157,7 +161,7 @@ Proposal for v1, reusing the Budget confirmation mechanism:
 - Every `tdah_*` tool that acts for a mission carries `mission_id`. The relay, not the agent, checks the matching `authorisation` row before writing.
 - No valid row: nothing is written, the tool answers `TDAH_NOT_AUTHORISED` with the missing capability, the mission goes `blocked`, and the app shows it.
 - An action beyond the limits can be proposed: the relay freezes it and answers `TDAH_VALIDATION_REQUIRED` with a `confirmation_id`; **only the app** confirms (`POST /confirmations/:id`), as in Budget.
-- Limit: this checks only actions that go through the relay. Anything the agent does with other Hermes tools is outside this check. Open: how to cover or forbid them for the TDAH profile.
+- Limit: this checks only actions that go through the relay. Decided 2026-12-13: the `tdah` profile's other Hermes tools are switched off (§3), so nothing it does bypasses the check. To verify on the real profile: that the switch-off actually holds (a test, not an assumption).
 
 ### 5.3 When the agent must ask (Decided)
 
@@ -194,9 +198,9 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 
 Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHORISED`) / 409.
 
-## 7. Screens (Proposal, no mock-ups yet)
+## 7. Screens (no mock-ups yet)
 
-Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent**.
+Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13). The content of each screen below is a Proposal.
 
 1. **Now**: one next action and its reason; buttons do / delegate / postpone / group / abandon; a capture button (text, voice, photo) always reachable.
 2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through `AgentChannel`, shows a receipt of what was kept or made.
@@ -205,15 +209,16 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent**.
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
 
-Open: design system (reuse Budget's tokens or not), dark mode, voice capture UX.
+Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's. Mock-ups come before any screen is built. Open: the design itself, dark mode, voice capture UX.
 
-## 8. Notifications (Open)
+## 8. Notifications
 
-Decided only that notifications and presence are tuned after trials. Budget's approach (a periodic `WorkManager` check by the app, no push server) is the default candidate.
+Decided 2026-12-13: **minimum at first**: only when a mission needs a decision or is blocked, through a periodic `WorkManager` check by the app (as Budget's review notice, no push server). Deadline reminders and anything else are added after trials, if they prove useful.
 
 ## 9. Degraded mode (Decided)
 
-When the network or Hermes is down: say it is unavailable, keep what was already synced on the phone readable, and never claim a mission continues. A capture made offline: Open (queue it locally, or refuse and say so).
+When the network or Hermes is down: say it is unavailable, keep what was already synced on the phone readable, and never claim a mission continues.
+A capture made offline (Decided 2026-12-13): kept on the phone, shown as "waiting to send", sent when the connection is back. Nothing is lost; a copy stays on the phone until sent.
 
 ## 10. Security and data (Decided as goals, not guarantees)
 
@@ -234,19 +239,19 @@ Scenario 5 needs several users; the Budget-style single-relay setup does not tes
 
 ## 12. Open decisions
 
-1. Hermes profile name and count.
-2. First project type for end-to-end execution.
-3. How the agent picks the next action (rules, inputs).
-4. Mechanism and coverage of the independent authorisation check beyond relay tools (§5.2).
-5. Capability list for authorisations.
-6. Moving `CalendarWriter` to `:hermes-core`.
-7. Voice: transcription location, audio retention and deletion.
-8. Offline capture behaviour.
-9. Export format and deletion scope (copies, backups, AI providers, delays).
-10. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
-11. Notifications and presence.
-12. Design and mock-ups.
-13. `change_log` retention.
+Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history, `AgentChannel` in `:hermes-core`. First project type: confirmed as chosen during trials.
+
+Still open:
+
+1. The agent's rules for choosing the next action (inputs, priorities).
+2. Read-only web access for the `tdah` profile, yes or no.
+3. Capability list for authorisations.
+4. Moving `CalendarWriter` to `:hermes-core`.
+5. Photo retention and deletion.
+6. Export format and deletion scope (copies, backups, AI providers, delays).
+7. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
+8. Design and mock-ups.
+9. How to test scenario 5 (several users).
 
 ## 13. Development plan (Proposal)
 
@@ -257,7 +262,8 @@ Steps for stage 2, each in TDD:
 1. `AgentChannel` interface, `HermesSseEvent` -> `AgentEvent` mapping, `WebUiAgentChannel`, fake for tests.
 2. Relay: `tdah.db` schema, `change_log`, undo.
 3. Relay: capture and item tools, triage route, `/home`.
-4. App: Now, Capture, Agent screens on the fake channel, then the real one.
-5. Relay: projects, missions, authorisation check, confirmations.
-6. App: Overview, project / mission screens.
-7. Export and deletion, once their rules are decided.
+4. Mock-ups of the TDAH design (own identity), validated before screens are built.
+5. App: Now, Capture, Agent screens on the fake channel, then the real one. Screen state logic (no UI) can be built and tested before the mock-ups.
+6. Relay: projects, missions, authorisation check, confirmations.
+7. App: Overview, project / mission screens.
+8. Export and deletion, once their rules are decided.
