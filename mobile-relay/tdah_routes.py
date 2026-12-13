@@ -60,6 +60,10 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     def captures(request: Request, status: Optional[str] = None):
         return run(authorize(request), "tdah_list_captures", {} if status is None else {"status": status})
 
+    @router.get("/groups")
+    def groups(request: Request):
+        return run(authorize(request), "tdah_list_groups", {})
+
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):
         tools = authorize(request)
