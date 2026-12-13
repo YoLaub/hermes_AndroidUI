@@ -7,8 +7,10 @@ kept 90 days. Captures and items are never deleted by a write: abandoning is a s
 The write/undo engine follows budget_store.py; it is copied rather than shared so the Budget module stays untouched
 (decided 2026-12-13: no architecture change in this repo).
 """
+import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
@@ -85,6 +87,12 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+CREATE TABLE IF NOT EXISTS app_token (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
 """
 
 ENTITIES = ("capture", "item_group", "item", "next_action")
@@ -125,6 +133,10 @@ class Op:
     @staticmethod
     def ref(name: str) -> Ref:
         return Ref(name)
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 def _iso(moment: datetime) -> str:
@@ -187,6 +199,23 @@ class TdahStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
         return dict(row) if row else None
+
+    def issue_app_token(self) -> str:
+        """A new token for the TDAH app; every previous one is revoked. Only its SHA-256 is stored."""
+        token = secrets.token_urlsafe(32)
+        now = self._now()
+        with self._connect() as conn:
+            conn.execute("UPDATE app_token SET revoked_at = ? WHERE revoked_at IS NULL", (now,))
+            conn.execute("INSERT INTO app_token (token_hash, created_at) VALUES (?, ?)", (_sha256(token), now))
+        return token
+
+    def verify_app_token(self, token: str) -> bool:
+        if not token:
+            return False
+        candidate = _sha256(token)
+        with self._connect() as conn:
+            active = [row["token_hash"] for row in conn.execute("SELECT token_hash FROM app_token WHERE revoked_at IS NULL")]
+        return any(secrets.compare_digest(candidate, stored) for stored in active)
 
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:
