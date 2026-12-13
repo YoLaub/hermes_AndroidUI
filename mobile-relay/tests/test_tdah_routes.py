@@ -75,6 +75,17 @@ def test_home_shows_the_next_action_with_its_item_and_reason(client, auth, agent
     assert home["next_action"]["item"]["title"] == "Appeler le garage"
 
 
+def test_home_drops_a_next_action_whose_item_is_no_longer_open_and_brings_it_back_on_undo(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="C'est le plus proche")
+    receipt = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                          json={"state": "postponed", "postponed_until": day(1)}).json()
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"] is None
+    undone = client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth)
+    assert undone.status_code == 200, undone.text
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["title"] == "Appeler le garage"
+
+
 def test_home_counts_the_captures_still_to_triage(client, auth, agent):
     agent("tdah_add_capture", source="text", raw_text="un")
     kept = agent("tdah_add_capture", source="voice", raw_text="deux")["id"]

@@ -210,6 +210,16 @@ def test_undo_restores_the_state_before_the_group(store):
     assert row["state"] == "open" and row["state_reason"] is None
 
 
+def test_undo_restores_an_item_that_other_rows_point_to(store):
+    item_id = _item(store)
+    store.set_next_action("agent", item_id=item_id, reason="Échéance vendredi.")
+    group = store.apply("user", [Op.update("item", item_id, {"state": "postponed", "postponed_until": "2026-12-14"})])
+    store.undo(group, "user")
+    row = store.get("item", item_id)
+    assert row["state"] == "open" and row["postponed_until"] is None
+    assert store.next_action()["item_id"] == item_id
+
+
 def test_undo_is_refused_when_unknown_repeated_or_overtaken(store):
     item_id = _item(store)
     first = store.apply("user", [Op.update("item", item_id, {"state": "postponed"})])
