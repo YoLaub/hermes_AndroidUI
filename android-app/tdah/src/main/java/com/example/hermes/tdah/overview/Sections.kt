@@ -18,10 +18,17 @@ object Sections {
     private val order = linkedMapOf("open" to "À faire", IDEAS to "Idées", "delegated" to "Délégué",
         "postponed" to "Reporté", "done" to "Fait", "abandoned" to "Abandonné")
 
-    fun of(items: List<Item>, today: LocalDate): List<Section> = order.mapNotNull { (key, title) ->
-        val inSection = items.filter { sectionOf(it) == key }
-        if (inSection.isEmpty()) null
-        else Section(key, title, sorted(key, inSection).map { Row(it.id, it.title, detail(it, today)) })
+    /** [groups]: group id -> name; a grouped item's row says its group (an unknown group id says nothing). */
+    fun of(items: List<Item>, today: LocalDate, groups: Map<String, String> = emptyMap()): List<Section> =
+        order.mapNotNull { (key, title) ->
+            val inSection = items.filter { sectionOf(it) == key }
+            if (inSection.isEmpty()) null
+            else Section(key, title, sorted(key, inSection).map { Row(it.id, it.title, withGroup(it, today, groups)) })
+        }
+
+    private fun withGroup(item: Item, today: LocalDate, groups: Map<String, String>): String? {
+        val group = item.groupId?.let(groups::get)?.let { "Groupe : $it" }
+        return listOfNotNull(detail(item, today), group).joinToString(" · ").ifEmpty { null }
     }
 
     private fun sectionOf(item: Item): String =

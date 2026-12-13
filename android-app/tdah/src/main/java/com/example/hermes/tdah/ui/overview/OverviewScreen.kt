@@ -55,7 +55,7 @@ private val looks = mapOf(
 @Composable
 fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit) {
     val today = remember { LocalDate.now() }
-    val sections = remember(state.items) { Sections.of(state.items, today) }
+    val sections = remember(state.items, state.groups) { Sections.of(state.items, today, state.groups) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
