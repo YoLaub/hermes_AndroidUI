@@ -14,6 +14,7 @@ import com.example.hermes.tdah.data.Home
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
+import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -37,7 +38,7 @@ enum class Problem { NoToken, TokenRejected, Network }
 data class Toast(val text: String, val changeGroupId: String? = null)
 
 data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
-                    val toast: Toast? = null, val busy: Boolean = false)
+                    val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false)
 
 data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null)
 
@@ -118,8 +119,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: run { _now.update { it.copy(loading = false, home = null, problem = Problem.NoToken) }; return }
         _now.update { it.copy(loading = it.home == null, problem = null) }
         viewModelScope.launch {
-            runCatching { relay.home() }
-                .onSuccess { home -> _now.update { it.copy(loading = false, home = home, problem = null) } }
+            runCatching {
+                val home = relay.home()
+                home to (home.nextAction == null && NowText.stillToDo(relay.items(state = "open")))
+            }
+                .onSuccess { (home, stillToDo) ->
+                    _now.update { it.copy(loading = false, home = home, problem = null, stillToDo = stillToDo) }
+                }
                 .onFailure { e -> _now.update { it.copy(loading = false, problem = problemOf(e)) } }
         }
     }

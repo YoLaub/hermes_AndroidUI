@@ -41,4 +41,19 @@ class NowTextTest {
         assertEquals("2026-12-14", Postpone.NextWeek.date(sunday)) // next Monday
         assertEquals("2026-12-21", Postpone.NextWeek.date(LocalDate.of(2026, 12, 14)))
     }
+
+    @Test
+    fun aDayInAListSaysTodayAndTomorrowPlainly() {
+        assertEquals("Aujourd’hui", NowText.day("2026-12-13", sunday))
+        assertEquals("Demain", NowText.day("2026-12-14", sunday))
+        assertEquals("Mardi 15", NowText.day("2026-12-15", sunday))
+    }
+
+    @Test
+    fun withoutANextActionNowSaysWhetherThingsAreStillToDo() {
+        fun open(kind: String, state: String = "open") = Item(id = kind, kind = kind, title = kind, state = state)
+        assertEquals(false, NowText.stillToDo(emptyList()))
+        assertEquals(false, NowText.stillToDo(listOf(open("idea"), open("task", "done"))))
+        assertEquals(true, NowText.stillToDo(listOf(open("idea"), open("task"))))
+    }
 }
