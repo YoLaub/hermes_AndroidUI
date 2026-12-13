@@ -1,0 +1,171 @@
+"""The TDAH agent's tools (SPEC-tdah-hermes §5.1): direct undoable writes with a receipt, honest errors, and only
+the `tdah` profile may use them."""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tdah_store import TdahStore
+from tdah_tools import TOOLS, TdahError, TdahTools
+
+
+@pytest.fixture
+def tools(tmp_path):
+    return TdahTools(TdahStore(str(tmp_path / "tdah.db")))
+
+
+def call(tools, tool, /, **args):
+    return tools.call("tdah", tool, args)
+
+
+def error_of(tools, tool, /, profile="tdah", **args):
+    with pytest.raises(TdahError) as caught:
+        tools.call(profile, tool, args)
+    return caught.value
+
+
+def new_item(tools, **kw):
+    return call(tools, "tdah_create_item", **{"kind": "task", "title": "Appeler le garage", **kw})["id"]
+
+
+# ── Contract ─────────────────────────────────────────────────────────────────
+
+def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
+    names = {tool["name"] for tool in TOOLS}
+    assert names == {"tdah_add_capture", "tdah_update_capture", "tdah_create_item", "tdah_update_item",
+                     "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
+                     "tdah_get_next_action", "tdah_undo"}
+    assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
+
+
+def test_only_the_tdah_profile_may_use_them(tools):
+    for profile in ("john", "mario", "", None):
+        assert error_of(tools, "tdah_list_items", profile=profile).code == "PROFILE_DENIED"
+
+
+def test_unknown_tool_and_bad_arguments_are_invalid(tools):
+    assert error_of(tools, "tdah_delete_item", id="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_create_item", kind="task").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", extra=1).code == "INVALID_ARGUMENTS"
+
+
+# ── Captures ─────────────────────────────────────────────────────────────────
+
+def test_a_capture_is_stored_as_received_with_a_receipt(tools):
+    receipt = call(tools, "tdah_add_capture", source="voice", raw_text="Penser au garage avant jeudi")
+    assert receipt["change_group_id"] and receipt["rows"] == 1
+    [capture] = call(tools, "tdah_list_captures")["captures"]
+    assert capture["id"] == receipt["id"] and capture["status"] == "new" and capture["source"] == "voice"
+
+
+def test_a_capture_can_be_kept_as_is_without_making_a_task(tools):
+    capture_id = call(tools, "tdah_add_capture", source="text", raw_text="Une idée en l'air")["id"]
+    call(tools, "tdah_update_capture", id=capture_id, status="kept")
+    assert call(tools, "tdah_list_captures", status="kept")["captures"][0]["id"] == capture_id
+    assert call(tools, "tdah_list_items")["items"] == []
+
+
+def test_only_a_photo_capture_has_a_file(tools):
+    assert error_of(tools, "tdah_add_capture", source="voice", raw_text="x", file_ref="a.m4a").code \
+        == "INVALID_ARGUMENTS"
+
+
+# ── Items ────────────────────────────────────────────────────────────────────
+
+def test_a_task_and_an_idea_from_one_capture_stay_distinct(tools):
+    capture_id = call(tools, "tdah_add_capture", source="text", raw_text="garage jeudi, et une app de jardinage")["id"]
+    new_item(tools, capture_id=capture_id)
+    new_item(tools, kind="idea", title="App de jardinage", capture_id=capture_id)
+    assert {i["kind"] for i in call(tools, "tdah_list_items")["items"]} == {"task", "idea"}
+    assert [i["title"] for i in call(tools, "tdah_list_items", kind="idea")["items"]] == ["App de jardinage"]
+
+
+def test_an_uncertain_date_keeps_the_words_and_no_date(tools):
+    item_id = new_item(tools, due_uncertain=True, due_hint="début de semaine prochaine ?")
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["id"] == item_id and item["due_uncertain"] == 1 and item["due_at"] is None
+    error = error_of(tools, "tdah_create_item", kind="task", title="x", due_uncertain=True, due_at="2026-12-14")
+    assert error.code == "INVALID_ARGUMENTS" and "due_hint" in error.message
+
+
+def test_dates_are_checked(tools):
+    assert error_of(tools, "tdah_create_item", kind="deadline", title="x", due_at="jeudi").code == "INVALID_ARGUMENTS"
+    new_item(tools, due_at="2026-12-17")
+    new_item(tools, due_at="2026-12-17T09:00")
+
+
+def test_the_agent_gives_a_reason_when_it_postpones_or_abandons(tools):
+    item_id = new_item(tools)
+    for state in ("postponed", "abandoned"):
+        assert error_of(tools, "tdah_update_item", id=item_id, state=state).code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_update_item", id=item_id, state="postponed", state_reason="Il manque le devis",
+         postponed_until="2026-12-19")
+    assert call(tools, "tdah_list_items", state="postponed")["items"][0]["state_reason"] == "Il manque le devis"
+
+
+def test_unknown_rows_are_not_found(tools):
+    assert error_of(tools, "tdah_update_item", id="missing", title="x").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", capture_id="missing").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_set_next_action", item_id="missing", reason="x").code == "TDAH_NOT_FOUND"
+
+
+def test_there_is_no_tool_to_delete(tools):
+    assert not any("delete" in tool["name"] for tool in TOOLS)
+
+
+def test_grouping_creates_the_group_once_and_can_be_undone(tools):
+    a, b = new_item(tools), new_item(tools, title="Envoyer l'attestation")
+    receipt = call(tools, "tdah_group_items", item_ids=[a, b], group_name="Paperasse santé")
+    items = call(tools, "tdah_list_items")["items"]
+    assert len({i["group_id"] for i in items}) == 1 and receipt["rows"] == 3
+    c = new_item(tools, title="Mutuelle")
+    call(tools, "tdah_group_items", item_ids=[c], group_id=items[0]["group_id"])
+    assert len({i["group_id"] for i in call(tools, "tdah_list_items")["items"]}) == 1
+
+
+def test_grouping_needs_exactly_one_of_name_or_group(tools):
+    a = new_item(tools)
+    assert error_of(tools, "tdah_group_items", item_ids=[a]).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_group_items", item_ids=[a], group_name="x", group_id="y").code == "INVALID_ARGUMENTS"
+
+
+# ── Next action ──────────────────────────────────────────────────────────────
+
+def test_the_agent_sets_the_next_action_with_a_reason(tools):
+    item_id = new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=item_id, reason="Cinq minutes suffisent.")
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert current["item_id"] == item_id and current["chosen_by"] == "agent" and current["item"]["title"]
+    assert error_of(tools, "tdah_set_next_action", item_id=item_id, reason="").code == "INVALID_ARGUMENTS"
+
+
+def test_the_next_action_can_be_a_triage(tools):
+    call(tools, "tdah_set_next_action", kind="triage", reason="14 éléments en attente : on en trie 5 ensemble ?")
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert current["kind"] == "triage" and current["item"] is None
+    assert error_of(tools, "tdah_set_next_action", kind="item", reason="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_set_next_action", kind="triage", item_id=new_item(tools), reason="x").code \
+        == "INVALID_ARGUMENTS"
+
+
+def test_no_next_action_yet(tools):
+    assert call(tools, "tdah_get_next_action") == {"next_action": None}
+
+
+# ── Undo ─────────────────────────────────────────────────────────────────────
+
+def test_a_receipt_can_be_undone_once(tools):
+    item_id = new_item(tools)
+    receipt = call(tools, "tdah_update_item", id=item_id, state="done")
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert call(tools, "tdah_list_items")["items"][0]["state"] == "open"
+    assert error_of(tools, "tdah_undo", change_group_id=receipt["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+
+
+def test_undoing_a_grouping_restores_every_item(tools):
+    a, b = new_item(tools), new_item(tools, title="Envoyer l'attestation")
+    receipt = call(tools, "tdah_group_items", item_ids=[a, b], group_name="Paperasse santé")
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert {i["group_id"] for i in call(tools, "tdah_list_items")["items"]} == {None}

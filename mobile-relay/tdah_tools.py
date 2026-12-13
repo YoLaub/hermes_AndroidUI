@@ -1,0 +1,303 @@
+"""The TDAH agent's tools on the relay's /mcp endpoint (SPEC-tdah-hermes §5.1).
+
+Only the `tdah` profile may use them. Every write is direct, undoable, and returns a receipt with the
+change_group_id. There is no delete tool: abandoning is a state, given with a reason when the agent does it.
+Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. Projects, missions and the
+authorisation check come with a later step (spec §13).
+"""
+import os
+import re
+import sqlite3
+from typing import Callable, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from tdah_store import Op, TdahStore, UndoRefused
+
+TDAH_PROFILE = "tdah"
+ACTOR = "agent"
+
+ID = {"min_length": 1, "max_length": 64}
+TITLE = {"min_length": 1, "max_length": 300}
+TEXT = {"max_length": 5000}
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
+
+ItemKind = Literal["task", "deadline", "thought", "idea"]
+ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
+
+
+class TdahError(Exception):
+    def __init__(self, code: str, message: str, payload: Optional[dict] = None):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+        self.payload = payload
+
+
+class Args(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    @field_validator("due_at", "postponed_until", check_fields=False)
+    @classmethod
+    def _dates(cls, value):
+        if value is not None and not _DATE.match(value):
+            raise ValueError("expected YYYY-MM-DD or YYYY-MM-DDTHH:MM")
+        return value
+
+
+def _no_invented_date(args) -> None:
+    if args.due_uncertain and args.due_at is not None:
+        raise ValueError("an uncertain date carries no precise date: leave due_at empty and put the person's own "
+                         "words in due_hint")
+
+
+# ── Argument models ──────────────────────────────────────────────────────────
+
+class AddCapture(Args):
+    """Store what the person dropped, as received (text, or the transcription of a voice note, or a photo). A
+    capture is not a task: decide afterwards whether to keep it as is or to make items from it."""
+    source: Literal["text", "voice", "photo"]
+    raw_text: str = Field("", **TEXT)
+    file_ref: Optional[str] = Field(None, max_length=300, description="Photo only: where the picture is stored.")
+
+
+class UpdateCapture(Args):
+    """Mark a capture processed (items were made from it) or kept (stays as is, no task created)."""
+    id: str = Field(**ID)
+    status: Literal["new", "processed", "kept"]
+
+
+class CreateItem(Args):
+    """Create one item: a task, a deadline, a thought or an idea. An idea or a thought is never turned into a task by
+    itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
+    invent a precise date."""
+    kind: ItemKind
+    title: str = Field(**TITLE)
+    note: str = Field("", **TEXT)
+    capture_id: Optional[str] = Field(None, **ID)
+    due_at: Optional[str] = None
+    due_uncertain: bool = False
+    due_hint: Optional[str] = Field(None, max_length=300)
+    review_hint: Optional[str] = Field(None, max_length=300)
+
+    @model_validator(mode="after")
+    def _date_rule(self):
+        _no_invented_date(self)
+        return self
+
+
+class UpdateItem(Args):
+    """Change the given fields of one item. To postpone or abandon, give a short state_reason: nothing is ever
+    deleted, an abandoned item stays visible in the history."""
+    id: str = Field(**ID)
+    kind: Optional[ItemKind] = None
+    title: Optional[str] = Field(None, **TITLE)
+    note: Optional[str] = Field(None, **TEXT)
+    due_at: Optional[str] = None
+    due_uncertain: Optional[bool] = None
+    due_hint: Optional[str] = Field(None, max_length=300)
+    state: Optional[ItemState] = None
+    state_reason: Optional[str] = Field(None, max_length=300)
+    postponed_until: Optional[str] = None
+    delegated_to: Optional[str] = Field(None, max_length=300)
+    review_hint: Optional[str] = Field(None, max_length=300)
+
+    @model_validator(mode="after")
+    def _rules(self):
+        _no_invented_date(self)
+        if self.state in ("postponed", "abandoned") and not (self.state_reason or "").strip():
+            raise ValueError(f"give a short state_reason when the item is {self.state}")
+        return self
+
+
+class GroupItems(Args):
+    """Put items in one group: an existing one (group_id) or a new one you name (group_name). The person gets a
+    receipt and can undo it."""
+    item_ids: list[str] = Field(min_length=1, max_length=100)
+    group_name: Optional[str] = Field(None, **TITLE)
+    group_id: Optional[str] = Field(None, **ID)
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if (self.group_name is None) == (self.group_id is None):
+            raise ValueError("give exactly one of group_name (new group) or group_id (existing group)")
+        return self
+
+
+class SetNextAction(Args):
+    """Set the one next action shown first in the app, with one short sentence of reason. kind item needs item_id;
+    kind triage (sorting things out together, when there is too much) has no item_id."""
+    kind: Literal["item", "triage"] = "item"
+    item_id: Optional[str] = Field(None, **ID)
+    reason: str = Field(min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def _kind_rule(self):
+        if self.kind == "item" and self.item_id is None:
+            raise ValueError("kind item needs item_id")
+        if self.kind == "triage" and self.item_id is not None:
+            raise ValueError("kind triage has no item_id")
+        return self
+
+
+class ListCaptures(Args):
+    """Captures, oldest first, optionally by status."""
+    status: Optional[Literal["new", "processed", "kept"]] = None
+
+
+class ListItems(Args):
+    """Items, oldest first, optionally by state and kind."""
+    state: Optional[ItemState] = None
+    kind: Optional[ItemKind] = None
+
+
+class GetNextAction(Args):
+    """The current next action with its item, or null."""
+
+
+class Undo(Args):
+    """Undo one change group, from its receipt."""
+    change_group_id: str = Field(**ID)
+
+
+MODELS = {
+    "tdah_add_capture": AddCapture,
+    "tdah_update_capture": UpdateCapture,
+    "tdah_create_item": CreateItem,
+    "tdah_update_item": UpdateItem,
+    "tdah_group_items": GroupItems,
+    "tdah_set_next_action": SetNextAction,
+    "tdah_list_captures": ListCaptures,
+    "tdah_list_items": ListItems,
+    "tdah_get_next_action": GetNextAction,
+    "tdah_undo": Undo,
+}
+
+TOOLS = [
+    {"name": name, "description": " ".join((model.__doc__ or "").split()), "inputSchema": model.model_json_schema()}
+    for name, model in MODELS.items()
+]
+
+
+def _bools_as_ints(values: dict) -> dict:
+    return {k: int(v) if isinstance(v, bool) else v for k, v in values.items()}
+
+
+class TdahTools:
+    def __init__(self, store: TdahStore, actor: str = ACTOR):
+        self.store = store
+        self.actor = actor
+        self._handlers: dict[str, Callable] = {
+            "tdah_add_capture": self._add_capture,
+            "tdah_update_capture": self._update_capture,
+            "tdah_create_item": self._create_item,
+            "tdah_update_item": self._update_item,
+            "tdah_group_items": self._group_items,
+            "tdah_set_next_action": self._set_next_action,
+            "tdah_list_captures": self._list_captures,
+            "tdah_list_items": self._list_items,
+            "tdah_get_next_action": self._get_next_action,
+            "tdah_undo": self._undo,
+        }
+
+    def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
+        if str(profile or "").strip().lower() != TDAH_PROFILE:
+            raise TdahError("PROFILE_DENIED", f"tdah tools are reserved to the {TDAH_PROFILE} profile")
+        return self.run(name, arguments)
+
+    def run(self, name: str, arguments: dict) -> dict:
+        """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
+        model = MODELS.get(name)
+        if model is None:
+            raise TdahError("INVALID_ARGUMENTS", f"unknown tdah tool: {name}")
+        try:
+            args = model.model_validate(arguments if isinstance(arguments, dict) else {})
+        except ValidationError as error:
+            details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in error.errors())
+            raise TdahError("INVALID_ARGUMENTS", details) from None
+        try:
+            return self._handlers[name](args)
+        except LookupError as error:
+            raise TdahError("TDAH_NOT_FOUND", str(error).strip("'\"")) from None
+        except UndoRefused as error:
+            raise TdahError("TDAH_UNDO_REFUSED", str(error)) from None
+        except sqlite3.IntegrityError as error:
+            raise TdahError("INVALID_ARGUMENTS", f"rejected by the tdah schema: {error}") from None
+
+    # ── Helpers ──────────────────────────────────────────────────────────────
+
+    def _require(self, entity: str, entity_id: Optional[str]) -> None:
+        if entity_id is not None and self.store.get(entity, entity_id) is None:
+            raise LookupError(f"{entity} {entity_id} not found")
+
+    def _write(self, ops: list, summary: str) -> dict:
+        group = self.store.apply(self.actor, ops)
+        changes = self.store.changes(group)
+        return {"change_group_id": group, "rows": len(changes), "summary": summary, "id": changes[0]["entity_id"]}
+
+    # ── Writes ───────────────────────────────────────────────────────────────
+
+    def _add_capture(self, args: AddCapture) -> dict:
+        values = {**args.model_dump(exclude_none=True), "received_at": self.store._now()}
+        return self._write([Op.insert("capture", values)], f"{args.source} capture stored")
+
+    def _update_capture(self, args: UpdateCapture) -> dict:
+        self._require("capture", args.id)
+        return self._write([Op.update("capture", args.id, {"status": args.status})], f"capture {args.status}")
+
+    def _create_item(self, args: CreateItem) -> dict:
+        self._require("capture", args.capture_id)
+        values = {**_bools_as_ints(args.model_dump(exclude_none=True)), "source": self.actor}
+        return self._write([Op.insert("item", values)], f"{args.kind} created")
+
+    def _update_item(self, args: UpdateItem) -> dict:
+        self._require("item", args.id)
+        values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
+        return self._write([Op.update("item", args.id, values)], "item updated")
+
+    def _group_items(self, args: GroupItems) -> dict:
+        for item_id in args.item_ids:
+            self._require("item", item_id)
+        if args.group_id is not None:
+            self._require("item_group", args.group_id)
+            target, ops = args.group_id, []
+        else:
+            target, ops = Op.ref("g"), [Op.insert("item_group", {"name": args.group_name}, ref="g")]
+        ops += [Op.update("item", item_id, {"group_id": target}) for item_id in args.item_ids]
+        return self._write(ops, f"{len(args.item_ids)} item(s) grouped")
+
+    def _set_next_action(self, args: SetNextAction) -> dict:
+        self._require("item", args.item_id)
+        group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason)
+        changes = self.store.changes(group)
+        return {"change_group_id": group, "rows": len(changes), "summary": "next action set",
+                "id": changes[0]["entity_id"]}
+
+    def _undo(self, args: Undo) -> dict:
+        self.store.undo(args.change_group_id, self.actor)
+        return {"change_group_id": args.change_group_id, "undone": True}
+
+    # ── Reads ────────────────────────────────────────────────────────────────
+
+    def _list_captures(self, args: ListCaptures) -> dict:
+        return {"captures": self.store.rows("capture", **args.model_dump(exclude_none=True))}
+
+    def _list_items(self, args: ListItems) -> dict:
+        return {"items": self.store.rows("item", **args.model_dump(exclude_none=True))}
+
+    def _get_next_action(self, args: GetNextAction) -> dict:
+        current = self.store.next_action()
+        if current is None:
+            return {"next_action": None}
+        item = self.store.get("item", current["item_id"]) if current["item_id"] else None
+        return {"next_action": {**current, "item": item}}
+
+
+_instances: dict[str, TdahTools] = {}
+
+
+def default_tools() -> TdahTools:
+    """The agent's tools on the file named by TDAH_DB_PATH (read at call time), one instance per path."""
+    path = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
+    if path not in _instances:
+        _instances[path] = TdahTools(TdahStore(path))
+    return _instances[path]
