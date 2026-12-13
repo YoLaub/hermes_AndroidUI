@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
@@ -43,6 +44,7 @@ private data class Look(val icon: ImageVector, val color: Color, val tint: Color
 
 private val looks = mapOf(
     "open" to Look(Icons.Outlined.RadioButtonUnchecked, TdahColors.Accent, TdahColors.AccentTint),
+    Sections.IDEAS to Look(Icons.Outlined.Lightbulb, TdahColors.TextSecondary, TdahColors.Surface),
     "delegated" to Look(Icons.Outlined.Send, TdahColors.Teal, TdahColors.TealTint),
     "postponed" to Look(Icons.Outlined.Schedule, TdahColors.Lavender, TdahColors.LavenderTint),
     "done" to Look(Icons.Outlined.CheckCircleOutline, TdahColors.Green, TdahColors.GreenTint),
