@@ -16,6 +16,7 @@ import aether_chat
 import budget_routes
 import budget_tools
 import memory_validations
+import tdah_routes
 import tdah_tools
 from aether_observation import ObservationBodyLimit
 from aether_protocol import TOOLS as AETHER_TOOLS
@@ -1832,3 +1833,5 @@ app.include_router(router_for(aether, client_ip, enforce_not_blocked, note_auth_
 app.include_router(aether_chat.router_for(client_ip, enforce_not_blocked, note_auth_failure))
 app.include_router(budget_routes.router_for(client_ip, enforce_not_blocked, note_auth_failure,
                                              authenticate_admin_request))
+app.include_router(tdah_routes.router_for(client_ip, enforce_not_blocked, note_auth_failure,
+                                           authenticate_admin_request))

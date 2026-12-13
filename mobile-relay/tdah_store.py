@@ -7,8 +7,10 @@ kept 90 days. Captures and items are never deleted by a write: abandoning is a s
 The write/undo engine follows budget_store.py; it is copied rather than shared so the Budget module stays untouched
 (decided 2026-12-13: no architecture change in this repo).
 """
+import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
@@ -85,6 +87,12 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+CREATE TABLE IF NOT EXISTS app_token (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
 """
 
 ENTITIES = ("capture", "item_group", "item", "next_action")
@@ -125,6 +133,10 @@ class Op:
     @staticmethod
     def ref(name: str) -> Ref:
         return Ref(name)
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 def _iso(moment: datetime) -> str:
@@ -187,6 +199,53 @@ class TdahStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
         return dict(row) if row else None
+
+    def issue_app_token(self) -> str:
+        """A new token for the TDAH app; every previous one is revoked. Only its SHA-256 is stored."""
+        token = secrets.token_urlsafe(32)
+        now = self._now()
+        with self._connect() as conn:
+            conn.execute("UPDATE app_token SET revoked_at = ? WHERE revoked_at IS NULL", (now,))
+            conn.execute("INSERT INTO app_token (token_hash, created_at) VALUES (?, ?)", (_sha256(token), now))
+        return token
+
+    def verify_app_token(self, token: str) -> bool:
+        if not token:
+            return False
+        candidate = _sha256(token)
+        with self._connect() as conn:
+            active = [row["token_hash"] for row in conn.execute("SELECT token_hash FROM app_token WHERE revoked_at IS NULL")]
+        return any(secrets.compare_digest(candidate, stored) for stored in active)
+
+    def change_groups(self, since: Optional[str] = None, limit: int = 50) -> list:
+        """Recent change groups, newest first, for receipts: who, when, undone or not, row counts per entity and
+        operation, and the titles of the items touched."""
+        where, params = ("WHERE created_at >= ?", (since,)) if since else ("", ())
+        with self._connect() as conn:
+            groups = conn.execute(
+                f"SELECT change_group_id, MIN(id) AS first FROM change_log {where} GROUP BY change_group_id"
+                " ORDER BY first DESC LIMIT ?", (*params, limit)
+            ).fetchall()
+            result = []
+            for group in groups:
+                entries = conn.execute(
+                    "SELECT * FROM change_log WHERE change_group_id = ? ORDER BY id", (group["change_group_id"],)
+                ).fetchall()
+                counts: dict = {}
+                titles = []
+                for entry in entries:
+                    before = json.loads(entry["before"]) if entry["before"] else None
+                    after = json.loads(entry["after"]) if entry["after"] else None
+                    op = "insert" if before is None else "delete" if after is None else "update"
+                    per_entity = counts.setdefault(entry["entity"], {})
+                    per_entity[op] = per_entity.get(op, 0) + 1
+                    if entry["entity"] == "item":
+                        titles.append((after or before)["title"])
+                first = entries[0]
+                result.append({"change_group_id": group["change_group_id"], "actor": first["actor"],
+                               "created_at": first["created_at"], "undone": first["undone_at"] is not None,
+                               "counts": counts, "titles": titles})
+        return result
 
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:

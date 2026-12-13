@@ -234,3 +234,13 @@ def test_change_log_is_kept_90_days(store, clock):
     with pytest.raises(UndoRefused):
         store.undo(group, "user")
     assert store.get("item", item_id)["state"] == "done"
+
+
+def test_the_app_token_is_stored_as_a_hash_and_a_new_one_revokes_the_old(store):
+    first = store.issue_app_token()
+    assert store.verify_app_token(first)
+    assert not store.verify_app_token("") and not store.verify_app_token("wrong")
+    with sqlite3.connect(store.path) as conn:
+        assert first not in {row[0] for row in conn.execute("SELECT token_hash FROM app_token")}
+    second = store.issue_app_token()
+    assert store.verify_app_token(second) and not store.verify_app_token(first)

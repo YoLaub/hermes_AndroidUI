@@ -1,0 +1,123 @@
+package com.example.hermes.tdah.agent
+
+import com.example.hermes.core.model.ChatMessage
+import com.example.hermes.core.model.HermesSseEvent
+import com.example.hermes.features.chat.stripAttachmentSuffix
+import com.example.hermes.tdah.data.Change
+
+enum class Role { User, Agent }
+
+data class ToolLine(val name: String, val preview: String?, val status: Status) {
+    enum class Status { Running, Done, Failed }
+}
+
+data class Receipt(val change: Change, val undone: Boolean = change.undone)
+
+data class Line(val role: Role, val text: String, val tools: List<ToolLine> = emptyList(),
+                val receipts: List<Receipt> = emptyList())
+
+/** The agent is waiting for the person: a question with quick replies (clarify) or a tool approval. */
+sealed interface Pending {
+    data class Question(val question: String, val options: List<String>) : Pending
+    data class Approval(val id: String, val description: String) : Pending
+}
+
+/**
+ * What the Agent tab shows. Pure: each action or stream event gives a new state. The reply being streamed is always
+ * the last line, from the agent. Derived from Budget's ChatState (no attachments or frozen writes yet).
+ */
+data class ChatState(
+    val lines: List<Line> = emptyList(),
+    val streaming: Boolean = false,
+    val pending: Pending? = null,
+    val error: String? = null,
+    /** Messages typed while the agent answers; they leave together as the next turn. */
+    val queued: List<String> = emptyList(),
+) {
+    fun send(text: String): ChatState = copy(lines = lines + Line(Role.User, text) + Line(Role.Agent, ""),
+        streaming = true, pending = null, error = null)
+
+    fun enqueue(text: String): ChatState = copy(queued = queued + text, error = null)
+
+    fun unqueue(index: Int): ChatState = copy(queued = queued.filterIndexed { i, _ -> i != index })
+
+    /** Once the agent is done, the queued messages leave as one turn, joined by a blank line. */
+    fun flushQueue(): Pair<ChatState, String>? {
+        if (streaming || queued.isEmpty()) return null
+        val outgoing = queued.filter { it.isNotBlank() }.joinToString("\n\n")
+        return copy(lines = lines + queued.map { Line(Role.User, it) } + Line(Role.Agent, ""), streaming = true,
+            pending = null, error = null, queued = emptyList()) to outgoing
+    }
+
+    fun answered(): ChatState = copy(pending = null)
+
+    /** Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first). */
+    fun withReceipts(changes: List<Change>): ChatState {
+        val shown = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()
+        val fresh = changes.filter { it.actor == "agent" && it.changeGroupId !in shown }.reversed()
+        if (fresh.isEmpty()) return this
+        val index = lines.indexOfLast { it.role == Role.Agent }
+        val receipts = fresh.map { Receipt(it) }
+        if (index < 0) return copy(lines = lines + Line(Role.Agent, "", receipts = receipts))
+        return copy(lines = lines.toMutableList().apply {
+            this[index] = this[index].copy(receipts = this[index].receipts + receipts)
+        })
+    }
+
+    fun undone(changeGroupId: String): ChatState = copy(lines = lines.map { line ->
+        line.copy(receipts = line.receipts.map { if (it.change.changeGroupId == changeGroupId) it.copy(undone = true) else it })
+    })
+
+    /**
+     * Once the turn is over (done, end, cancel, error) its content is final: the WebUI keeps streaming the title
+     * generator's tokens on the same stream after `done`, and they must not land in the reply.
+     */
+    fun on(event: HermesSseEvent): ChatState = if (!streaming) this else when (event) {
+        is HermesSseEvent.Token -> reply { it.copy(text = it.text + event.text) }
+        is HermesSseEvent.ToolStarted ->
+            reply { it.copy(tools = it.tools + ToolLine(event.name, event.preview, ToolLine.Status.Running)) }
+        is HermesSseEvent.ToolCompleted -> reply { it.copy(tools = completed(it.tools, event)) }
+        is HermesSseEvent.ClarifyRequested -> copy(pending = Pending.Question(event.payload.question, event.payload.options))
+        is HermesSseEvent.ApprovalRequested -> copy(pending = Pending.Approval(event.payload.id,
+            event.payload.description ?: event.payload.command ?: event.payload.tool.orEmpty()))
+        is HermesSseEvent.StreamEnd, is HermesSseEvent.Done, is HermesSseEvent.Cancelled -> finished()
+        is HermesSseEvent.Error -> finished().copy(error = event.message)
+        else -> this
+    }
+
+    private fun reply(change: (Line) -> Line): ChatState {
+        val last = lines.lastOrNull()
+        val current = if (last?.role == Role.Agent) last else null
+        val updated = change(current ?: Line(Role.Agent, ""))
+        return copy(lines = (if (current != null) lines.dropLast(1) else lines) + updated)
+    }
+
+    private fun finished(): ChatState {
+        val last = lines.lastOrNull()
+        val emptyReply = last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()
+        return copy(lines = if (emptyReply) lines.dropLast(1) else lines, streaming = false, pending = null)
+    }
+
+    private fun completed(tools: List<ToolLine>, event: HermesSseEvent.ToolCompleted): List<ToolLine> {
+        val index = tools.indexOfLast { it.status == ToolLine.Status.Running && (event.name == null || it.name == event.name) }
+        if (index < 0) return tools
+        val status = if (event.isError) ToolLine.Status.Failed else ToolLine.Status.Done
+        return tools.toMutableList().apply {
+            this[index] = this[index].copy(status = status, preview = event.preview ?: this[index].preview)
+        }
+    }
+
+    companion object {
+        fun fromHistory(messages: List<ChatMessage>): ChatState = ChatState(
+            lines = messages.mapNotNull { message ->
+                val role = when (message.role) {
+                    "user" -> Role.User
+                    "assistant" -> Role.Agent
+                    else -> return@mapNotNull null
+                }
+                val text = if (role == Role.User) stripAttachmentSuffix(message.content) else message.content
+                if (text.isBlank()) null else Line(role, text)
+            }
+        )
+    }
+}
