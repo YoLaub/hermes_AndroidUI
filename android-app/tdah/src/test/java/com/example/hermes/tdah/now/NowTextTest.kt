@@ -41,4 +41,11 @@ class NowTextTest {
         assertEquals("2026-12-14", Postpone.NextWeek.date(sunday)) // next Monday
         assertEquals("2026-12-21", Postpone.NextWeek.date(LocalDate.of(2026, 12, 14)))
     }
+
+    @Test
+    fun aDayInAListSaysTodayAndTomorrowPlainly() {
+        assertEquals("Aujourd’hui", NowText.day("2026-12-13", sunday))
+        assertEquals("Demain", NowText.day("2026-12-14", sunday))
+        assertEquals("Mardi 15", NowText.day("2026-12-15", sunday))
+    }
 }
