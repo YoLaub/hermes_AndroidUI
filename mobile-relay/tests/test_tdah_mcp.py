@@ -1,0 +1,90 @@
+"""The TDAH tools are served on the relay's /mcp endpoint. The `tdah` profile sees and may call its own tools only
+(SPEC-tdah-hermes §3: no mobile control, no other relay tool); no other profile may call them."""
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+
+import database
+import pytest
+import server
+import tdah_tools
+from fastapi.testclient import TestClient
+from tdah_store import TdahStore
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "relay.db"))
+    monkeypatch.setenv("TDAH_DB_PATH", str(tmp_path / "tdah.db"))
+    monkeypatch.setenv("MOBILE_RELAY_ADMIN_TOKEN", "admin-test")
+    monkeypatch.setenv("HERMES_PROFILE_TOKENS",
+                       json.dumps({"john": "john-test", "mario": "mario-test", "tdah": "tdah-test"}))
+    with TestClient(server.app) as client:
+        yield client
+
+
+def rpc(client, method, params=None, token="tdah-test"):
+    response = client.post("/mcp", headers={"Authorization": "Bearer " + token},
+                           json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    assert response.status_code == 200
+    return response.json()["result"]
+
+
+def names(result):
+    return {tool["name"] for tool in result["tools"]}
+
+
+def test_tdah_sees_only_its_own_tools(client):
+    assert names(rpc(client, "tools/list")) == {tool["name"] for tool in tdah_tools.TOOLS}
+
+
+def test_other_profiles_do_not_see_the_tdah_tools(client):
+    for token in ("john-test", "mario-test"):
+        assert not any(name.startswith("tdah_") for name in names(rpc(client, "tools/list", token=token)))
+
+
+def test_tdah_writes_and_gets_a_json_receipt(client, tmp_path):
+    result = rpc(client, "tools/call", {"name": "tdah_add_capture", "arguments": {"source": "text", "raw_text": "x"}})
+    assert not result.get("isError")
+    receipt = json.loads(result["content"][0]["text"])
+    assert receipt["rows"] == 1 and receipt["change_group_id"]
+    assert (tmp_path / "tdah.db").exists()
+
+
+@pytest.mark.parametrize("tool", ["mobile_control_status", "aether_get_status", "budget_list_categories"])
+def test_tdah_may_not_call_any_other_relay_tool(client, tool):
+    result = rpc(client, "tools/call", {"name": tool, "arguments": {}})
+    assert result["isError"] and result["content"][0]["text"].startswith("PROFILE_DENIED:")
+
+
+def test_no_other_profile_may_call_a_tdah_tool(client):
+    for token in ("john-test", "mario-test"):
+        result = rpc(client, "tools/call", {"name": "tdah_list_items", "arguments": {}}, token=token)
+        assert result["isError"] and result["content"][0]["text"].startswith("PROFILE_DENIED:")
+
+
+def test_errors_carry_the_normalized_code_first(client):
+    result = rpc(client, "tools/call", {"name": "tdah_update_item", "arguments": {"id": "x", "title": "y"}})
+    assert result["isError"] and result["content"][0]["text"].startswith("TDAH_NOT_FOUND:")
+
+
+def test_startup_purges_the_tdah_history_past_90_days(tmp_path, monkeypatch):
+    path = str(tmp_path / "tdah.db")
+    old = datetime.now(timezone.utc) - timedelta(days=91)
+    TdahStore(path, clock=lambda: old).apply("agent", [
+        tdah_tools.Op.insert("capture", {"source": "text", "received_at": old.isoformat()})])
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "relay.db"))
+    monkeypatch.setenv("TDAH_DB_PATH", path)
+    monkeypatch.setattr(tdah_tools, "_instances", {})
+    with TestClient(server.app):
+        pass
+    assert TdahStore(path).count("change_log") == 0
+
+
+def test_an_unreachable_tdah_file_does_not_stop_the_relay(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "relay.db"))
+    monkeypatch.setenv("TDAH_DB_PATH", str(tmp_path))  # a directory: cannot be opened as SQLite
+    monkeypatch.setattr(tdah_tools, "_instances", {})
+    with caplog.at_level(logging.WARNING), TestClient(server.app) as client:
+        assert client.get("/health").status_code == 200
+    assert any("event=tdah_purge_failed" in r.getMessage() for r in caplog.records)
