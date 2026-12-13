@@ -77,6 +77,13 @@ class TdahApiTest {
     }
 
     @Test
+    fun delegatingSaysToWhom() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g2","rows":1,"summary":"item updated","id":"i1"}"""
+        api.setState("i1", "delegated", reason = null, delegatedTo = "Léa")
+        assertEquals("""{"state":"delegated","delegated_to":"Léa"}""", relay.seen.single().third)
+    }
+
+    @Test
     fun changesSinceAMomentForReceipts() = runTest {
         relay.reply = 200 to """{"changes":[{"change_group_id":"g1","actor":"agent","created_at":"t","undone":false,
             "counts":{"item":{"insert":2}},"titles":["Garage","Semis"]}]}"""

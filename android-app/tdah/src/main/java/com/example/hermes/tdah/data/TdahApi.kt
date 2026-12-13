@@ -99,12 +99,15 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
         return json.decodeFromString(ItemList.serializer(), get(url.toString())).items
     }
 
-    /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional. */
-    suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null): WriteReceipt {
+    /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
+     *  names who takes it. */
+    suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null,
+                         delegatedTo: String? = null): WriteReceipt {
         val fields = buildMap {
             put("state", JsonPrimitive(state))
             reason?.let { put("reason", JsonPrimitive(it)) }
             postponedUntil?.let { put("postponed_until", JsonPrimitive(it)) }
+            delegatedTo?.let { put("delegated_to", JsonPrimitive(it)) }
         }
         val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/state").auth()
             .post(JsonObject(fields).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()

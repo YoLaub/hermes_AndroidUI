@@ -35,6 +35,13 @@ class NowTextTest {
     }
 
     @Test
+    fun delegatingNeedsSomeoneNamed() {
+        assertEquals(null, NowText.delegatee("   "))
+        assertEquals("Léa", NowText.delegatee("  Léa "))
+        assertEquals("Déléguée à Léa", NowText.delegated("Léa"))
+    }
+
+    @Test
     fun postponeChoicesBecomeADay() {
         assertEquals("2026-12-13", Postpone.Tonight.date(sunday))
         assertEquals("2026-12-14", Postpone.Tomorrow.date(sunday))
