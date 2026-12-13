@@ -129,6 +129,16 @@ def test_items_and_captures_can_be_filtered(client, auth, agent):
     assert client.get("/api/tdah/items?state=lost", headers=auth).status_code == 400
 
 
+def test_the_app_reads_the_group_names_its_items_point_to(client, auth, agent):
+    assert client.get("/api/tdah/groups").status_code == 401
+    assert client.get("/api/tdah/groups", headers={"Authorization": "Bearer tdah-test"}).status_code == 401
+    item_id = agent("tdah_create_item", kind="task", title="Appeler la mutuelle")["id"]
+    agent("tdah_group_items", item_ids=[item_id], group_name="Paperasse santé")
+    [group] = client.get("/api/tdah/groups", headers=auth).json()["groups"]
+    [item] = client.get("/api/tdah/items", headers=auth).json()["items"]
+    assert group["name"] == "Paperasse santé" and item["group_id"] == group["id"]
+
+
 def test_the_person_can_postpone_without_a_reason(client, auth, agent):
     item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
     response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,

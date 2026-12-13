@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import tdah_store
 from tdah_store import Op, TdahStore, UndoRefused
 
 
@@ -47,6 +48,25 @@ def _item(store, actor="agent", **kw):
 
 def test_creates_every_table_of_the_spec(store):
     assert {"capture", "item", "item_group", "next_action", "change_log"} <= store.tables()
+
+
+def test_opening_a_file_made_before_groups_adds_them_and_keeps_its_data(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    start = tdah_store._SCHEMA.index("CREATE TABLE IF NOT EXISTS item_group")
+    without_groups = tdah_store._SCHEMA[:start] + tdah_store._SCHEMA[tdah_store._SCHEMA.index(");", start) + 2:]
+    old = sqlite3.connect(path)
+    old.executescript(without_groups)
+    old.execute("INSERT INTO item (id, kind, title, source, created_at, updated_at)"
+                " VALUES ('i1', 'task', 'Appeler le garage', 'user', '2026-12-01', '2026-12-01')")
+    old.commit()
+    assert "item_group" not in {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    old.close()
+    store = TdahStore(path)
+    assert "item_group" in store.tables()
+    assert store.get("item", "i1")["title"] == "Appeler le garage"
+    store.apply("agent", [Op.insert("item_group", {"name": "Voiture"}, ref="g"),
+                          Op.update("item", "i1", {"group_id": Op.ref("g")})])
+    assert store.get("item_group", store.get("item", "i1")["group_id"])["name"] == "Voiture"
 
 
 def test_the_file_is_its_own(tmp_path):
