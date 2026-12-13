@@ -179,7 +179,7 @@ Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHOR
 
 ## 7. Screens
 
-Mock-ups (Claude Design, 2026-12-13): `~/Developer/tdah/project/` — concept board (`Main.dc.html`: palette, type, state chips, components) and screens 1 to 7. They follow this section; where they differ, this section records the decision.
+Mock-ups (Claude Design, 2026-12-13): `~/Developer/tdah/project 2/` (supersedes `project/`) — concept board (`Main.dc.html`: palette, type, state chips, components) and screens 1 to 13 (8 uncertain date, 9 overload triage, 10 idea, 11 real project, 12a/12b calendar confirmation and missing access, 13 My data). They follow this section; where they differ, this section records the decision.
 
 Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13). The content of each screen below is a Proposal.
 
@@ -194,7 +194,10 @@ Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, le
 
 Offline (mock-ups): gestures that need the agent (ex. Delegate) are disabled, not faked.
 
-Still to mock up (requested 2026-12-13): uncertain date and overload triage on Now; idea exploration and real-project steps; a calendar action with phone confirmation and the missing-access case; a "My data" screen (export, deletion, AI providers).
+Notes on the mock-ups:
+- "The audio is not kept" (Capture, My data) is a promise to the user: it may ship only once verified on a device (see the `SpeechRecognitionManager` caution in §4).
+- "Grant access" to the calendar covers two things: the Android calendar permission and the mission authorisation (§5.2). Both are needed, each revocable.
+- Still to mock up: a first-launch connection screen (server and token), as Budget's `SetupScreen`.
 
 ## 8. Notifications
 
