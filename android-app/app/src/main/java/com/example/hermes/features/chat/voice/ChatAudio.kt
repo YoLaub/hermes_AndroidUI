@@ -83,7 +83,11 @@ private fun splitWords(sentence: String, maxChars: Int): List<String> {
  * sentences are complete, so the voice starts while the agent keeps writing.
  * [feed] and [finish] take the whole text written so far.
  */
-class SpeechStream(private val maxChars: Int = 300, private val minLater: Int = 120) {
+class SpeechStream(
+    private val maxChars: Int = 300,
+    private val minLater: Int = 120,
+    private val minFirst: Int = 20,
+) {
     private var consumed = 0
     private var started = false
     private var pending = ""
@@ -119,24 +123,33 @@ class SpeechStream(private val maxChars: Int = 300, private val minLater: Int = 
         return out
     }
 
-    /** End of the last complete sentence that is outside an open thinking or code block. */
+    /**
+     * End of the last complete sentence that is outside an open thinking or code block.
+     * Before the voice starts, a comma also ends the opening once it is [minFirst] long,
+     * so the first words are spoken without waiting for the full stop.
+     */
     private fun safeEnd(raw: String): Int {
         var limit = raw.length
         val think = raw.lastIndexOf("<think>")
         if (think >= 0 && raw.indexOf("</think>", think) < 0) limit = think
         val fences = FENCE.findAll(raw).map { it.range.first }.toList()
         var best = consumed
-        for (m in BOUNDARY.findAll(raw, consumed)) {
+        for (m in (if (started) BOUNDARY else FIRST_BOUNDARY).findAll(raw, consumed)) {
             val end = m.range.last + 1
             if (end > limit) break
             // Outside a code block when an even number of fences opened before this point.
-            if (fences.count { it < end } % 2 == 0) best = end
+            if (fences.count { it < end } % 2 != 0) continue
+            if (m.value.startsWith(",") && cleanLength(raw.substring(consumed, end)) < minFirst) continue
+            best = end
         }
         return best
     }
 
+    private fun cleanLength(segment: String) = speechText(segment.replace(CODE_BLOCK, " ")).length
+
     private companion object {
         val BOUNDARY = Regex("""[.!?…:]\s|\n""")
+        val FIRST_BOUNDARY = Regex("""[.!?…:,]\s|\n""")
         val FENCE = Regex("```")
         val CODE_BLOCK = Regex("""```[\s\S]*?```""")
     }

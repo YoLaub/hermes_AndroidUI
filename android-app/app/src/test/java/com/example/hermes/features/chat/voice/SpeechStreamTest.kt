@@ -19,6 +19,26 @@ class SpeechStreamTest {
     }
 
     @Test
+    fun `the voice starts at a comma once the opening is long enough`() {
+        val s = SpeechStream()
+        assertEquals(listOf("Alors voici ce que j'ai trouvé,"), s.feed("Alors voici ce que j'ai trouvé, en"))
+    }
+
+    @Test
+    fun `a short opening before a comma waits for more`() {
+        val s = SpeechStream()
+        assertEquals(emptyList<String>(), s.feed("Oui, je"))
+        assertEquals(listOf("Oui, je regarde ça tout de suite."), s.feed("Oui, je regarde ça tout de suite. Puis"))
+    }
+
+    @Test
+    fun `commas do not cut once the voice has started`() {
+        val s = SpeechStream(minLater = 10)
+        s.feed("Bonjour. Une")
+        assertEquals(emptyList<String>(), s.feed("Bonjour. Une longue phrase avec une virgule, puis"))
+    }
+
+    @Test
     fun `later sentences are grouped before being spoken`() {
         val s = SpeechStream(minLater = 60)
         s.feed("Bonjour. Une")

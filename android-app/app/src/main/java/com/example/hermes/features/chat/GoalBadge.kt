@@ -42,3 +42,19 @@ fun GoalBadge?.after(event: HermesSseEvent.Goal): GoalBadge? {
     val (used, max) = decision.turns ?: (base.turnsUsed to base.maxTurns)
     return base.copy(phase = phase, turnsUsed = used, maxTurns = max, detail = event.message ?: base.detail)
 }
+
+private val GOAL_SUBCOMMANDS = setOf("status", "pause", "resume", "clear")
+
+/**
+ * The running or paused goal that "/goal [args]" would replace, or null when nothing would be lost.
+ * "/goal continue" sets a new goal named "continue" instead of resuming the current one.
+ */
+fun goalBeingReplaced(args: String, badge: GoalBadge?): String? {
+    val text = args.trim()
+    if (text.isEmpty() || text.lowercase() in GOAL_SUBCOMMANDS) return null
+    if (badge == null || badge.phase == GoalPhase.Done) return null
+    return badge.goal
+}
+
+/** A "/goal" command waiting for the user to choose between resuming [currentGoal] and replacing it. */
+data class GoalReplace(val text: String, val args: String, val currentGoal: String)
