@@ -193,6 +193,8 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13)
 
 Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action only, Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
 
+Fonts: Fraunces (variable font) and Atkinson Hyperlegible (Regular, Bold) are bundled in `android-app/tdah/src/main/res/font/`, taken from the google/fonts repository (`ofl/fraunces`, `ofl/atkinsonhyperlegible`) under the SIL Open Font License 1.1; licence text in `android-app/tdah/fonts-LICENSE-OFL.txt`.
+
 Offline (mock-ups): gestures that need the agent (ex. Delegate) are disabled, not faked.
 
 Notes on the mock-ups:
