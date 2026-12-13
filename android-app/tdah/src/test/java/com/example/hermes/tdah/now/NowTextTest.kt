@@ -14,7 +14,7 @@ class NowTextTest {
 
     @Test
     fun theDateOfTheDay() {
-        assertEquals("SABOTAGE", NowText.today(sunday))
+        assertEquals("Dimanche 13 décembre", NowText.today(sunday))
     }
 
     @Test
