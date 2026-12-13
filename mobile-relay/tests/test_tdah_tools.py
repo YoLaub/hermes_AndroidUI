@@ -163,6 +163,14 @@ def test_the_agent_gives_a_reason_when_it_postpones_or_abandons(tools):
     assert call(tools, "tdah_list_items", state="postponed")["items"][0]["state_reason"] == "Il manque le devis"
 
 
+def test_delegating_names_who_takes_it(tools):
+    item_id = new_item(tools)
+    for missing in ({}, {"delegated_to": "  "}):
+        assert error_of(tools, "tdah_update_item", id=item_id, state="delegated", **missing).code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_update_item", id=item_id, state="delegated", delegated_to="Léa")
+    assert call(tools, "tdah_list_items", state="delegated")["items"][0]["delegated_to"] == "Léa"
+
+
 def test_unknown_rows_are_not_found(tools):
     assert error_of(tools, "tdah_update_item", id="missing", title="x").code == "TDAH_NOT_FOUND"
     assert error_of(tools, "tdah_create_item", kind="task", title="x", capture_id="missing").code == "TDAH_NOT_FOUND"

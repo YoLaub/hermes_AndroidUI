@@ -165,6 +165,26 @@ def test_the_triage_route_changes_only_the_state(client, auth, agent):
     assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
 
 
+def test_the_person_delegates_to_someone_named_and_can_undo_it(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="C'est le plus proche")
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "delegated", "delegated_to": "Léa", "reason": "Elle passe devant"})
+    assert response.status_code == 200, response.text
+    item = agent("tdah_list_items", state="delegated")["items"][0]
+    assert item["delegated_to"] == "Léa" and item["state_reason"] == "Elle passe devant"
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"] is None
+    assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
+    assert agent("tdah_list_items", state="open")["items"][0]["delegated_to"] is None
+
+
+def test_delegating_without_saying_to_whom_is_refused(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    for body in ({"state": "delegated"}, {"state": "delegated", "delegated_to": " "}):
+        response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
 def test_errors_are_normalised(client, auth):
     response = client.post("/api/tdah/items/nope/state", headers=auth, json={"state": "done"})
     assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
