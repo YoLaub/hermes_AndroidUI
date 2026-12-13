@@ -19,6 +19,7 @@ import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
+import com.example.hermes.tdah.offline.Unreachable
 import com.example.hermes.tdah.offline.failed
 import com.example.hermes.tdah.offline.loaded
 import java.time.LocalDate
@@ -80,6 +81,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val _relayDown = MutableStateFlow(false)
     /** The last relay read failed on the network: the gestures that need the relay or the agent are off. */
     val relayDown: StateFlow<Boolean> = _relayDown
+    private val _agentDown = MutableStateFlow(false)
+    /** The last WebUI call failed on the network: the gestures that need the agent are off (relay ones stay). */
+    val agentDown: StateFlow<Boolean> = _agentDown
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -116,6 +120,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { snapshots.clear() }
             _now.value = NowState()
             _overview.value = OverviewState()
+            _relayDown.value = false
+            _agentDown.value = false
             sessionId = null
             _chat.value = ChatState()
             open(connection, candidate)
@@ -192,6 +198,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissToast() = _now.update { it.copy(toast = null) }
 
+    /** Réessayer: reads the relay again and checks the WebUI answers (a login, its only cheap call). */
+    fun retry() {
+        refreshNow()
+        val agent = client ?: return
+        viewModelScope.launch {
+            agent.login().onSuccess { agentReached(true) }.onFailure { agentReached(!Unreachable.of(it)) }
+        }
+    }
+
     // ── Overview ─────────────────────────────────────────────────────────────
 
     fun refreshOverview() {
@@ -241,11 +256,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob = viewModelScope.launch {
             try {
                 val stream = agent.start(session(agent), text)
+                agentReached(true)
                 streamId = stream
                 agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
+                if (Unreachable.of(e)) agentReached(false)
                 _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
             } finally {
                 streamId = null
@@ -309,11 +326,19 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadHistory() {
         val session = sessionId ?: return
         runCatching { client?.history(session).orEmpty() }
-            .onSuccess { _chat.value = ChatState.fromHistory(it) }
-            .onFailure { Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}") }
+            .onSuccess { _chat.value = ChatState.fromHistory(it); agentReached(true) }
+            .onFailure {
+                Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}")
+                if (Unreachable.of(it)) agentReached(false)
+            }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private fun agentReached(up: Boolean) {
+        _agentDown.value = !up
+        _now.update { it.copy(agentDown = !up) }
+    }
 
     private fun problemOf(error: Throwable): Problem {
         Log.w(TAG, "event=relay_failed reason=${error.javaClass.simpleName}")

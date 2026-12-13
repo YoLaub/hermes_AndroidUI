@@ -57,8 +57,8 @@ import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
-import com.example.hermes.tdah.offline.OfflineText
-import com.example.hermes.tdah.offline.canAskAgent
+import com.example.hermes.tdah.offline.agentOffReason
+import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
 import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.OfflineReason
@@ -91,27 +91,27 @@ fun NowScreen(
                 Text("Maintenant", style = TdahType.PageTitle)
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
-            if (state.offline) OfflineBanner(OfflineText.NOW_TITLE, OfflineText.NOW_BODY, state.syncedAt, onRetry)
+            state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
             val home = state.home
             when {
                 state.loading -> CircularProgressIndicator(color = TdahColors.Accent)
                 state.problem != null -> ProblemCard(state.problem, onRetry, onSettings)
                 home != null -> {
-                    if (home.toTriage > 0) TriageCard(home.toTriage, state.canAskAgent) {
+                    if (home.toTriage > 0) TriageCard(home.toTriage, state.agentOffReason) {
                         onAskAgent("Trions ensemble ce que j’ai déposé et qui attend.")
                     }
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.canAskAgent) {
+                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
                         next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
-                            canAsk = state.canAskAgent, offline = state.offline,
+                            askOff = state.agentOffReason, offline = state.offline,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
-                        state.stillToDo -> NotChosen(state.canAskAgent) { onAskAgent("Choisis ma prochaine action.") }
+                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
                     }
                 }
@@ -141,7 +141,7 @@ private sealed interface Sheet {
 
 @Composable
 private fun ActionCard(
-    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, canAsk: Boolean, offline: Boolean,
+    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onOther: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -177,12 +177,13 @@ private fun ActionCard(
         }
         if (offline) OfflineReason()
         OutlinedButton(
-            onClick = onOther, enabled = canAsk, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
-            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (canAsk) 1f else 0.5f),
+            onClick = onOther, enabled = askOff == null, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
+            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (askOff == null) 1f else 0.5f),
         ) {
             Icon(Icons.Outlined.SwapHoriz, null, tint = TdahColors.Text)
             Text("  En choisir une autre", style = TdahType.Label.copy(fontSize = TdahType.Body.fontSize))
         }
+        if (askOff != null && !offline) OfflineReason(askOff)
     }
 }
 
@@ -217,7 +218,8 @@ private fun Chip(text: String, color: Color, tint: Color, icon: androidx.compose
 }
 
 @Composable
-private fun TriageCard(count: Int, enabled: Boolean, onTriage: () -> Unit) {
+private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
+    val enabled = off == null
     Row(
         Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).background(TdahColors.TealTint, RoundedCornerShape(18.dp))
             .clickable(enabled = enabled, onClick = onTriage)
@@ -227,13 +229,14 @@ private fun TriageCard(count: Int, enabled: Boolean, onTriage: () -> Unit) {
         Icon(Icons.Outlined.Inbox, null, tint = TdahColors.Teal)
         Column(Modifier.weight(1f)) {
             Text(if (count > 1) "$count dépôts en attente" else "1 dépôt en attente", style = TdahType.BodyStrong)
-            Text(if (enabled) "Trier avec l’agent" else "À trier quand le réseau revient", style = TdahType.Secondary)
+            Text(off ?: "Trier avec l’agent", style = TdahType.Secondary)
         }
     }
 }
 
 @Composable
-private fun TriageAction(next: NextAction, enabled: Boolean, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
+    val enabled = off == null
     Column(
         Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -247,13 +250,14 @@ private fun TriageAction(next: NextAction, enabled: Boolean, onTriage: () -> Uni
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
-        if (!enabled) OfflineReason()
+        off?.let { OfflineReason(it) }
     }
 }
 
 /** No next action, but open items remain: say the agent has not chosen yet, never "nothing to do". */
 @Composable
-private fun NotChosen(enabled: Boolean, onAsk: () -> Unit) {
+private fun NotChosen(off: String?, onAsk: () -> Unit) {
+    val enabled = off == null
     Column(
         Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -266,7 +270,7 @@ private fun NotChosen(enabled: Boolean, onAsk: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("Demander à l’agent", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
-        if (!enabled) OfflineReason()
+        off?.let { OfflineReason(it) }
     }
 }
 
