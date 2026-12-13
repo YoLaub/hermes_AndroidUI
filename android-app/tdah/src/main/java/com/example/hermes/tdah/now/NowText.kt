@@ -55,5 +55,8 @@ object NowText {
         else "$base ${shortMonths[date.monthValue - 1]}"
     }
 
+    /** Without a next action, whether something is still to do (an open item that is not an idea). */
+    fun stillToDo(items: List<Item>): Boolean = items.any { it.state == "open" && it.kind != "idea" }
+
     private fun parse(iso: String?): LocalDate? = iso?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 }

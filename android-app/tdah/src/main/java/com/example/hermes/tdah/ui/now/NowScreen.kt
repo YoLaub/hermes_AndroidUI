@@ -103,6 +103,7 @@ fun NowScreen(
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
+                        state.stillToDo -> NotChosen { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
                     }
                 }
@@ -230,6 +231,24 @@ private fun TriageAction(next: NextAction, onTriage: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
+        }
+    }
+}
+
+/** No next action, but open items remain: say the agent has not chosen yet, never "nothing to do". */
+@Composable
+private fun NotChosen(onAsk: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
+        Text("L’agent n’a pas encore choisi la suite.", style = TdahType.Heading)
+        Text("Tu as encore des choses ouvertes. Il t’en propose une seule.", style = TdahType.Secondary)
+        Button(onClick = onAsk, shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+            modifier = Modifier.fillMaxWidth().height(60.dp)) {
+            Text("Demander à l’agent", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
     }
 }
