@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hermes.tdah.AppState
 import com.example.hermes.tdah.TdahViewModel
+import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.ui.agent.AgentScreen
 import com.example.hermes.tdah.ui.now.CaptureSheet
 import com.example.hermes.tdah.ui.now.NowScreen
@@ -62,6 +63,8 @@ private fun Tabs(vm: TdahViewModel) {
     val chat by vm.chat.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
+    val relayDown by vm.relayDown.collectAsStateWithLifecycle()
+    val agentDown by vm.agentDown.collectAsStateWithLifecycle()
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {
         when (tab) {
@@ -94,11 +97,11 @@ private fun Tabs(vm: TdahViewModel) {
             when (tab) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
-                    onAskAgent = askAgent, onRetry = vm::refreshNow, onSettings = vm::editConnection)
+                    onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection)
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undoReceipt, vm::unqueue)
+                    vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry)
             }
         }
     }

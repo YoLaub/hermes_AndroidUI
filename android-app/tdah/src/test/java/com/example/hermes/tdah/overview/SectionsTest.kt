@@ -46,4 +46,15 @@ class SectionsTest {
         assertEquals(listOf("semis"), sections[1].rows.map { it.title })
         assertEquals(listOf("x", "vieille idée"), sections[2].rows.map { it.title })
     }
+
+    @Test
+    fun offlineADelegatedItemIsOnlyItsLastKnownState() {
+        val items = listOf(
+            Item(id = "a", kind = "task", title = "Comparer", state = "delegated", delegatedTo = "l’agent"),
+            Item(id = "b", kind = "task", title = "Photos", state = "delegated"),
+        )
+        assertEquals(listOf("l’agent", null), Sections.of(items, sunday).single().rows.map { it.detail })
+        assertEquals(listOf("Dernier état connu : confié à l’agent", "Dernier état connu : délégué"),
+            Sections.of(items, sunday, offline = true).single().rows.map { it.detail })
+    }
 }

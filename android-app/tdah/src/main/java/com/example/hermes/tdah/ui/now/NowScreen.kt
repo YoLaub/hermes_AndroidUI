@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.hermes.tdah.NowState
@@ -56,6 +57,11 @@ import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.agentOffReason
+import com.example.hermes.tdah.offline.banner
+import com.example.hermes.tdah.offline.canTriage
+import com.example.hermes.tdah.ui.OfflineBanner
+import com.example.hermes.tdah.ui.OfflineReason
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -85,25 +91,27 @@ fun NowScreen(
                 Text("Maintenant", style = TdahType.PageTitle)
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
+            state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
             val home = state.home
             when {
                 state.loading -> CircularProgressIndicator(color = TdahColors.Accent)
                 state.problem != null -> ProblemCard(state.problem, onRetry, onSettings)
                 home != null -> {
-                    if (home.toTriage > 0) TriageCard(home.toTriage) {
+                    if (home.toTriage > 0) TriageCard(home.toTriage, state.agentOffReason) {
                         onAskAgent("Trions ensemble ce que j’ai déposé et qui attend.")
                     }
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next) {
+                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
-                        next != null && item != null -> ActionCard(next, item, today, busy = state.busy,
+                        next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
+                            askOff = state.agentOffReason, offline = state.offline,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
-                        state.stillToDo -> NotChosen { onAskAgent("Choisis ma prochaine action.") }
+                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
                     }
                 }
@@ -133,7 +141,7 @@ private sealed interface Sheet {
 
 @Composable
 private fun ActionCard(
-    next: NextAction, item: Item, today: LocalDate, busy: Boolean,
+    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onOther: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -155,8 +163,8 @@ private fun ActionCard(
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))
             Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
             Button(
-                onClick = onDone, enabled = !busy, shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                onClick = onDone, enabled = canTriage, shape = RoundedCornerShape(20.dp),
+                colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(60.dp),
             ) {
                 Icon(Icons.Outlined.Check, null)
@@ -164,24 +172,31 @@ private fun ActionCard(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Gesture("Reporter", Icons.Outlined.Schedule, !busy, onPostpone, Modifier.weight(1f))
-            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, !busy, onAbandon, Modifier.weight(1f))
+            Gesture("Reporter", Icons.Outlined.Schedule, canTriage, onPostpone, Modifier.weight(1f))
+            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canTriage, onAbandon, Modifier.weight(1f))
         }
+        if (offline) OfflineReason()
         OutlinedButton(
-            onClick = onOther, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            onClick = onOther, enabled = askOff == null, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
+            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (askOff == null) 1f else 0.5f),
         ) {
             Icon(Icons.Outlined.SwapHoriz, null, tint = TdahColors.Text)
             Text("  En choisir une autre", style = TdahType.Label.copy(fontSize = TdahType.Body.fontSize))
         }
+        if (askOff != null && !offline) OfflineReason(askOff)
     }
 }
+
+/** The accent button; turned off (busy, offline) it stays legible, dimmed rather than grey. */
+@Composable
+private fun accentColors() = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent,
+    disabledContainerColor = TdahColors.Accent.copy(alpha = 0.4f), disabledContentColor = TdahColors.OnAccent)
 
 @Composable
 private fun Gesture(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean,
                     onClick: () -> Unit, modifier: Modifier) {
     Column(
-        modifier.height(76.dp).background(TdahColors.Surface, RoundedCornerShape(18.dp))
+        modifier.height(76.dp).alpha(if (enabled) 1f else 0.5f).background(TdahColors.Surface, RoundedCornerShape(18.dp))
             .clickable(enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
@@ -203,22 +218,25 @@ private fun Chip(text: String, color: Color, tint: Color, icon: androidx.compose
 }
 
 @Composable
-private fun TriageCard(count: Int, onTriage: () -> Unit) {
+private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
+    val enabled = off == null
     Row(
-        Modifier.fillMaxWidth().background(TdahColors.TealTint, RoundedCornerShape(18.dp)).clickable(onClick = onTriage)
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).background(TdahColors.TealTint, RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onTriage)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Icons.Outlined.Inbox, null, tint = TdahColors.Teal)
         Column(Modifier.weight(1f)) {
             Text(if (count > 1) "$count dépôts en attente" else "1 dépôt en attente", style = TdahType.BodyStrong)
-            Text("Trier avec l’agent", style = TdahType.Secondary)
+            Text(off ?: "Trier avec l’agent", style = TdahType.Secondary)
         }
     }
 }
 
 @Composable
-private fun TriageAction(next: NextAction, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
+    val enabled = off == null
     Column(
         Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -227,17 +245,19 @@ private fun TriageAction(next: NextAction, onTriage: () -> Unit) {
         Text("Trier avec l’agent", style = TdahType.Action)
         Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
         Text("Rien n’est perdu : tu peux annuler, et refuser laisse tout comme avant.", style = TdahType.Secondary)
-        Button(onClick = onTriage, shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+        Button(onClick = onTriage, enabled = enabled, shape = RoundedCornerShape(20.dp),
+            colors = accentColors(),
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
+        off?.let { OfflineReason(it) }
     }
 }
 
 /** No next action, but open items remain: say the agent has not chosen yet, never "nothing to do". */
 @Composable
-private fun NotChosen(onAsk: () -> Unit) {
+private fun NotChosen(off: String?, onAsk: () -> Unit) {
+    val enabled = off == null
     Column(
         Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -245,11 +265,12 @@ private fun NotChosen(onAsk: () -> Unit) {
         Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
         Text("L’agent n’a pas encore choisi la suite.", style = TdahType.Heading)
         Text("Tu as encore des choses ouvertes. Il t’en propose une seule.", style = TdahType.Secondary)
-        Button(onClick = onAsk, shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+        Button(onClick = onAsk, enabled = enabled, shape = RoundedCornerShape(20.dp),
+            colors = accentColors(),
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("Demander à l’agent", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
+        off?.let { OfflineReason(it) }
     }
 }
 
