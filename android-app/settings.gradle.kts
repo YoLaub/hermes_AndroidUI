@@ -33,3 +33,4 @@ rootProject.name = "Hermes"
 include(":app")
 include(":hermes-core")
 include(":budget")
+include(":tdah")

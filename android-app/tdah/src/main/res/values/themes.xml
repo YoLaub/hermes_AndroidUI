@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark warm palette of the mock-ups (spec §7). Compose draws everything; this only sets the window. -->
+    <style name="Theme.Tdah" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tdah_background</item>
+        <item name="android:statusBarColor">@color/tdah_background</item>
+        <item name="android:navigationBarColor">@color/tdah_background</item>
+    </style>
+    <color name="tdah_background">#1C2026</color>
+    <color name="tdah_accent">#F2B968</color>
+</resources>

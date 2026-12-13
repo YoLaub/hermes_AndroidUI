@@ -1,0 +1,39 @@
+package com.example.hermes.tdah.overview
+
+import com.example.hermes.tdah.data.Item
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The Overview list: nothing hidden, abandoned items reachable, each state with its words. */
+class SectionsTest {
+    private val sunday = LocalDate.of(2026, 12, 13)
+
+    private fun item(title: String, state: String = "open", due: String? = null, reason: String? = null,
+                     until: String? = null) =
+        Item(id = title, kind = "task", title = title, dueAt = due, state = state, stateReason = reason, postponedUntil = until)
+
+    @Test
+    fun statesComeInAFixedOrderAndEmptyOnesAreLeftOut() {
+        val sections = Sections.of(listOf(item("a", "abandoned"), item("b"), item("c", "postponed")), sunday)
+        assertEquals(listOf("À faire", "Reporté", "Abandonné"), sections.map { it.title })
+    }
+
+    @Test
+    fun openItemsWithADateComeFirstNearestFirst() {
+        val open = Sections.of(listOf(item("sans"), item("loin", due = "2026-12-30"), item("proche", due = "2026-12-15")),
+            sunday).single()
+        assertEquals(listOf("proche", "loin", "sans"), open.rows.map { it.title })
+        assertEquals("Mardi 15", open.rows[0].detail)
+    }
+
+    @Test
+    fun eachStateSaysWhy() {
+        val rows = Sections.of(listOf(
+            item("r", "postponed", reason = "Pas le moment", until = "2026-12-19"),
+            item("p", "postponed"),
+            item("x", "abandoned", reason = "Plus utile"),
+        ), sunday).flatMap { it.rows }
+        assertEquals(listOf("Reporté à samedi 19 · pas le moment", "Reporté", "Raison : plus utile"), rows.map { it.detail })
+    }
+}

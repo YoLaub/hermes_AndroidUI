@@ -1,0 +1,167 @@
+"""The TDAH app's HTTP API on the relay (/api/tdah/*, SPEC-tdah-hermes §6), behind a dedicated token that opens
+nothing else. The app reads; its only writes are the person's own triage of an item and undo (actor `user`)."""
+import json
+from datetime import date, timedelta
+
+import database
+import pytest
+import server
+import tdah_tools
+from fastapi.testclient import TestClient
+
+ADMIN = {"Authorization": "Bearer admin-test"}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "relay.db"))
+    monkeypatch.setenv("TDAH_DB_PATH", str(tmp_path / "tdah.db"))
+    monkeypatch.setenv("MOBILE_RELAY_ADMIN_TOKEN", "admin-test")
+    monkeypatch.setenv("HERMES_PROFILE_TOKENS", json.dumps({"tdah": "tdah-test"}))
+    with TestClient(server.app) as client:
+        yield client
+
+
+@pytest.fixture
+def auth(client):
+    token = client.post("/api/tdah/app-token", headers=ADMIN).json()["token"]
+    return {"Authorization": "Bearer " + token}
+
+
+@pytest.fixture
+def agent(client):
+    """The agent's tools on the same file, to put data in as the agent would."""
+    tools = tdah_tools.default_tools()
+
+    def call(name, **args):
+        return tools.call("tdah", name, args)
+    return call
+
+
+def day(offset):
+    return (date.today() + timedelta(days=offset)).isoformat()
+
+
+def test_only_the_admin_issues_the_app_token(client):
+    assert client.post("/api/tdah/app-token").status_code == 401
+    assert client.post("/api/tdah/app-token", headers={"Authorization": "Bearer tdah-test"}).status_code == 401
+
+
+def test_every_route_needs_the_app_token(client, auth):
+    for path in ("/api/tdah/home", "/api/tdah/items", "/api/tdah/captures"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=ADMIN).status_code == 401
+        assert client.get(path, headers={"Authorization": "Bearer tdah-test"}).status_code == 401
+        assert client.get(path, headers=auth).status_code == 200
+
+
+def test_the_app_token_opens_nothing_else(client, auth):
+    assert client.get("/api/budget/summary", headers=auth).status_code == 401
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    assert client.post("/mcp", json=body, headers=auth).status_code == 401
+
+
+def test_home_when_nothing_was_dropped_yet(client, auth):
+    assert client.get("/api/tdah/home", headers=auth).json() == {
+        "next_action": None, "to_triage": 0, "deadlines": [], "uncertain_deadlines": []}
+
+
+def test_home_shows_the_next_action_with_its_item_and_reason(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage", due_at=day(3))["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="C'est le plus proche")
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["next_action"]["reason"] == "C'est le plus proche"
+    assert home["next_action"]["chosen_by"] == "agent"
+    assert home["next_action"]["item"]["title"] == "Appeler le garage"
+
+
+def test_home_counts_the_captures_still_to_triage(client, auth, agent):
+    agent("tdah_add_capture", source="text", raw_text="un")
+    kept = agent("tdah_add_capture", source="voice", raw_text="deux")["id"]
+    agent("tdah_add_capture", source="text", raw_text="trois")
+    agent("tdah_update_capture", id=kept, status="kept")
+    assert client.get("/api/tdah/home", headers=auth).json()["to_triage"] == 2
+
+
+def test_home_lists_open_dated_items_nearest_first_late_ones_included(client, auth, agent):
+    agent("tdah_create_item", kind="task", title="Plus tard", due_at=day(20))
+    agent("tdah_create_item", kind="deadline", title="En retard", due_at=day(-2))
+    agent("tdah_create_item", kind="task", title="Bientôt", due_at=day(1))
+    done = agent("tdah_create_item", kind="task", title="Déjà fait", due_at=day(2))["id"]
+    agent("tdah_update_item", id=done, state="done")
+    agent("tdah_create_item", kind="idea", title="Sans date")
+    titles = [i["title"] for i in client.get("/api/tdah/home", headers=auth).json()["deadlines"]]
+    assert titles == ["En retard", "Bientôt", "Plus tard"]
+
+
+def test_home_keeps_the_five_nearest_deadlines(client, auth, agent):
+    for n in range(7):
+        agent("tdah_create_item", kind="task", title=f"Tâche {n}", due_at=day(n))
+    titles = [i["title"] for i in client.get("/api/tdah/home", headers=auth).json()["deadlines"]]
+    assert titles == [f"Tâche {n}" for n in range(5)]
+
+
+def test_home_lists_uncertain_dates_with_the_persons_words(client, auth, agent):
+    agent("tdah_create_item", kind="task", title="Relancer le plombier", due_uncertain=True,
+          due_hint="début de semaine prochaine")
+    uncertain = client.get("/api/tdah/home", headers=auth).json()["uncertain_deadlines"]
+    assert [(i["title"], i["due_hint"]) for i in uncertain] == [("Relancer le plombier", "début de semaine prochaine")]
+
+
+def test_items_and_captures_can_be_filtered(client, auth, agent):
+    agent("tdah_create_item", kind="task", title="Tâche")
+    agent("tdah_create_item", kind="idea", title="Idée")
+    agent("tdah_add_capture", source="text", raw_text="brut")
+    assert [i["title"] for i in client.get("/api/tdah/items?kind=idea", headers=auth).json()["items"]] == ["Idée"]
+    assert len(client.get("/api/tdah/items?state=open", headers=auth).json()["items"]) == 2
+    assert len(client.get("/api/tdah/captures?status=new", headers=auth).json()["captures"]) == 1
+    assert client.get("/api/tdah/items?state=lost", headers=auth).status_code == 400
+
+
+def test_the_person_can_postpone_without_a_reason(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "postponed", "postponed_until": day(7)})
+    assert response.status_code == 200
+    item = agent("tdah_list_items", state="postponed")["items"][0]
+    assert item["state_reason"] is None and item["postponed_until"] == day(7)
+
+
+def test_the_persons_triage_is_recorded_as_theirs_and_can_be_undone(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    receipt = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                          json={"state": "abandoned", "reason": "Plus utile"}).json()
+    store = tdah_tools.default_tools().store
+    assert store.changes(receipt["change_group_id"])[0]["actor"] == "user"
+    assert store.get("item", item_id)["state_reason"] == "Plus utile"
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    assert store.get("item", item_id)["state"] == "open"
+
+
+def test_the_triage_route_changes_only_the_state(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth, json={"state": "done", "title": "x"})
+    assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_errors_are_normalised(client, auth):
+    response = client.post("/api/tdah/items/nope/state", headers=auth, json={"state": "done"})
+    assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+    response = client.post("/api/tdah/undo/nope", headers=auth)
+    assert response.status_code == 409 and response.json()["error_code"] == "TDAH_UNDO_REFUSED"
+
+
+def test_recent_change_groups_for_receipts_newest_first(client, auth, agent):
+    capture = agent("tdah_add_capture", source="text", raw_text="garage et semis")
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage", capture_id=capture["id"])
+    agent("tdah_update_capture", id=capture["id"], status="processed")
+    client.post(f"/api/tdah/undo/{first['change_group_id']}", headers=auth)
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    assert [c["counts"] for c in changes] == [{"capture": {"update": 1}}, {"item": {"insert": 1}},
+                                              {"capture": {"insert": 1}}]
+    assert changes[1]["actor"] == "agent" and changes[1]["undone"] is True
+    assert changes[1]["titles"] == ["Appeler le garage"] and changes[0]["titles"] == []
+    since = changes[0]["created_at"]
+    assert [c["change_group_id"] for c in client.get(f"/api/tdah/changes?since={since}", headers=auth)
+            .json()["changes"]] == [changes[0]["change_group_id"]]
+    assert client.get("/api/tdah/changes?limit=0", headers=auth).status_code == 400

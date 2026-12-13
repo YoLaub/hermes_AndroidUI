@@ -1,0 +1,294 @@
+package com.example.hermes.tdah
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.hermes.core.model.HermesSseEvent
+import com.example.hermes.core.network.AuthInterceptor
+import com.example.hermes.tdah.agent.ChatState
+import com.example.hermes.tdah.agent.TdahClient
+import com.example.hermes.tdah.data.Connection
+import com.example.hermes.tdah.data.ConnectionForm
+import com.example.hermes.tdah.data.Home
+import com.example.hermes.tdah.data.Item
+import com.example.hermes.tdah.data.TdahApi
+import com.example.hermes.tdah.data.TdahSettings
+import com.example.hermes.tdah.now.Postpone
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface AppState {
+    data object Loading : AppState
+    data class Setup(val form: ConnectionForm, val saving: Boolean = false, val failure: String? = null) : AppState
+    data class Ready(val connection: Connection) : AppState
+}
+
+enum class Problem { NoToken, TokenRejected, Network }
+
+/** A short message after the person's own action, with the receipt to undo it. */
+data class Toast(val text: String, val changeGroupId: String? = null)
+
+data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
+                    val toast: Toast? = null, val busy: Boolean = false)
+
+data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null)
+
+/** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
+class TdahViewModel(app: Application) : AndroidViewModel(app) {
+    private val settings = TdahSettings(app)
+    private val auth = AuthInterceptor()
+    private var client: TdahClient? = null
+    private var api: TdahApi? = null
+    private var sessionId: String? = null
+    private var streamId: String? = null
+    private var streamJob: Job? = null
+    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
+    private var turnSince: String? = null
+
+    private val _app = MutableStateFlow<AppState>(AppState.Loading)
+    val app: StateFlow<AppState> = _app
+    private val _chat = MutableStateFlow(ChatState())
+    val chat: StateFlow<ChatState> = _chat
+    private val _now = MutableStateFlow(NowState())
+    val now: StateFlow<NowState> = _now
+    private val _overview = MutableStateFlow(OverviewState())
+    val overview: StateFlow<OverviewState> = _overview
+
+    init {
+        auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
+        viewModelScope.launch {
+            val connection = settings.connection()
+            if (connection == null) {
+                _app.value = AppState.Setup(ConnectionForm(TdahSettings.DEFAULT_WEBUI_URL, TdahSettings.DEFAULT_RELAY_URL, "", ""))
+            } else {
+                auth.sessionCookie = settings.sessionCookie()
+                open(connection)
+                sessionId = settings.sessionId()
+                loadHistory()
+            }
+        }
+    }
+
+    // ── Connection ───────────────────────────────────────────────────────────
+
+    fun save(connection: Connection) {
+        val setup = _app.value as? AppState.Setup ?: AppState.Setup(ConnectionForm("", "", "", ""))
+        _app.value = setup.copy(saving = true, failure = null)
+        viewModelScope.launch {
+            auth.sessionCookie = null
+            val candidate = TdahClient(connection.webuiUrl, { connection.password }, auth)
+            if (candidate.login().isFailure) {
+                _app.value = setup.copy(saving = false, failure = "Connexion refusée : vérifie l’adresse et le mot de passe.")
+                return@launch
+            }
+            if (!settings.save(connection)) {
+                _app.value = setup.copy(saving = false, failure = "Impossible de chiffrer les secrets sur ce téléphone.")
+                return@launch
+            }
+            settings.saveSessionCookie(auth.sessionCookie)
+            sessionId = null
+            _chat.value = ChatState()
+            open(connection, candidate)
+        }
+    }
+
+    fun editConnection() {
+        val c = (_app.value as? AppState.Ready)?.connection ?: return
+        _app.value = AppState.Setup(ConnectionForm(c.webuiUrl, c.relayUrl, c.password, c.tdahToken.orEmpty()))
+    }
+
+    private fun open(connection: Connection, existing: TdahClient? = null) {
+        client = existing ?: TdahClient(connection.webuiUrl, { connection.password }, auth)
+        api = connection.tdahToken?.let { TdahApi(connection.relayUrl, it) }
+        _app.value = AppState.Ready(connection)
+        refreshNow()
+    }
+
+    // ── Now ──────────────────────────────────────────────────────────────────
+
+    fun refreshNow() {
+        val relay = api ?: run { _now.update { it.copy(loading = false, home = null, problem = Problem.NoToken) }; return }
+        _now.update { it.copy(loading = it.home == null, problem = null) }
+        viewModelScope.launch {
+            runCatching { relay.home() }
+                .onSuccess { home -> _now.update { it.copy(loading = false, home = home, problem = null) } }
+                .onFailure { e -> _now.update { it.copy(loading = false, problem = problemOf(e)) } }
+        }
+    }
+
+    fun done(item: Item) = triage(item, "done", null, null, "Marquée comme faite")
+
+    fun postpone(item: Item, choice: Postpone, reason: String?) =
+        triage(item, "postponed", reason, choice.date(LocalDate.now()), "Reportée : ${choice.label.lowercase()}")
+
+    fun abandon(item: Item, reason: String?) =
+        triage(item, "abandoned", reason, null, "Abandonnée, visible dans l’historique")
+
+    private fun triage(item: Item, state: String, reason: String?, until: String?, message: String) {
+        val relay = api ?: return
+        _now.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { relay.setState(item.id, state, reason, until) }
+                .onSuccess { receipt -> _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) } }
+                .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
+            refreshNow()
+        }
+    }
+
+    fun undoToast() {
+        val toast = _now.value.toast ?: return
+        val group = toast.changeGroupId ?: return dismissToast()
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.undo(group) }
+                .onSuccess { _now.update { it.copy(toast = Toast("Annulé")) } }
+                .onFailure { e -> _now.update { it.copy(toast = Toast(refusal(e, "Annulation impossible"))) } }
+            refreshNow()
+        }
+    }
+
+    fun dismissToast() = _now.update { it.copy(toast = null) }
+
+    // ── Overview ─────────────────────────────────────────────────────────────
+
+    fun refreshOverview() {
+        val relay = api ?: run { _overview.value = OverviewState(loading = false, problem = Problem.NoToken); return }
+        _overview.update { it.copy(loading = it.items.isEmpty(), problem = null) }
+        viewModelScope.launch {
+            runCatching { relay.items() }
+                .onSuccess { items -> _overview.value = OverviewState(loading = false, items = items) }
+                .onFailure { e -> _overview.update { it.copy(loading = false, problem = problemOf(e)) } }
+        }
+    }
+
+    // ── Agent ────────────────────────────────────────────────────────────────
+
+    private suspend fun session(agent: TdahClient): String = sessionId ?: agent.newSession().also {
+        sessionId = it
+        settings.saveSessionId(it)
+    }
+
+    /** Sends now, or queues the message while the agent answers: it leaves with the next turn. */
+    fun send(text: String) {
+        val trimmed = text.trim()
+        if (client == null || trimmed.isEmpty()) return
+        if (_chat.value.streaming) {
+            _chat.update { it.enqueue(trimmed) }
+            return
+        }
+        _chat.update { it.send(trimmed) }
+        startTurn(trimmed)
+    }
+
+    fun unqueue(index: Int) = _chat.update { it.unqueue(index) }
+
+    private fun startTurn(text: String) {
+        val agent = client ?: return
+        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        streamJob = viewModelScope.launch {
+            try {
+                val stream = agent.start(session(agent), text)
+                streamId = stream
+                agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
+                _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+            } finally {
+                streamId = null
+                if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
+                refreshReceipts()
+                refreshNow()
+            }
+            if (_chat.value.error == null) {
+                var outgoing: String? = null
+                _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
+                outgoing?.let(::startTurn)
+            }
+        }
+    }
+
+    private fun refreshReceipts() {
+        val relay = api ?: return
+        val since = turnSince ?: return
+        viewModelScope.launch {
+            runCatching { relay.changes(since) }
+                .onSuccess { changes -> _chat.update { it.withReceipts(changes) } }
+                .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
+        }
+    }
+
+    fun undoReceipt(changeGroupId: String) {
+        val relay = api ?: return
+        viewModelScope.launch {
+            runCatching { relay.undo(changeGroupId) }
+                .onSuccess { _chat.update { it.undone(changeGroupId) } }
+                .onFailure { e -> _chat.update { it.copy(error = refusal(e, "Annulation impossible")) } }
+            refreshNow()
+        }
+    }
+
+    fun answer(reply: String) {
+        val session = sessionId ?: return
+        _chat.update { it.answered() }
+        viewModelScope.launch { runCatching { client?.answer(session, reply) } }
+    }
+
+    fun approve(approvalId: String, approved: Boolean) {
+        val session = sessionId ?: return
+        _chat.update { it.answered() }
+        viewModelScope.launch { runCatching { client?.approve(session, approvalId, approved) } }
+    }
+
+    fun stop() {
+        val stream = streamId ?: return
+        viewModelScope.launch { runCatching { client?.cancel(stream) } }
+    }
+
+    fun newConversation() {
+        streamJob?.cancel()
+        stop()
+        sessionId = null
+        _chat.value = ChatState()
+        viewModelScope.launch { settings.saveSessionId(null) }
+    }
+
+    private suspend fun loadHistory() {
+        val session = sessionId ?: return
+        runCatching { client?.history(session).orEmpty() }
+            .onSuccess { _chat.value = ChatState.fromHistory(it) }
+            .onFailure { Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}") }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private fun problemOf(error: Throwable): Problem {
+        Log.w(TAG, "event=relay_failed reason=${error.javaClass.simpleName}")
+        return if (error is TdahApi.TokenRejected) Problem.TokenRejected else Problem.Network
+    }
+
+    private fun refusal(error: Throwable, prefix: String): String = when (error) {
+        is TdahApi.Refused -> when (error.code) {
+            "TDAH_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c’est déjà annulé."
+            "TDAH_NOT_FOUND" -> "$prefix : l’élément n’existe plus."
+            else -> "$prefix (${error.code})."
+        }
+        is TdahApi.TokenRejected -> "$prefix : le relais refuse le jeton."
+        else -> "$prefix : le relais ne répond pas."
+    }
+
+    private fun relayTime(time: ZonedDateTime): String =
+        time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")) + "+00:00"
+
+    private companion object {
+        const val TAG = "TdahViewModel"
+    }
+}
