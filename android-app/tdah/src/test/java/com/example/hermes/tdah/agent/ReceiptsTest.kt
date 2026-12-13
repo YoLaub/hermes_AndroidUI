@@ -17,6 +17,13 @@ class ReceiptsTest {
     }
 
     @Test
+    fun aDropStoredAndTriagedInOneGroupReadsAsOneLine() {
+        val sorted = mapOf("capture" to mapOf("insert" to 1, "update" to 1), "item" to mapOf("insert" to 2))
+        assertEquals("Dépôt trié · Créé : A, B", Receipts.describe(change(sorted, listOf("A", "B"))))
+        assertEquals("Dépôt trié", Receipts.describe(change(mapOf("capture" to mapOf("insert" to 1, "update" to 1)))))
+    }
+
+    @Test
     fun anItemChangedTheNextActionAndAGroup() {
         assertEquals("Modifié : Garage", Receipts.describe(change(mapOf("item" to mapOf("update" to 1)), listOf("Garage"))))
         assertEquals("Prochaine action choisie", Receipts.describe(change(mapOf("next_action" to mapOf("insert" to 1)))))

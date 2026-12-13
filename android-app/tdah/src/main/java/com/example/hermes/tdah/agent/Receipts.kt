@@ -7,8 +7,9 @@ object Receipts {
     fun describe(change: Change): String {
         val parts = mutableListOf<String>()
         val c = change.counts
-        if (c["capture"]?.get("insert") != null) parts += "Dépôt enregistré"
-        else if (c["capture"]?.get("update") != null) parts += "Dépôt trié"
+        // A capture triaged in its own group (tdah_add_capture_with_items) reads as sorted, not merely stored.
+        if (c["capture"]?.get("update") != null) parts += "Dépôt trié"
+        else if (c["capture"]?.get("insert") != null) parts += "Dépôt enregistré"
         if (c["item_group"]?.get("insert") != null) parts += "Groupe créé"
         val items = c["item"].orEmpty()
         val titles = change.titles.joinToString(", ")

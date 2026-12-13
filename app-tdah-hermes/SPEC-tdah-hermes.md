@@ -124,6 +124,7 @@ Prefix `tdah_`, listed and usable for the TDAH profile only.
 | Tool | Effect |
 |---|---|
 | `add_capture` | stores a drop (text, transcription, photo ref) |
+| `add_capture_with_items` | stores a drop, the items made from it and its status (`processed`, or `kept` without items) in one change group: one receipt, one undo for the whole drop |
 | `create_item`, `update_item` | create or change an item; the agent always gives a `state_reason` when it postpones or abandons (optional only for the person) |
 | `group_items` | puts items in a group: an existing one (`group_id`) or a new one it names (`group_name`), in one change group with a receipt (built 2026-12-13) |
 | `list_groups` | read: the existing groups, so the agent reuses one before creating another (built 2026-12-13) |

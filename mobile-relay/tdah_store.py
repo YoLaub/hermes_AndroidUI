@@ -123,7 +123,8 @@ class Op:
         return Op("insert", entity, None, dict(values), ref)
 
     @staticmethod
-    def update(entity: str, entity_id: str, values: dict) -> "Op":
+    def update(entity: str, entity_id: "str | Ref", values: dict) -> "Op":
+        """`entity_id` may be an `Op.ref` to a row inserted earlier in the same group."""
         return Op("update", entity, entity_id, dict(values))
 
     @staticmethod
@@ -281,7 +282,7 @@ class TdahStore:
                         refs[op.ref_name] = entity_id
                     before = None
                 elif op.kind == "update":
-                    entity_id = op.entity_id
+                    entity_id = refs[op.entity_id.name] if isinstance(op.entity_id, Ref) else op.entity_id
                     before = self._require_row(conn, op.entity, entity_id)
                     assignments = {**values, "updated_at": now}
                     sets = ", ".join(f"{col} = ?" for col in assignments)

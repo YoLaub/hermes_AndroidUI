@@ -124,6 +124,18 @@ def test_an_item_can_point_to_its_capture_in_the_same_group(store):
     assert sorted(row["kind"] for row in store.rows("item", capture_id=capture_id)) == ["idea", "task"]
 
 
+def test_a_capture_inserted_in_a_group_can_be_triaged_in_the_same_group(store):
+    group = store.apply("agent", [
+        Op.insert("capture", {"source": "text", "raw_text": "garage", "received_at": "2026-12-13"}, ref="c"),
+        Op.insert("item", {"kind": "task", "title": "Appeler le garage", "source": "agent", "capture_id": Op.ref("c")}),
+        Op.update("capture", Op.ref("c"), {"status": "processed"}),
+    ])
+    [capture] = store.rows("capture")
+    assert capture["status"] == "processed" and [c["entity_id"] for c in store.changes(group)][::2] == [capture["id"]] * 2
+    store.undo(group, "user")
+    assert store.rows("capture") == [] and store.rows("item") == []
+
+
 def test_an_item_must_reference_an_existing_capture(store):
     with pytest.raises(sqlite3.IntegrityError):
         _item(store, capture_id="missing")
