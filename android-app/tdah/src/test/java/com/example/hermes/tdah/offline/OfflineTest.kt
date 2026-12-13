@@ -1,0 +1,115 @@
+package com.example.hermes.tdah.offline
+
+import com.example.hermes.tdah.NowState
+import com.example.hermes.tdah.OverviewState
+import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.data.Home
+import com.example.hermes.tdah.data.Item
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Spec §9: when the relay is down, say so, keep what was synced readable, and disable (never fake) the gestures
+ * that need the relay or the agent.
+ */
+class OfflineTest {
+    private val fresh = NowData(Home(toTriage = 1), stillToDo = true)
+    private val older = Snapshot(NowData(Home(toTriage = 5), stillToDo = false), savedAt = 100)
+    private val item = Item(id = "i", kind = "task", title = "Appeler le garage")
+
+    @Test
+    fun aSuccessfulReadIsShownWithItsTimeAndEveryGestureWorks() {
+        val state = NowState(problem = Problem.Network, offline = true).loaded(fresh, at = 500)
+        assertEquals(fresh.home, state.home)
+        assertTrue(state.stillToDo)
+        assertEquals(500L, state.syncedAt)
+        assertFalse(state.loading)
+        assertNull(state.problem)
+        assertFalse(state.offline)
+        assertTrue(state.canTriage)
+        assertTrue(state.canAskAgent)
+    }
+
+    @Test
+    fun relayDownAfterARead_keepsWhatIsOnScreenReadOnly() {
+        val state = NowState().loaded(fresh, at = 500).failed(Problem.Network, cached = older)
+        assertEquals(fresh.home, state.home)
+        assertEquals(500L, state.syncedAt)
+        assertTrue(state.offline)
+        assertNull(state.problem)
+        assertFalse(state.canTriage)
+        assertFalse(state.canAskAgent)
+    }
+
+    @Test
+    fun relayDownAtStart_showsWhatWasKeptOnThePhone() {
+        val state = NowState().failed(Problem.Network, cached = older)
+        assertEquals(older.value.home, state.home)
+        assertFalse(state.stillToDo)
+        assertEquals(100L, state.syncedAt)
+        assertTrue(state.offline)
+        assertFalse(state.loading)
+        assertNull(state.problem)
+    }
+
+    @Test
+    fun relayDownWithNothingKept_saysItIsUnavailable() {
+        val state = NowState().failed(Problem.Network, cached = null)
+        assertEquals(Problem.Network, state.problem)
+        assertNull(state.home)
+        assertFalse(state.offline)
+        assertFalse(state.loading)
+    }
+
+    @Test
+    fun aRejectedTokenIsNotOffline_itAsksToFixTheConnection() {
+        val state = NowState().failed(Problem.TokenRejected, cached = older)
+        assertEquals(Problem.TokenRejected, state.problem)
+        assertFalse(state.offline)
+    }
+
+    @Test
+    fun whileATriageIsSent_triageWaitsButTheAgentStaysReachable() {
+        val state = NowState().loaded(fresh, at = 1).copy(busy = true)
+        assertFalse(state.canTriage)
+        assertTrue(state.canAskAgent)
+    }
+
+    @Test
+    fun theOverviewFollowsTheSameRules() {
+        val kept = Snapshot(listOf(item), savedAt = 100)
+        val atStart = OverviewState().failed(Problem.Network, kept)
+        assertEquals(listOf(item), atStart.items)
+        assertTrue(atStart.offline)
+        assertEquals(100L, atStart.syncedAt)
+
+        val afterRead = OverviewState().loaded(emptyList(), at = 500).failed(Problem.Network, kept)
+        assertEquals(emptyList<Item>(), afterRead.items)
+        assertEquals(500L, afterRead.syncedAt)
+        assertTrue(afterRead.offline)
+
+        val nothing = OverviewState().failed(Problem.Network, null)
+        assertEquals(Problem.Network, nothing.problem)
+        assertFalse(nothing.offline)
+
+        val back = atStart.loaded(listOf(item), at = 900)
+        assertFalse(back.offline)
+        assertEquals(900L, back.syncedAt)
+    }
+
+    @Test
+    fun theBannerSaysWhenTheDataWasLastUpdated() {
+        val zone = ZoneId.of("Europe/Paris")
+        fun at(day: Int, hour: Int, minute: Int) =
+            ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        val now = at(14, 18, 0)
+        assertEquals("Dernière mise à jour à 09:05", OfflineText.lastSync(at(14, 9, 5), now, zone))
+        assertEquals("Dernière mise à jour hier à 23:40", OfflineText.lastSync(at(13, 23, 40), now, zone))
+        assertEquals("Dernière mise à jour le 2 déc. à 08:00", OfflineText.lastSync(at(2, 8, 0), now, zone))
+    }
+}
