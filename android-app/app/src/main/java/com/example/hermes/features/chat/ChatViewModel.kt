@@ -679,6 +679,12 @@ class ChatViewModel(
             return
         }
 
+        appCommandOf(text, state.commands)?.let { command ->
+            _uiState.update { it.copy(inputText = "") }
+            runAppCommand(command)
+            return
+        }
+
         // Like the WebUI's own /new: a fresh session, so the agent rereads its instructions.
         if (isNewSessionCommand(text)) {
             _uiState.update { it.copy(inputText = "") }
@@ -698,6 +704,57 @@ class ChatViewModel(
         }
         dispatchTurn(text, state.pendingAttachments, clearComposer = true)
     }
+
+    /** Runs a slash command the way the WebUI does, so the agent never receives it as a message. */
+    private fun runAppCommand(command: AppCommand) {
+        val sid = _uiState.value.sessionId
+        when (command) {
+            AppCommand.Stop ->
+                if (_uiState.value.activeStreamId == null) showError("Rien n'est en cours") else cancelStream()
+            AppCommand.Undo -> withSession(sid) { id ->
+                repository.undoSession(id)
+                    .onSuccess { reloadMessages(id) }
+                    .onFailure { showError("Échec de /undo : ${it.localizedMessage}") }
+            }
+            AppCommand.Retry -> withSession(sid) { id ->
+                repository.retrySession(id)
+                    .onSuccess { answer ->
+                        reloadMessages(id)
+                        val again = answer.lastUserText?.takeIf { it.isNotBlank() }
+                        if (again == null) {
+                            showError("Aucun message à relancer")
+                        } else {
+                            _uiState.update { it.copy(inputText = again) }
+                            sendMessage()
+                        }
+                    }
+                    .onFailure { showError("Échec de /retry : ${it.localizedMessage}") }
+            }
+            is AppCommand.Title -> withSession(sid) { id ->
+                repository.renameSession(id, command.name)
+                    .onSuccess { _uiState.update { it.copy(sessionTitle = command.name) }; loadSessions() }
+                    .onFailure { showError("Échec de /title : ${it.localizedMessage}") }
+            }
+            is AppCommand.Unsupported -> showError(
+                if (command.name == "title") "Donne le nouveau titre : /title <titre>"
+                else "La commande /${command.name} n'est pas disponible dans l'app"
+            )
+        }
+    }
+
+    /** The session's messages as the server now holds them, before anything else runs. */
+    private suspend fun reloadMessages(id: String) {
+        repository.getSession(id).onSuccess { detail ->
+            if (_uiState.value.sessionId == id) _uiState.update { it.copy(messages = detail.messages.let(::normalizeHistory)) }
+        }
+    }
+
+    private fun withSession(sid: String?, block: suspend (String) -> Unit) {
+        if (sid.isNullOrBlank()) { showError("Aucune conversation ouverte"); return }
+        viewModelScope.launch { block(sid) }
+    }
+
+    private fun showError(message: String) = _uiState.update { it.copy(error = message) }
 
     /** /goal goes to /api/goal, like the WebUI's own command; never sent to the agent as a chat message. */
     private fun runGoalCommand(text: String, args: String) {

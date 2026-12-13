@@ -258,6 +258,10 @@ class HermesRepository(
         return apiClient.clearSession(getBaseUrl(), sessionId)
     }
 
+    suspend fun retrySession(sessionId: String): Result<RetryResponse> {
+        return apiClient.retrySession(getBaseUrl(), sessionId)
+    }
+
     suspend fun undoSession(sessionId: String): Result<Boolean> {
         return apiClient.undoSession(getBaseUrl(), sessionId)
     }

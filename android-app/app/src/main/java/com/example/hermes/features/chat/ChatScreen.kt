@@ -197,7 +197,7 @@ fun ChatScreen(
                     onCancelStream = { viewModel.cancelStream() },
                     isStreaming = state.isStreaming,
                     pendingAttachments = state.pendingAttachments,
-                    availableCommands = state.commands,
+                    availableCommands = commandsTheAppRuns(state.commands),
                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                     onAttachClicked = { filePicker.launch("*/*") },
                     isUploadingAttachment = state.isUploadingAttachment,

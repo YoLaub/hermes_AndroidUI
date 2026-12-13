@@ -471,3 +471,8 @@ data class GatewayStatusResponse(
 )
 
 
+
+@Serializable
+data class RetryResponse(
+    @SerialName("last_user_text") val lastUserText: String? = null,
+)
