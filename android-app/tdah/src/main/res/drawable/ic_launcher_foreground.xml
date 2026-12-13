@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The empty-state mark of the mock-ups: a ring, a soft shape and one warm dot (108dp canvas, safe zone 66dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#AEB5C0" android:strokeWidth="1.5" android:fillColor="#00000000"
+        android:pathData="M54,25a29,29 0,1 1,0 58a29,29 0,1 1,0 -58z" />
+    <path android:fillColor="#3A414C" android:pathData="M50,37a20,18 0,1 1,0 36a20,18 0,1 1,0 -36z" />
+    <path android:fillColor="#F2B968" android:pathData="M63,60a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
+</vector>
