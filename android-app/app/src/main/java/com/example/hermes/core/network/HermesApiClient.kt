@@ -412,6 +412,16 @@ class HermesApiClient(
         executeEmptyResponse(request)
     }
 
+    /** Removes the last exchange and gives back the user's text, to be sent again (WebUI /retry). */
+    suspend fun retrySession(baseUrl: String, sessionId: String): Result<RetryResponse> = withContext(Dispatchers.IO) {
+        val body = """{"session_id":"$sessionId"}""".toRequestBody(jsonMediaType)
+        val request = Request.Builder()
+            .url("$baseUrl/api/session/retry")
+            .post(body)
+            .build()
+        executeRequest(request)
+    }
+
     suspend fun undoSession(baseUrl: String, sessionId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         val body = """{"session_id":"$sessionId"}""".toRequestBody(jsonMediaType)
         val request = Request.Builder()

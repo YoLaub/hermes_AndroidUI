@@ -690,4 +690,8 @@
     <string name="files_name">Nom du fichier</string>
     <string name="files_confirm">Confirmer</string>
     <string name="files_save">Enregistrer</string>
+    <string name="chat_goal_replace_title">Un objectif est déjà en cours</string>
+    <string name="chat_goal_replace_message">Objectif en cours : « %1$s ».\n\nEnvoyer ce /goal le remplacerait par « %2$s ». Pour poursuivre l\'objectif en cours, choisis Reprendre.</string>
+    <string name="chat_goal_replace_resume">Reprendre l\'objectif</string>
+    <string name="chat_goal_replace_confirm">Remplacer l\'objectif</string>
 </resources>

@@ -31,6 +31,8 @@ import com.example.hermes.core.model.ProfileInfo
 import com.example.hermes.R
 import androidx.compose.ui.res.stringResource
 import com.example.hermes.ui.components.ConfirmDialog
+import com.example.hermes.ui.components.ButtonVariant
+import com.example.hermes.ui.components.AppButton
 import com.example.hermes.ui.components.personaOf
 import com.example.hermes.features.chat.components.*
 import com.example.hermes.features.sessions.SessionsDrawerContent
@@ -195,7 +197,7 @@ fun ChatScreen(
                     onCancelStream = { viewModel.cancelStream() },
                     isStreaming = state.isStreaming,
                     pendingAttachments = state.pendingAttachments,
-                    availableCommands = state.commands,
+                    availableCommands = commandsTheAppRuns(state.commands),
                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                     onAttachClicked = { filePicker.launch("*/*") },
                     isUploadingAttachment = state.isUploadingAttachment,
@@ -243,6 +245,22 @@ fun ChatScreen(
                                 color = HermesWarning
                             )
                         }
+                    }
+                }
+
+                state.goalReplace?.let { pending ->
+                    ConfirmDialog(
+                        title = stringResource(R.string.chat_goal_replace_title),
+                        message = stringResource(R.string.chat_goal_replace_message, pending.currentGoal, pending.args),
+                        confirmLabel = stringResource(R.string.chat_goal_replace_resume),
+                        onConfirm = viewModel::resumeGoalInsteadOfReplacing,
+                        onDismiss = viewModel::cancelGoalReplace,
+                    ) {
+                        AppButton(
+                            stringResource(R.string.chat_goal_replace_confirm),
+                            onClick = viewModel::replaceGoal,
+                            variant = ButtonVariant.Text,
+                        )
                     }
                 }
 

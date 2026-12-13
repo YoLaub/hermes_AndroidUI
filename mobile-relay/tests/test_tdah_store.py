@@ -1,0 +1,236 @@
+"""TDAH storage (SPEC-tdah-hermes §4): its own SQLite file; captures, items and the next action; every write recorded
+in change_log so a whole group can be undone; nothing the person dropped is ever deleted by a write."""
+import sqlite3
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tdah_store import Op, TdahStore, UndoRefused
+
+
+class Clock:
+    def __init__(self):
+        self.now = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def store(tmp_path, clock):
+    return TdahStore(str(tmp_path / "tdah.db"), clock=clock)
+
+
+def _capture(store, **kw):
+    values = {"source": "text", "raw_text": "Appeler le garage avant jeudi", "received_at": "2026-12-13T09:00:00+00:00",
+              **kw}
+    group = store.apply("agent", [Op.insert("capture", values)])
+    return store.changes(group)[0]["entity_id"]
+
+
+def _item(store, actor="agent", **kw):
+    values = {"kind": "task", "title": "Appeler le garage", "source": actor, **kw}
+    group = store.apply(actor, [Op.insert("item", values)])
+    return store.changes(group)[0]["entity_id"]
+
+
+# ── Schema ───────────────────────────────────────────────────────────────────
+
+def test_creates_every_table_of_the_spec(store):
+    assert {"capture", "item", "item_group", "next_action", "change_log"} <= store.tables()
+
+
+def test_the_file_is_its_own(tmp_path):
+    path = tmp_path / "tdah.db"
+    TdahStore(str(path))
+    assert path.exists()
+
+
+def test_capture_source_is_text_voice_or_photo(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _capture(store, source="email")
+
+
+def test_only_a_photo_capture_carries_a_file(store):
+    _capture(store, source="photo", file_ref="uploads/ticket.jpg")
+    with pytest.raises(sqlite3.IntegrityError):
+        _capture(store, source="voice", file_ref="audio/note.m4a")
+
+
+def test_capture_starts_new_and_can_be_kept_as_is(store):
+    capture_id = _capture(store)
+    assert store.get("capture", capture_id)["status"] == "new"
+    store.apply("agent", [Op.update("capture", capture_id, {"status": "kept"})])
+    assert store.get("capture", capture_id)["status"] == "kept"
+
+
+def test_item_defaults(store):
+    row = store.get("item", _item(store))
+    assert row["state"] == "open" and row["due_uncertain"] == 0 and row["due_at"] is None
+    assert row["note"] == "" and row["group_id"] is None and row["capture_id"] is None
+
+
+def test_item_kind_and_state_are_closed_lists(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _item(store, kind="habit")
+    with pytest.raises(sqlite3.IntegrityError):
+        _item(store, state="deleted")
+
+
+def test_an_uncertain_due_date_never_carries_a_precise_date(store):
+    item_id = _item(store, due_uncertain=1, due_hint="début de semaine prochaine ?")
+    assert store.get("item", item_id)["due_hint"] == "début de semaine prochaine ?"
+    with pytest.raises(sqlite3.IntegrityError):
+        _item(store, due_uncertain=1, due_at="2026-12-14")
+
+
+def test_an_item_can_point_to_its_capture_in_the_same_group(store):
+    group = store.apply("agent", [
+        Op.insert("capture", {"source": "text", "raw_text": "garage + idée d'app", "received_at": "2026-12-13"},
+                  ref="c"),
+        Op.insert("item", {"kind": "task", "title": "Appeler le garage", "source": "agent", "capture_id": Op.ref("c")}),
+        Op.insert("item", {"kind": "idea", "title": "App de jardinage", "source": "agent", "capture_id": Op.ref("c")}),
+    ])
+    capture_id = store.changes(group)[0]["entity_id"]
+    assert sorted(row["kind"] for row in store.rows("item", capture_id=capture_id)) == ["idea", "task"]
+
+
+def test_an_item_must_reference_an_existing_capture(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _item(store, capture_id="missing")
+
+
+# ── Next action ──────────────────────────────────────────────────────────────
+
+def test_next_action_on_an_item_has_a_reason(store):
+    item_id = _item(store)
+    store.set_next_action("agent", item_id=item_id, reason="Cinq minutes suffisent, et le délai se ferme vendredi.")
+    current = store.next_action()
+    assert current["kind"] == "item" and current["item_id"] == item_id and current["chosen_by"] == "agent"
+    with pytest.raises(sqlite3.IntegrityError):
+        store.set_next_action("agent", item_id=item_id, reason="")
+
+
+def test_next_action_can_be_a_triage_with_the_agent(store):
+    store.set_next_action("agent", kind="triage", reason="14 éléments en attente : on en trie 5 ensemble ?")
+    assert store.next_action()["kind"] == "triage" and store.next_action()["item_id"] is None
+    with pytest.raises(sqlite3.IntegrityError):
+        store.set_next_action("agent", kind="triage", item_id=_item(store), reason="x")
+
+
+def test_there_is_only_one_current_next_action_and_the_person_can_change_it(store):
+    first, second = _item(store), _item(store, title="Relire le devis")
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.")
+    store.set_next_action("user", item_id=second, reason="Choisie par toi.")
+    assert store.count("next_action") == 1
+    assert store.next_action()["item_id"] == second and store.next_action()["chosen_by"] == "user"
+
+
+def test_changing_the_next_action_can_be_undone(store):
+    first, second = _item(store), _item(store, title="Relire le devis")
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.")
+    group = store.set_next_action("user", item_id=second, reason="Choisie par toi.")
+    store.undo(group, "user")
+    assert store.next_action()["item_id"] == first and store.next_action()["chosen_by"] == "agent"
+
+
+def test_no_next_action_yet(store):
+    assert store.next_action() is None
+
+
+# ── Nothing deleted silently ─────────────────────────────────────────────────
+
+def test_captures_and_items_cannot_be_deleted_by_a_write(store):
+    capture_id, item_id = _capture(store), _item(store)
+    with pytest.raises(ValueError):
+        store.apply("agent", [Op.delete("item", item_id)])
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("capture", capture_id)])
+    assert store.get("item", item_id) and store.get("capture", capture_id)
+
+
+def test_abandoning_is_a_state_with_an_optional_reason(store):
+    item_id = _item(store)
+    store.apply("user", [Op.update("item", item_id, {"state": "abandoned"})])
+    assert store.get("item", item_id)["state"] == "abandoned" and store.get("item", item_id)["state_reason"] is None
+    store.apply("user", [Op.update("item", item_id, {"state": "abandoned", "state_reason": "Plus utile"})])
+    assert store.get("item", item_id)["state_reason"] == "Plus utile"
+
+
+def test_grouping_puts_an_item_in_a_group(store):
+    item_id = _item(store)
+    store.apply("agent", [Op.insert("item_group", {"name": "Paperasse santé"}, ref="g"),
+                          Op.update("item", item_id, {"group_id": Op.ref("g")})])
+    group_id = store.get("item", item_id)["group_id"]
+    assert store.get("item_group", group_id)["name"] == "Paperasse santé"
+
+
+# ── Writes, history and undo ─────────────────────────────────────────────────
+
+def test_unknown_entity_or_column_is_rejected_before_touching_sql(store):
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.insert("budget", {"name": "x"})])
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.insert("item", {"kind": "task", "title": "x", "source": "user", "drop table": 1})])
+
+
+def test_actor_is_user_or_agent(store):
+    with pytest.raises(ValueError):
+        store.apply("hermes", [Op.insert("item", {"kind": "task", "title": "x", "source": "agent"})])
+
+
+def test_a_group_is_all_or_nothing(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("item", {"kind": "task", "title": "ok", "source": "agent"}),
+                              Op.insert("item", {"kind": "nope", "title": "bad", "source": "agent"})])
+    assert store.count("item") == 0
+
+
+def test_every_write_records_who_and_before_after(store):
+    item_id = _item(store)
+    group = store.apply("user", [Op.update("item", item_id, {"state": "postponed", "postponed_until": "2026-12-19"})])
+    [entry] = store.changes(group)
+    assert entry["actor"] == "user" and entry["before"]["state"] == "open" and entry["after"]["state"] == "postponed"
+
+
+def test_undo_restores_the_state_before_the_group(store):
+    item_id = _item(store)
+    group = store.apply("user", [Op.update("item", item_id, {"state": "abandoned", "state_reason": "Plus utile"})])
+    store.undo(group, "user")
+    row = store.get("item", item_id)
+    assert row["state"] == "open" and row["state_reason"] is None
+
+
+def test_undo_is_refused_when_unknown_repeated_or_overtaken(store):
+    item_id = _item(store)
+    first = store.apply("user", [Op.update("item", item_id, {"state": "postponed"})])
+    store.apply("agent", [Op.update("item", item_id, {"title": "Appeler le garage (CT)"})])
+    with pytest.raises(UndoRefused):
+        store.undo(first, "user")
+    with pytest.raises(UndoRefused):
+        store.undo("unknown", "user")
+    last = store.apply("user", [Op.update("item", item_id, {"state": "done"})])
+    store.undo(last, "user")
+    with pytest.raises(UndoRefused):
+        store.undo(last, "user")
+
+
+def test_change_log_is_kept_90_days(store, clock):
+    item_id = _item(store)
+    group = store.apply("user", [Op.update("item", item_id, {"state": "done"})])
+    clock.now += timedelta(days=89)
+    assert store.purge_change_log() == 0
+    clock.now += timedelta(days=2)
+    assert store.purge_change_log() == 2
+    with pytest.raises(UndoRefused):
+        store.undo(group, "user")
+    assert store.get("item", item_id)["state"] == "done"

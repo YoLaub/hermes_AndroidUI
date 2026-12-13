@@ -2,7 +2,7 @@
 name: sequence-relances
 title: Organiser les relances d'un prospect
 description: "À ouvrir après un premier contact ou une fiche d'appel prête, quand il faut décider qui recontacter, quand et par quel canal : séquence de relances sur trois semaines, chaque relance avec un nouvel angle, messages préparés pour Yoann, arrêt net au premier refus."
-version: 1.0.0
+version: 1.1.0
 metadata:
   hermes:
     tags: [Prospection, Relances, Séquence, B2B]
@@ -83,8 +83,9 @@ Le jour de la semaine compte : pas d'appel à un restaurant pendant le service.
 
 - Le plan du jour va dans mon espace de travail, fichier `relances/AAAA-MM-JJ.md` : un
   prospect par ligne, avec l'étape, le canal, le message prêt et la raison.
-- Les statuts, le dernier contact et la date de la prochaine relance vont dans le CSV de
-  la campagne, selon les règles de suivi des prospects de ma consigne (plus de CRM).
+- Chaque contact passé va dans le CRM comme activité (`activities_log`), et l'étape de
+  l'opportunité suit les réponses. La date de la prochaine relance est notée dans
+  l'activité. Les règles d'écriture sont dans `crm-suivi`.
 - Chaque semaine, je fais le point avec Yoann : combien de contacts, de réponses et de
   rendez-vous par étape et par canal. Je garde ce qui marche et je change ce qui ne
   donne rien.

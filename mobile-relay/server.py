@@ -16,6 +16,7 @@ import aether_chat
 import budget_routes
 import budget_tools
 import memory_validations
+import tdah_tools
 from aether_observation import ObservationBodyLimit
 from aether_protocol import TOOLS as AETHER_TOOLS
 from aether_protocol import Claim as AetherClaim
@@ -82,6 +83,10 @@ def _purge_all() -> dict:
         result["budget_change_log"] = budget_tools.default_tools().store.purge_change_log()
     except Exception as exc:  # an unreachable budget file must not stop the relay (mobile control, memory)
         log_event("budget_purge_failed", logging.WARNING, error=type(exc).__name__)
+    try:
+        result["tdah_change_log"] = tdah_tools.default_tools().store.purge_change_log()
+    except Exception as exc:  # an unreachable tdah file must not stop the relay either
+        log_event("tdah_purge_failed", logging.WARNING, error=type(exc).__name__)
     return result
 
 
@@ -1238,7 +1243,9 @@ async def mcp_stream_endpoint(request: Request):
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
-                    "tools": MCP_TOOLS + AETHER_TOOLS
+                    # The tdah profile sees its own tools only (SPEC-tdah-hermes §3): no mobile control, no Aether.
+                    "tools": tdah_tools.TOOLS if authenticated_profile == tdah_tools.TDAH_PROFILE
+                    else MCP_TOOLS + AETHER_TOOLS
                     + (budget_tools.TOOLS if authenticated_profile == budget_tools.BUDGET_PROFILE else [])
                 }
             }
@@ -1247,6 +1254,25 @@ async def mcp_stream_endpoint(request: Request):
     elif method == "tools/call":
         tool_name = params.get("name")
         arguments = params.get("arguments", {})
+
+        is_tdah_tool = isinstance(tool_name, str) and tool_name.startswith("tdah_")
+        if authenticated_profile == tdah_tools.TDAH_PROFILE and not is_tdah_tool:
+            log_event("tdah_tool_call", logging.WARNING, tool=tool_name, profile=authenticated_profile,
+                      outcome="PROFILE_DENIED")
+            return format_mcp_error(req_id, "PROFILE_DENIED: the tdah profile may only use the tdah_* tools",
+                                    protocol_version=negotiated_version)
+        if is_tdah_tool:
+            try:
+                result = tdah_tools.default_tools().call(authenticated_profile, tool_name, arguments)
+            except tdah_tools.TdahError as error:
+                log_event("tdah_tool_call", logging.WARNING, tool=tool_name, profile=authenticated_profile,
+                          outcome=error.code)
+                text = json.dumps(error.payload, ensure_ascii=False) if error.payload else error.message
+                return format_mcp_error(req_id, f"{error.code}: {text}", protocol_version=negotiated_version)
+            log_event("tdah_tool_call", tool=tool_name, profile=authenticated_profile, outcome="ok",
+                      rows=result.get("rows"))
+            return format_mcp_response(req_id, json.dumps(result, ensure_ascii=False),
+                                       protocol_version=negotiated_version)
 
         if isinstance(tool_name, str) and tool_name.startswith("budget_"):
             try:
