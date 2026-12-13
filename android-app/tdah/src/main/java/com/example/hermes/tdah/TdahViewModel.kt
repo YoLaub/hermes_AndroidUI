@@ -16,15 +16,22 @@ import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.NowData
+import com.example.hermes.tdah.offline.Snapshot
+import com.example.hermes.tdah.offline.SnapshotStore
+import com.example.hermes.tdah.offline.failed
+import com.example.hermes.tdah.offline.loaded
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface AppState {
     data object Loading : AppState
@@ -48,6 +55,8 @@ data class OverviewState(val loading: Boolean = true, val items: List<Item> = em
 /** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
 class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = TdahSettings(app)
+    /** The last Now and Overview read, kept on the phone for when the relay is down (spec §9). */
+    private val snapshots = SnapshotStore(app.filesDir)
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
@@ -65,6 +74,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     val now: StateFlow<NowState> = _now
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+    private val _relayDown = MutableStateFlow(false)
+    /** The last relay read failed on the network: the gestures that need the relay or the agent are off. */
+    val relayDown: StateFlow<Boolean> = _relayDown
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -98,6 +110,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             settings.saveSessionCookie(auth.sessionCookie)
+            withContext(Dispatchers.IO) { snapshots.clear() }
+            _now.value = NowState()
+            _overview.value = OverviewState()
             sessionId = null
             _chat.value = ChatState()
             open(connection, candidate)
@@ -127,9 +142,17 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 home to (home.nextAction == null && NowText.stillToDo(relay.items(state = "open")))
             }
                 .onSuccess { (home, stillToDo) ->
-                    _now.update { it.copy(loading = false, home = home, problem = null, stillToDo = stillToDo) }
+                    val snapshot = Snapshot(NowData(home, stillToDo), System.currentTimeMillis())
+                    _relayDown.value = false
+                    _now.update { it.loaded(snapshot.value, snapshot.savedAt) }
+                    keep { snapshots.saveNow(snapshot) }
                 }
-                .onFailure { e -> _now.update { it.copy(loading = false, problem = problemOf(e)) } }
+                .onFailure { e ->
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val cached = if (problem == Problem.Network) kept { snapshots.now() } else null
+                    _now.update { it.failed(problem, cached) }
+                }
         }
     }
 
@@ -173,8 +196,18 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         _overview.update { it.copy(loading = it.items.isEmpty(), problem = null) }
         viewModelScope.launch {
             runCatching { relay.items() }
-                .onSuccess { items -> _overview.value = OverviewState(loading = false, items = items) }
-                .onFailure { e -> _overview.update { it.copy(loading = false, problem = problemOf(e)) } }
+                .onSuccess { items ->
+                    val snapshot = Snapshot(items, System.currentTimeMillis())
+                    _relayDown.value = false
+                    _overview.update { it.loaded(items, snapshot.savedAt) }
+                    keep { snapshots.saveOverview(snapshot) }
+                }
+                .onFailure { e ->
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val cached = if (problem == Problem.Network) kept { snapshots.overview() } else null
+                    _overview.update { it.failed(problem, cached) }
+                }
         }
     }
 
@@ -283,6 +316,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         Log.w(TAG, "event=relay_failed reason=${error.javaClass.simpleName}")
         return if (error is TdahApi.TokenRejected) Problem.TokenRejected else Problem.Network
     }
+
+    /** Writing the offline copy must never break the screen: a failed write is logged and forgotten. */
+    private suspend fun keep(write: () -> Unit) = withContext(Dispatchers.IO) {
+        runCatching(write).onFailure { Log.w(TAG, "event=snapshot_not_saved reason=${it.javaClass.simpleName}") }
+    }
+
+    private suspend fun <T> kept(read: () -> T?): T? = withContext(Dispatchers.IO) { runCatching(read).getOrNull() }
 
     private fun refusal(error: Throwable, prefix: String): String = when (error) {
         is TdahApi.Refused -> when (error.code) {
