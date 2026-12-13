@@ -191,7 +191,7 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13)
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
 
-Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action, sheet titles and empty-state headings, as on the concept board (Decided 2026-12-14: the board wins over "current action only"), Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
+Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action, sheet titles and empty-state headings, as on the concept board (Decided 2026-12-13: the board wins over "current action only"), Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
 
 Fonts: Fraunces (variable font) and Atkinson Hyperlegible (Regular, Bold) are bundled in `android-app/tdah/src/main/res/font/`, taken from the google/fonts repository (`ofl/fraunces`, `ofl/atkinsonhyperlegible`) under the SIL Open Font License 1.1; licence text in `android-app/tdah/fonts-LICENSE-OFL.txt`.
 
