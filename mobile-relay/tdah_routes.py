@@ -73,6 +73,13 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
             arguments["postponed_until"] = body["postponed_until"]
         return run(tools, "tdah_update_item", arguments)
 
+    @router.get("/changes")
+    def changes(request: Request, since: Optional[str] = None, limit: int = 50):
+        tools = authorize(request)
+        if not 1 <= limit <= 200:
+            raise HTTPException(400, "limit must be between 1 and 200")
+        return {"changes": tools.store.change_groups(since=since, limit=limit)}
+
     @router.post("/undo/{change_group_id}")
     def undo(request: Request, change_group_id: str):
         return run(authorize(request), "tdah_undo", {"change_group_id": change_group_id})

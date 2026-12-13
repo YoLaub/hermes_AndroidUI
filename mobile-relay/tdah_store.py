@@ -217,6 +217,36 @@ class TdahStore:
             active = [row["token_hash"] for row in conn.execute("SELECT token_hash FROM app_token WHERE revoked_at IS NULL")]
         return any(secrets.compare_digest(candidate, stored) for stored in active)
 
+    def change_groups(self, since: Optional[str] = None, limit: int = 50) -> list:
+        """Recent change groups, newest first, for receipts: who, when, undone or not, row counts per entity and
+        operation, and the titles of the items touched."""
+        where, params = ("WHERE created_at >= ?", (since,)) if since else ("", ())
+        with self._connect() as conn:
+            groups = conn.execute(
+                f"SELECT change_group_id, MIN(id) AS first FROM change_log {where} GROUP BY change_group_id"
+                " ORDER BY first DESC LIMIT ?", (*params, limit)
+            ).fetchall()
+            result = []
+            for group in groups:
+                entries = conn.execute(
+                    "SELECT * FROM change_log WHERE change_group_id = ? ORDER BY id", (group["change_group_id"],)
+                ).fetchall()
+                counts: dict = {}
+                titles = []
+                for entry in entries:
+                    before = json.loads(entry["before"]) if entry["before"] else None
+                    after = json.loads(entry["after"]) if entry["after"] else None
+                    op = "insert" if before is None else "delete" if after is None else "update"
+                    per_entity = counts.setdefault(entry["entity"], {})
+                    per_entity[op] = per_entity.get(op, 0) + 1
+                    if entry["entity"] == "item":
+                        titles.append((after or before)["title"])
+                first = entries[0]
+                result.append({"change_group_id": group["change_group_id"], "actor": first["actor"],
+                               "created_at": first["created_at"], "undone": first["undone_at"] is not None,
+                               "counts": counts, "titles": titles})
+        return result
+
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:
             rows = conn.execute(

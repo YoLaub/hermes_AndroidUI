@@ -149,3 +149,19 @@ def test_errors_are_normalised(client, auth):
     assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
     response = client.post("/api/tdah/undo/nope", headers=auth)
     assert response.status_code == 409 and response.json()["error_code"] == "TDAH_UNDO_REFUSED"
+
+
+def test_recent_change_groups_for_receipts_newest_first(client, auth, agent):
+    capture = agent("tdah_add_capture", source="text", raw_text="garage et semis")
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage", capture_id=capture["id"])
+    agent("tdah_update_capture", id=capture["id"], status="processed")
+    client.post(f"/api/tdah/undo/{first['change_group_id']}", headers=auth)
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    assert [c["counts"] for c in changes] == [{"capture": {"update": 1}}, {"item": {"insert": 1}},
+                                              {"capture": {"insert": 1}}]
+    assert changes[1]["actor"] == "agent" and changes[1]["undone"] is True
+    assert changes[1]["titles"] == ["Appeler le garage"] and changes[0]["titles"] == []
+    since = changes[0]["created_at"]
+    assert [c["change_group_id"] for c in client.get(f"/api/tdah/changes?since={since}", headers=auth)
+            .json()["changes"]] == [changes[0]["change_group_id"]]
+    assert client.get("/api/tdah/changes?limit=0", headers=auth).status_code == 400

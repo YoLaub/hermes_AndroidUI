@@ -173,7 +173,7 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 - `GET /projects`, `GET /projects/:id`, `GET /missions/:id`
 - `POST /missions/:id/authorisations`, `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only).
 - `POST /missions/:id/verify` (`{verified: bool, note?}`): the person checks a result.
-- `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`, `POST /undo/:change_group_id`, `GET /changes?since=`: as Budget.
+- `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions.
 - `GET /export`, `POST /delete-all`: Open (format, what is covered, backups and providers).
 
 Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHORISED`) / 409.
