@@ -5,6 +5,7 @@ object ToolNames {
     private val labels = mapOf(
         "tdah_add_capture" to "Dépôt enregistré",
         "tdah_update_capture" to "Dépôt trié",
+        "tdah_add_capture_with_items" to "Dépôt trié",
         "tdah_create_item" to "Élément créé",
         "tdah_update_item" to "Élément modifié",
         "tdah_group_items" to "Regroupement",
