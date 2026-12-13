@@ -30,6 +30,8 @@ data class ChatUiState(
     val warningNotice: String? = null,
     /** The session's standing goal, for the status strip; null when it has none. */
     val goalBadge: GoalBadge? = null,
+    /** A "/goal <text>" held back because it would replace the running or paused goal. */
+    val goalReplace: GoalReplace? = null,
     val inputText: String = "",
     val pendingAttachments: List<ChatAttachment> = emptyList(),
     val profiles: List<ProfileInfo> = emptyList(),
@@ -668,7 +670,12 @@ class ChatViewModel(
         }
 
         goalCommandArgs(text)?.let { args ->
-            runGoalCommand(text, args)
+            val current = goalBeingReplaced(args, state.goalBadge)
+            if (current != null) {
+                _uiState.update { it.copy(inputText = "", goalReplace = GoalReplace(text, args, current)) }
+            } else {
+                runGoalCommand(text, args)
+            }
             return
         }
 
@@ -1035,6 +1042,25 @@ class ChatViewModel(
     }
 
     // ── YOLO Mode (Auto-Approve) ──
+    /** Keeps the current goal going instead of the held-back "/goal <text>". */
+    fun resumeGoalInsteadOfReplacing() {
+        _uiState.update { it.copy(goalReplace = null) }
+        runGoalCommand("/goal resume", "resume")
+    }
+
+    /** Sends the held-back "/goal <text>": the current goal is replaced. */
+    fun replaceGoal() {
+        val pending = _uiState.value.goalReplace ?: return
+        _uiState.update { it.copy(goalReplace = null) }
+        runGoalCommand(pending.text, pending.args)
+    }
+
+    /** Drops the held-back command and gives its text back to the composer. */
+    fun cancelGoalReplace() {
+        val pending = _uiState.value.goalReplace ?: return
+        _uiState.update { it.copy(goalReplace = null, inputText = pending.text) }
+    }
+
     /** Pause, resume or clear the goal from the status strip ("pause", "resume", "clear"). */
     fun goalAction(action: String) = runGoalCommand("/goal $action", action)
 
