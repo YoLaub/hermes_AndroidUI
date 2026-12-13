@@ -36,7 +36,7 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
     names = {tool["name"] for tool in TOOLS}
     assert names == {"tdah_add_capture", "tdah_update_capture", "tdah_create_item", "tdah_update_item",
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
-                     "tdah_get_next_action", "tdah_undo"}
+                     "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -70,6 +70,64 @@ def test_a_capture_can_be_kept_as_is_without_making_a_task(tools):
 def test_only_a_photo_capture_has_a_file(tools):
     assert error_of(tools, "tdah_add_capture", source="voice", raw_text="x", file_ref="a.m4a").code \
         == "INVALID_ARGUMENTS"
+
+
+# ── One drop, one change group ───────────────────────────────────────────────
+
+def drop(tools, items, **kw):
+    return call(tools, "tdah_add_capture_with_items",
+                **{"source": "text", "raw_text": "garage jeudi, et une app de jardinage", "items": items, **kw})
+
+
+def test_a_drop_stores_the_capture_its_items_and_its_status_in_one_change_group(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage", "due_at": "2026-12-17"},
+                           {"kind": "idea", "title": "App de jardinage"}])
+    [capture] = call(tools, "tdah_list_captures")["captures"]
+    items = call(tools, "tdah_list_items")["items"]
+    assert capture["id"] == receipt["id"] and capture["status"] == "processed"
+    assert {i["capture_id"] for i in items} == {capture["id"]} and {i["kind"] for i in items} == {"task", "idea"}
+    assert sorted(receipt["item_ids"]) == sorted(i["id"] for i in items) and receipt["rows"] == 4
+    [group] = tools.store.change_groups()
+    assert group["change_group_id"] == receipt["change_group_id"] and group["titles"] == ["Garage", "App de jardinage"]
+    assert group["counts"] == {"capture": {"insert": 1, "update": 1}, "item": {"insert": 2}}
+
+
+def test_a_drop_without_items_is_kept(tools):
+    receipt = drop(tools, [])
+    assert call(tools, "tdah_list_captures")["captures"][0]["status"] == "kept" and receipt["item_ids"] == []
+    assert call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_drop_follows_the_item_rules_and_writes_nothing_when_one_item_breaks_them(tools):
+    drop(tools, [{"kind": "deadline", "title": "Dossier", "due_uncertain": True, "due_hint": "début de semaine ?"}])
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["due_uncertain"] == 1 and item["due_at"] is None and item["due_hint"] == "début de semaine ?"
+    bad = [{"kind": "task", "title": "ok"}, {"kind": "task", "title": "x", "due_uncertain": True, "due_at": "2026-12-14"}]
+    error = error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="y", items=bad)
+    assert error.code == "INVALID_ARGUMENTS" and "due_hint" in error.message
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", items=[{"kind": "task", "title": "x",
+                                                                                  "capture_id": "c"}]).code \
+        == "INVALID_ARGUMENTS"
+    assert len(call(tools, "tdah_list_captures")["captures"]) == 1 and len(call(tools, "tdah_list_items")["items"]) == 1
+
+
+def test_the_drop_tool_schema_has_no_reference_to_resolve(tools):
+    [tool] = [t for t in TOOLS if t["name"] == "tdah_add_capture_with_items"]
+    assert "$ref" not in str(tool["inputSchema"]) and "$defs" not in tool["inputSchema"]
+    assert tool["inputSchema"]["properties"]["items"]["items"]["properties"]["kind"]["enum"]
+
+
+def test_undoing_a_drop_removes_the_capture_and_its_items_together(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage"}, {"kind": "idea", "title": "App"}])
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert call(tools, "tdah_list_captures")["captures"] == [] and call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_drop_whose_item_changed_since_cannot_be_undone(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage"}])
+    call(tools, "tdah_update_item", id=receipt["item_ids"][0], state="done")
+    assert error_of(tools, "tdah_undo", change_group_id=receipt["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert len(call(tools, "tdah_list_captures")["captures"]) == 1 and len(call(tools, "tdah_list_items")["items"]) == 1
 
 
 # ── Items ────────────────────────────────────────────────────────────────────

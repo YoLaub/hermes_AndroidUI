@@ -66,14 +66,11 @@ class UpdateCapture(Args):
     status: Literal["new", "processed", "kept"]
 
 
-class CreateItem(Args):
-    """Create one item: a task, a deadline, a thought or an idea. An idea or a thought is never turned into a task by
-    itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
-    invent a precise date."""
+class NewItem(Args):
+    """One item made from a drop: a task, a deadline, a thought or an idea."""
     kind: ItemKind
     title: str = Field(**TITLE)
     note: str = Field("", **TEXT)
-    capture_id: Optional[str] = Field(None, **ID)
     due_at: Optional[str] = None
     due_uncertain: bool = False
     due_hint: Optional[str] = Field(None, max_length=300)
@@ -83,6 +80,21 @@ class CreateItem(Args):
     def _date_rule(self):
         _no_invented_date(self)
         return self
+
+
+class CreateItem(NewItem):
+    """Create one item: a task, a deadline, a thought or an idea. An idea or a thought is never turned into a task by
+    itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
+    invent a precise date."""
+    capture_id: Optional[str] = Field(None, **ID)
+
+
+class AddCaptureWithItems(AddCapture):
+    """Store one drop as received, the items it holds and its triage, in one change group: one receipt the person can
+    undo as a whole. The capture ends processed, or kept when items is empty. Same rules as for one item: an idea or a
+    thought never becomes a task by itself; a vague date is due_uncertain with the person's words in due_hint and no
+    due_at."""
+    items: list[NewItem] = Field(max_length=20)
 
 
 class UpdateItem(Args):
@@ -168,10 +180,28 @@ MODELS = {
     "tdah_list_items": ListItems,
     "tdah_get_next_action": GetNextAction,
     "tdah_undo": Undo,
+    "tdah_add_capture_with_items": AddCaptureWithItems,
 }
 
+def _inline_refs(schema: dict) -> dict:
+    """The schema with every local $ref replaced by its definition, for MCP clients that do not resolve them."""
+    definitions = schema.get("$defs", {})
+
+    def resolve(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return resolve(definitions[node["$ref"].rsplit("/", 1)[-1]])
+            return {k: resolve(v) for k, v in node.items() if k != "$defs"}
+        if isinstance(node, list):
+            return [resolve(v) for v in node]
+        return node
+
+    return resolve(schema)
+
+
 TOOLS = [
-    {"name": name, "description": " ".join((model.__doc__ or "").split()), "inputSchema": model.model_json_schema()}
+    {"name": name, "description": " ".join((model.__doc__ or "").split()),
+     "inputSchema": _inline_refs(model.model_json_schema())}
     for name, model in MODELS.items()
 ]
 
@@ -195,6 +225,7 @@ class TdahTools:
             "tdah_list_items": self._list_items,
             "tdah_get_next_action": self._get_next_action,
             "tdah_undo": self._undo,
+            "tdah_add_capture_with_items": self._add_capture_with_items,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -237,6 +268,18 @@ class TdahTools:
     def _add_capture(self, args: AddCapture) -> dict:
         values = {**args.model_dump(exclude_none=True), "received_at": self.store._now()}
         return self._write([Op.insert("capture", values)], f"{args.source} capture stored")
+
+    def _add_capture_with_items(self, args: AddCaptureWithItems) -> dict:
+        capture = {**args.model_dump(exclude_none=True, exclude={"items"}), "received_at": self.store._now()}
+        ops = [Op.insert("capture", capture, ref="capture")]
+        ops += [Op.insert("item", {**_bools_as_ints(item.model_dump(exclude_none=True)), "capture_id": Op.ref("capture"),
+                                   "source": self.actor}) for item in args.items]
+        status = "processed" if args.items else "kept"
+        group = self.store.apply(self.actor, ops + [Op.update("capture", Op.ref("capture"), {"status": status})])
+        changes = self.store.changes(group)
+        item_ids = [c["entity_id"] for c in changes if c["entity"] == "item"]
+        return {"change_group_id": group, "rows": len(changes), "id": changes[0]["entity_id"], "item_ids": item_ids,
+                "summary": f"{args.source} capture {status}, {len(item_ids)} item(s) created"}
 
     def _update_capture(self, args: UpdateCapture) -> dict:
         self._require("capture", args.id)
