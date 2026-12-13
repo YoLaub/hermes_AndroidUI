@@ -58,6 +58,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :app:testFullDebugUnitTest :app:testLiteDebugUnitTest :app:assembleDebug --stacktrace
         working-directory: android-app
+      # The TDAH copilot is a separate APK: a failing :tdah test must fail the PR check too.
+      - run: ./gradlew :tdah:testDebugUnitTest :tdah:assembleDebug --stacktrace
+        working-directory: android-app
 
   webui-mcp-agent:
     name: WebUI MCP tests (mcp 1.26 and the real agent)

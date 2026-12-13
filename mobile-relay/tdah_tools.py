@@ -160,6 +160,10 @@ class ListItems(Args):
     kind: Optional[ItemKind] = None
 
 
+class ListGroups(Args):
+    """Groups, oldest first: pick one here (its id) before creating a new one with tdah_group_items."""
+
+
 class GetNextAction(Args):
     """The current next action with its item, or null."""
 
@@ -178,6 +182,7 @@ MODELS = {
     "tdah_set_next_action": SetNextAction,
     "tdah_list_captures": ListCaptures,
     "tdah_list_items": ListItems,
+    "tdah_list_groups": ListGroups,
     "tdah_get_next_action": GetNextAction,
     "tdah_undo": Undo,
     "tdah_add_capture_with_items": AddCaptureWithItems,
@@ -223,6 +228,7 @@ class TdahTools:
             "tdah_set_next_action": self._set_next_action,
             "tdah_list_captures": self._list_captures,
             "tdah_list_items": self._list_items,
+            "tdah_list_groups": self._list_groups,
             "tdah_get_next_action": self._get_next_action,
             "tdah_undo": self._undo,
             "tdah_add_capture_with_items": self._add_capture_with_items,
@@ -327,6 +333,9 @@ class TdahTools:
 
     def _list_items(self, args: ListItems) -> dict:
         return {"items": self.store.rows("item", **args.model_dump(exclude_none=True))}
+
+    def _list_groups(self, args: ListGroups) -> dict:
+        return {"groups": self.store.rows("item_group")}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
