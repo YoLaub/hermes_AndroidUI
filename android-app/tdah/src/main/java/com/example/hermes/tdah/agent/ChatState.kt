@@ -73,7 +73,7 @@ data class ChatState(
      * generator's tokens on the same stream after `done`, and they must not land in the reply.
      */
     fun on(event: HermesSseEvent): ChatState = if (!streaming) this else when (event) {
-        is HermesSseEvent.Token -> reply { it.copy(text = it.text + event.text) }
+        is HermesSseEvent.Token -> reply { it.copy(text = (it.text + event.text).trimStart()) }
         is HermesSseEvent.ToolStarted ->
             reply { it.copy(tools = it.tools + ToolLine(event.name, event.preview, ToolLine.Status.Running)) }
         is HermesSseEvent.ToolCompleted -> reply { it.copy(tools = completed(it.tools, event)) }
@@ -115,7 +115,7 @@ data class ChatState(
                     "assistant" -> Role.Agent
                     else -> return@mapNotNull null
                 }
-                val text = if (role == Role.User) stripAttachmentSuffix(message.content) else message.content
+                val text = if (role == Role.User) stripAttachmentSuffix(message.content) else message.content.trimStart()
                 if (text.isBlank()) null else Line(role, text)
             }
         )

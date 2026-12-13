@@ -336,8 +336,15 @@ class TdahStore:
     # ── Internals ────────────────────────────────────────────────────────────
 
     def _restore(self, conn, entity: str, entity_id: str, before: Optional[dict]) -> None:
-        conn.execute(f"DELETE FROM {entity} WHERE id = ?", (entity_id,))
-        if before is not None:
+        """Puts the row back as it was. An updated row is rewritten in place, so rows that point to it (a next action
+        to its item) keep pointing to it; a row the group inserted is deleted, refused if others now point to it."""
+        exists = conn.execute(f"SELECT 1 FROM {entity} WHERE id = ?", (entity_id,)).fetchone()
+        if before is None:
+            conn.execute(f"DELETE FROM {entity} WHERE id = ?", (entity_id,))
+        elif exists:
+            columns = ", ".join(f"{column} = ?" for column in before)
+            conn.execute(f"UPDATE {entity} SET {columns} WHERE id = ?", (*before.values(), entity_id))
+        else:
             self._insert_row(conn, entity, before)
 
     @staticmethod

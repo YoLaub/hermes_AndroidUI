@@ -38,6 +38,15 @@ class ChatStateTest {
     }
 
     @Test
+    fun lineBreaksBeforeTheFirstWordsAreDropped() {
+        val state = sent.after(
+            HermesSseEvent.ToolStarted("mcp_tdah_tdah_add_capture", null, null),
+            HermesSseEvent.Token("\n"), HermesSseEvent.Token("\n"), HermesSseEvent.Token("Ajouté.\nVoilà"),
+        )
+        assertEquals("Ajouté.\nVoilà", state.lines.last().text)
+    }
+
+    @Test
     fun aQuestionWaitsForThePerson() {
         val state = sent.on(HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi", "Mardi"))))
         assertEquals(Pending.Question("Quel jour ?", listOf("Lundi", "Mardi")), state.pending)
@@ -82,5 +91,11 @@ class ChatStateTest {
             ChatMessage(role = "assistant", content = "C'est noté."),
         ))
         assertEquals(listOf(Role.User, Role.Agent), state.lines.map { it.role })
+    }
+
+    @Test
+    fun historyDropsLineBreaksBeforeTheAgentsFirstWords() {
+        val state = ChatState.fromHistory(listOf(ChatMessage(role = "assistant", content = "\n\nAjouté.")))
+        assertEquals("Ajouté.", state.lines.single().text)
     }
 }
