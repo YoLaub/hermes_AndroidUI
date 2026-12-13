@@ -45,13 +45,18 @@ object NowText {
         }
     }
 
-    /** A day in a list: "Jeudi 17", with the month when it is not this month. */
+    /** A day in a list: "Aujourd’hui", "Demain", else "Jeudi 17", with the month when it is not this month. */
     fun day(iso: String, today: LocalDate): String {
         val date = parse(iso) ?: return iso
+        if (date == today) return "Aujourd’hui"
+        if (date == today.plusDays(1)) return "Demain"
         val base = "${days[date.dayOfWeek.value - 1]} ${date.dayOfMonth}"
         return if (date.monthValue == today.monthValue && date.year == today.year) base
         else "$base ${shortMonths[date.monthValue - 1]}"
     }
+
+    /** Without a next action, whether something is still to do (an open item that is not an idea). */
+    fun stillToDo(items: List<Item>): Boolean = items.any { it.state == "open" && it.kind != "idea" }
 
     private fun parse(iso: String?): LocalDate? = iso?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 }
