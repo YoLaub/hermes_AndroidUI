@@ -9,7 +9,7 @@ Status of every statement in this file:
 - **Proposal**: written for this spec, to be reviewed. Nothing marked Proposal is decided.
 - **Open**: to decide; listed again in §12.
 
-Source of the decided parts: the decision presentation of the CDC (2026-12, "Présentation décisionnelle · conception en cours"). The full `cdc.md`, `diagramme.md`, `cdc-vision.html` and `etat-existant.html` live in the architect profile's workspace and were not read for this draft: where they say more, they win.
+Source of the decided parts: the decision presentation of the CDC (2026-12, "Présentation décisionnelle · conception en cours"). Read since 2026-12-13: `cdc.md`, `diagramme.md`, `etat-existant.html` and `trame-epiques-issues.html` (copies in `~/Developer/tdah/`). Where the CDC says more than this spec, the CDC wins.
 
 Nothing in this spec is presented as built, protected or tested.
 
@@ -78,12 +78,13 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 **capture** (a drop, as received)
 - `source` (`text` | `voice` | `photo`), `raw_text` (text or transcription), `file_ref` (nullable, photos only), `received_at`
 - `status` (`new` | `processed` | `kept`): `kept` = stays as is, no task created
-- Voice (Decided 2026-12-13): transcribed **on the phone** by Android speech recognition; only the text is sent; the audio is not kept anywhere.
+- Voice (Decided 2026-12-13): transcribed **on the phone** by Android speech recognition; only the text is sent; the audio is not kept anywhere. Caution (`etat-existant.html`): the existing `SpeechRecognitionManager` tries to record a local audio file; reusing it means checking on a device that no audio file is left behind.
 - Open: retention and deletion of photo files.
 
 **item** (what the agent or the person made of a capture)
 - `capture_id` (nullable: an item can be created in chat), `kind` (`task` | `deadline` | `thought` | `idea`), `title`, `note`
-- `due_at` (nullable), `project_id` (nullable), `group_id` (nullable)
+- `due_at` (nullable), `due_uncertain` (bool) and `due_hint` (the words as said, ex. "early next week"): CDC §3.1, when a date is ambiguous the uncertainty is shown and **no precise date is invented**
+- `project_id` (nullable), `group_id` (nullable). Grouping (Decided 2026-12-13): on the "group" gesture **the agent picks or creates the group** and leaves a receipt with Undo.
 - `state` (`open` | `done` | `delegated` | `postponed` | `abandoned`), `state_reason` (text, **optional**, Decided 2026-12-13: the app offers one-tap quick reasons such as "not now" or "no longer useful"; the change is logged either way), `postponed_until` (nullable), `delegated_to` (text or mission id)
 - `source` (`user` | `agent`), `review_hint` (the agent's doubt, as in Budget)
 - `abandoned` is a state, never a deletion: the item stays visible in history.
@@ -91,13 +92,20 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 **next_action** (what the home screen shows)
 - `item_id`, `reason` (one short sentence), `chosen_by` (`agent` | `user`), `chosen_at`
 - One current row. Changing it is a logged write.
+- CDC §3.2: when things are too loaded, the next action can be **a triage with the agent** (`kind = triage`, no `item_id`); the person can refuse or postpone it without losing anything. How overload is detected is Open, after trials.
 - Decided 2026-12-13: **the agent chooses** and writes the reason; the person can pick another item in one gesture (`chosen_by = user`). The agent's choosing rules live in the `tdah` profile, not in the app (Open: the rules and their inputs).
 
 **project**
 - `title`, `kind` (`idea` | `real_world` | `digital`), `state` (`exploring` | `planned` | `delegated` | `done` | `abandoned`), `outcome` (expected result), `limits` (text)
+- Idea exploration (CDC §3.4): a concise sheet `interest`, `benefits`, `constraints`, `unknowns`, `first_action`, plus a mind map (format Open). Exploring never creates a commitment by itself.
+- Real-world project (CDC §3.4): an ordered list of `steps` (title, state), shown as "2 steps out of 5"; a plan, not an automatic execution.
+- Framing (CDC §3.4): the person can start it, leave it waiting, or ask for a time slot.
 
 **mission** (delegated work on a project)
-- `project_id`, `goal`, `limits` (what the agent may and may not do), `authorisations` (list, §5.2), `status` (`running` | `needs_decision` | `blocked` | `done` | `failed`), `status_reason`, `result` (nullable), `result_verified` (bool, set by the person)
+- `project_id`, `goal`, `limits` (what the agent may and may not do), `authorisations` (list, §5.2), `status`, `status_reason`, `result` (nullable), `result_verified` (bool, set by the person only: the agent cannot set it)
+- `status` (Decided 2026-12-13, merge of the CDC and the mock-ups): `todo` (À faire) | `running` (En cours) | `needs_decision` (Attend ma décision) | `blocked` (Bloquée) | `done` (Terminée) | `failed` (Échouée). `failed` stays so a failure is never dressed up as a block.
+- Background work (CDC §3.5): a result says whether it is ready, delayed or blocked, with an estimate only when justified; the agent never claims to be working when nothing runs.
+- When blocked, the agent may go on with independent parts (CDC §3.4) and says which.
 
 **authorisation**
 - `mission_id`, `capability` (ex. `calendar.write`, `reminder.create`; list Open), `scope` (JSON), `granted_at`, `revoked_at`
@@ -117,7 +125,7 @@ Prefix `tdah_`, listed and usable for the TDAH profile only.
 | `set_next_action` | sets the next action with its reason |
 | `upsert_project` | creates or changes a project |
 | `create_mission` | creates a mission in `needs_decision`: it starts only when the person grants its authorisations in the app |
-| `report_mission_status` | `running`, `needs_decision`, `blocked`, `done` (with result) or `failed`, always with a reason |
+| `report_mission_status` | any status of §4 except `todo`, always with a reason; `done` carries the result |
 | `list_items`, `list_projects`, `get_mission` | read |
 | `undo(change_group_id)` | undo a group of changes |
 
@@ -169,18 +177,24 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 
 Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHORISED`) / 409.
 
-## 7. Screens (no mock-ups yet)
+## 7. Screens
+
+Mock-ups (Claude Design, 2026-12-13): `~/Developer/tdah/project/` — concept board (`Main.dc.html`: palette, type, state chips, components) and screens 1 to 7. They follow this section; where they differ, this section records the decision.
 
 Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13). The content of each screen below is a Proposal.
 
 1. **Now**: one next action and its reason; buttons do / delegate / postpone / group / abandon; a capture button (text, voice, photo) always reachable.
 2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through the chat (§3.1), shows a receipt of what was kept or made.
-3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable.
+3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable. Decided 2026-12-13: the **list** view is the default (`Vue-ensemble-liste`); the zoomable "map" view is an optional display mode, after trials.
 4. **Project / mission**: goal, limits, authorisations (grant / revoke), status with reason, result and "verified" check.
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
 
-Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's. Mock-ups come before any screen is built. Open: the design itself, dark mode, voice capture UX.
+Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action only, Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
+
+Offline (mock-ups): gestures that need the agent (ex. Delegate) are disabled, not faked.
+
+Still to mock up (requested 2026-12-13): uncertain date and overload triage on Now; idea exploration and real-project steps; a calendar action with phone confirmation and the missing-access case; a "My data" screen (export, deletion, AI providers).
 
 ## 8. Notifications
 
