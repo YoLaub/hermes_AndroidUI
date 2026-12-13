@@ -121,8 +121,13 @@ def test_grouping_creates_the_group_once_and_can_be_undone(tools):
     items = call(tools, "tdah_list_items")["items"]
     assert len({i["group_id"] for i in items}) == 1 and receipt["rows"] == 3
     c = new_item(tools, title="Mutuelle")
-    call(tools, "tdah_group_items", item_ids=[c], group_id=items[0]["group_id"])
+    reuse = call(tools, "tdah_group_items", item_ids=[c], group_id=items[0]["group_id"])
     assert len({i["group_id"] for i in call(tools, "tdah_list_items")["items"]}) == 1
+    assert len(call(tools, "tdah_list_groups")["groups"]) == 1 and reuse["rows"] == 1
+    call(tools, "tdah_undo", change_group_id=reuse["change_group_id"])
+    assert tools.store.get("item", c)["group_id"] is None
+    assert len(call(tools, "tdah_list_groups")["groups"]) == 1
+    assert error_of(tools, "tdah_group_items", item_ids=[c], group_id="missing").code == "TDAH_NOT_FOUND"
 
 
 def test_the_agent_lists_the_groups_to_pick_an_existing_one(tools):
@@ -178,3 +183,4 @@ def test_undoing_a_grouping_restores_every_item(tools):
     receipt = call(tools, "tdah_group_items", item_ids=[a, b], group_name="Paperasse santé")
     call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
     assert {i["group_id"] for i in call(tools, "tdah_list_items")["items"]} == {None}
+    assert call(tools, "tdah_list_groups") == {"groups": []}
