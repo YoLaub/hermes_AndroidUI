@@ -37,5 +37,8 @@ fun appCommandOf(text: String, known: List<CommandInfo>): AppCommand? {
     }
 }
 
-/** The suggestions worth offering: only commands the app actually runs. */
-fun commandsTheAppRuns(all: List<CommandInfo>): List<CommandInfo> = all.filter { it.bareName() in RUN_BY_APP }
+/** The suggestions worth offering: only commands the app actually runs, each once and written with its slash. */
+fun commandsTheAppRuns(all: List<CommandInfo>): List<CommandInfo> =
+    all.filter { it.bareName() in RUN_BY_APP }
+        .distinctBy { it.bareName() }
+        .map { it.copy(name = "/" + it.bareName()) }

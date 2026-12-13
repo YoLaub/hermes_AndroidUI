@@ -37,6 +37,12 @@ class AppCommandTest {
     @Test
     fun `suggestions only offer what the app can run`() {
         val offered = commandsTheAppRuns(known + CommandInfo(name = "/goal", description = "") + CommandInfo(name = "/restart", description = ""))
-        assertEquals(listOf("new", "/undo", "/retry", "/stop", "/title", "/goal", "/restart"), offered.map { it.name })
+        assertEquals(listOf("/new", "/undo", "/retry", "/stop", "/title", "/goal", "/restart"), offered.map { it.name })
+    }
+
+    @Test
+    fun `a command listed by the server and by the app is offered once, with its slash`() {
+        val both = listOf(CommandInfo(name = "goal", description = "server"), CommandInfo(name = "/goal", description = "app"))
+        assertEquals(listOf("/goal"), commandsTheAppRuns(both).map { it.name })
     }
 }
