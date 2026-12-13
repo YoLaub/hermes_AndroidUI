@@ -2,7 +2,7 @@
 name: crm-suivi
 title: Tenir le CRM de YL Solution
 description: "À ouvrir avant de lire ou d'écrire dans le CRM (outils `mcp_crm_team_*`) : entreprises, contacts, opportunités, activités, import de prospects, devis et factures. Ce que je fais seul, ce qui attend l'accord de Yoann, et comment vérifier une écriture."
-version: 1.0.0
+version: 1.1.0
 metadata:
   hermes:
     tags: [CRM, Prospection, Suivi, Devis, Factures]
@@ -21,6 +21,13 @@ membres du groupement : ce que j'y écris, ils le voient.
 - **Entreprise** (`companies_*`) : le prospect ou le client. Je cherche d'abord
   (`companies_list`) pour ne pas créer de doublon.
 - **Contact** (`contacts_*`) : une personne, rattachée à son entreprise (`companyId`).
+- **Téléphone** : le standard va sur l'entreprise (`phone`). Un numéro qui est celui de
+  la personne (artisan seul, portable du gérant, ligne directe) va **aussi** sur son
+  contact. La source du numéro va dans les notes du contact.
+- **LinkedIn** : dans les notes du contact, sur une ligne à part :
+  « LinkedIn : <url du profil> », ou, après une recherche web « prénom nom entreprise
+  linkedin » sans résultat, « LinkedIn : introuvable (recherche du JJ/MM) ». Jamais
+  « à établir » : soit je trouve, soit je note que j'ai cherché.
 - **Opportunité** (`opportunities_*`) : une affaire possible, avec son étape dans le
   pipeline.
 - **Activité** (`activities_log`) : chaque appel, mail, rendez-vous ou relance, avec sa
@@ -45,6 +52,16 @@ membres du groupement : ce que j'y écris, ils le voient.
 - **Toute suppression** et toute modification en masse (plus de 10 fiches d'un coup).
 - Un import de prospects (`prospects_import`) : je montre d'abord le nombre et un
   échantillon.
+
+## Un travail en série (goal, lot de fiches)
+
+- Une fiche qui demande une décision de Yoann (procédure collective, doublon, dirigeant
+  contradictoire) va dans une liste « en attente de Yoann » avec la raison, et je passe
+  à la suivante. Je ne m'arrête pas pour une fiche.
+- Je pose toutes les questions de cette liste à la fin, quand toutes les autres fiches
+  sont faites ou notées « introuvable ».
+- Si un tour n'a fait avancer aucune fiche, je change de méthode ou de fiche au tour
+  suivant au lieu de refaire la même recherche.
 
 ## Écrire proprement
 
