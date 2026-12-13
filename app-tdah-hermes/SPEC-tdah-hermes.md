@@ -45,8 +45,7 @@ Same pattern as Budget (Decided on 2026-12-12: built inside `hermes-android` for
 ```
 Person (text, voice, photo; mission authorisations; export / deletion)
   -> Android app :tdah  (next action, deadlines, states; read cache only)
-       |-- chat ------> AgentChannel (interface, §3.1)
-       |                  v1 implementation: Hermes WebUI, TDAH profile
+       |-- chat ------> Hermes WebUI, profile tdah (TdahClient on :hermes-core, §3.1)
        '-- data ------> relay mobile-relay, module tdah_*.py, base tdah.db
                           read API /api/tdah/*, dedicated TDAH token
 Hermes, TDAH profile
@@ -66,39 +65,11 @@ Decisions carried from Budget (Proposal for TDAH, to confirm):
 
 **Decided 2026-12-13**: the `tdah` profile gets **only the relay's `tdah_*` tools**; Hermes' other tools (terminal, files, etc.) are switched off for it, so every action it takes goes through the relay's check (§5.2). Open: whether read-only web access is added. Consequence: digital project missions are narrower at first.
 
-### 3.1 AgentChannel: the chat behind an interface
+### 3.1 Chat: reuse the Budget pattern, no new architecture here
 
-Decided 2026-12-12: the screens never talk to the WebUI or the relay directly. They talk to one interface, so the transport can change later (a private, WebUI-less version is planned where the relay talks to Hermes) without touching the screens.
+Decided 2026-12-13: **this repo's architecture is not changed.** The chat building blocks are already shared in `:hermes-core` (WebUI models, SSE stream client, auth interceptor, secret storage). Each app adds only a small client pinned to its profile: Budget has `budget/agent/MarioClient.kt`. TDAH does the same with a `TdahClient` in `:tdah`, built on `:hermes-core` as it is.
 
-Decided 2026-12-13: it lives in `:hermes-core`, so Budget can adopt it later and the future WebUI-less repo can take it as is. Budget is not changed for now. Shape (Proposal):
-
-```kotlin
-interface AgentChannel {
-    suspend fun openConversation(): ConversationId          // new or resumed session
-    suspend fun attach(conversation: ConversationId, file: LocalFile): AttachmentRef
-    suspend fun send(conversation: ConversationId, text: String, attachments: List<AttachmentRef>): TurnId
-    fun events(turn: TurnId): Flow<AgentEvent>              // streamed until Done or Failed
-    suspend fun answerClarify(turn: TurnId, requestId: String, choice: String)
-    suspend fun answerApproval(turn: TurnId, requestId: String, approved: Boolean)
-    suspend fun cancel(turn: TurnId)
-}
-
-sealed interface AgentEvent {
-    data class Token(val text: String)
-    data class Reasoning(val text: String)
-    data class ToolStarted(val name: String, val preview: String?)
-    data class ToolFinished(val name: String, val ok: Boolean, val durationMs: Long?)
-    data class Clarify(val requestId: String, val question: String, val choices: List<String>)
-    data class Approval(val requestId: String, val summary: String)
-    data class Attachment(val url: String, val mime: String)
-    data object Done
-    data class Failed(val reason: ChannelFailure)          // Unreachable, Unauthorized, AgentError, Cancelled
-}
-```
-
-- v1 implementation `WebUiAgentChannel`: the same calls as `budget/agent/MarioClient.kt` (`/api/session/new`, `/api/upload`, `/api/chat/start`, SSE stream, `/api/clarify/respond`, `/api/approval/respond`, `/api/chat/cancel`), pinned to the TDAH profile.
-- `Failed(Unreachable)` drives the degraded mode (§9). A test double `FakeAgentChannel` drives all screen-state tests.
-- Mapping the existing `HermesSseEvent` onto `AgentEvent` is a pure function, tested first.
+No `AgentChannel` interface in this repo: the abstraction that hides the transport (WebUI today, relay-to-Hermes later) belongs to the future private WebUI-less repo, where it will be designed with the new architecture.
 
 ## 4. Data model (Proposal)
 
@@ -203,7 +174,7 @@ Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHOR
 Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13). The content of each screen below is a Proposal.
 
 1. **Now**: one next action and its reason; buttons do / delegate / postpone / group / abandon; a capture button (text, voice, photo) always reachable.
-2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through `AgentChannel`, shows a receipt of what was kept or made.
+2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through the chat (§3.1), shows a receipt of what was kept or made.
 3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable.
 4. **Project / mission**: goal, limits, authorisations (grant / revoke), status with reason, result and "verified" check.
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
@@ -239,7 +210,7 @@ Scenario 5 needs several users; the Budget-style single-relay setup does not tes
 
 ## 12. Open decisions
 
-Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history, `AgentChannel` in `:hermes-core`. First project type: confirmed as chosen during trials.
+Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history; chat reuses the Budget pattern, no change to this repo's architecture (`AgentChannel` deferred to the private repo). First project type: confirmed as chosen during trials.
 
 Still open:
 
@@ -259,7 +230,7 @@ Approved stages (Decided): examine and test the existing on an isolated trial; b
 
 Steps for stage 2, each in TDD:
 
-1. `AgentChannel` interface, `HermesSseEvent` -> `AgentEvent` mapping, `WebUiAgentChannel`, fake for tests.
+1. `TdahClient` in `:tdah` on the `MarioClient` model, pinned to the `tdah` profile.
 2. Relay: `tdah.db` schema, `change_log`, undo.
 3. Relay: capture and item tools, triage route, `/home`.
 4. Mock-ups of the TDAH design (own identity), validated before screens are built.
