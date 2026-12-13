@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +103,7 @@ fun NowScreen(
                         next != null && item != null -> ActionCard(next, item, today, busy = state.busy,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
+                            onGroup = { onAskAgent(NowText.groupRequest(item)) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
@@ -134,7 +136,7 @@ private sealed interface Sheet {
 @Composable
 private fun ActionCard(
     next: NextAction, item: Item, today: LocalDate, busy: Boolean,
-    onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onOther: () -> Unit,
+    onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onGroup: () -> Unit, onOther: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
@@ -165,6 +167,7 @@ private fun ActionCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gesture("Reporter", Icons.Outlined.Schedule, !busy, onPostpone, Modifier.weight(1f))
+            Gesture("Regrouper", Icons.Outlined.Workspaces, !busy, onGroup, Modifier.weight(1f))
             Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, !busy, onAbandon, Modifier.weight(1f))
         }
         OutlinedButton(
