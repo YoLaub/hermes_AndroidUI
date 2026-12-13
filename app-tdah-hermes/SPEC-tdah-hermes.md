@@ -166,9 +166,10 @@ Reuse `INVALID_ARGUMENTS` and `PROFILE_DENIED` from `MOBILE_CONTROL_SPEC.md`. Ad
 
 Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only these routes and can be revoked (same model as the Budget token, SHA-256 fingerprint stored).
 
-- `GET /home`: current next action with reason, count of items to triage, nearest deadlines, missions needing a decision.
+- `GET /home`: current next action with its item and reason, `to_triage` (captures still `new`), `deadlines` (the 5 nearest open dated items, late ones first), `uncertain_deadlines` (open items with `due_hint`). Built 2026-12-13. Missions needing a decision are added with missions (step 6).
+- `POST /app-token` (relay admin only): issues the app token; a new one revokes the old.
 - `GET /captures?status=`, `GET /items?kind=&state=&project=`, `GET /deadlines?days=`
-- `POST /items/:id/state` (`{state, reason, postponed_until?}`): direct triage by the person (`actor = user`, undoable). Exception to read-only, like classifying an operation in Budget.
+- `POST /items/:id/state` (`{state, reason?, postponed_until?}`, built 2026-12-13): direct triage by the person (`actor = user`, undoable). Exception to read-only, like classifying an operation in Budget.
 - `GET /projects`, `GET /projects/:id`, `GET /missions/:id`
 - `POST /missions/:id/authorisations`, `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only).
 - `POST /missions/:id/verify` (`{verified: bool, note?}`): the person checks a result.

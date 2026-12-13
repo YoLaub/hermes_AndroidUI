@@ -104,8 +104,6 @@ class UpdateItem(Args):
     @model_validator(mode="after")
     def _rules(self):
         _no_invented_date(self)
-        if self.state in ("postponed", "abandoned") and not (self.state_reason or "").strip():
-            raise ValueError(f"give a short state_reason when the item is {self.state}")
         return self
 
 
@@ -250,6 +248,9 @@ class TdahTools:
         return self._write([Op.insert("item", values)], f"{args.kind} created")
 
     def _update_item(self, args: UpdateItem) -> dict:
+        # The agent always explains a postpone or an abandon; for the person the reason is optional (decided 2026-12-12).
+        if self.actor == ACTOR and args.state in ("postponed", "abandoned") and not (args.state_reason or "").strip():
+            raise TdahError("INVALID_ARGUMENTS", f"give a short state_reason when the item is {args.state}")
         self._require("item", args.id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
         return self._write([Op.update("item", args.id, values)], "item updated")
@@ -293,6 +294,11 @@ class TdahTools:
 
 
 _instances: dict[str, TdahTools] = {}
+
+
+def tools_for(actor: str) -> TdahTools:
+    """The tools on the default file, writing as `actor` (the app writes as `user`)."""
+    return TdahTools(default_tools().store, actor=actor)
 
 
 def default_tools() -> TdahTools:
