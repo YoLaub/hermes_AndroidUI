@@ -3,6 +3,7 @@ package com.example.hermes.tdah.offline
 import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.OverviewState
 import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.agent.TdahClient
 import com.example.hermes.tdah.data.Item
 import java.time.Instant
 import java.time.ZoneId
@@ -29,8 +30,40 @@ fun NowState.failed(problem: Problem, cached: Snapshot<NowData>?): NowState {
 /** Done, Postpone, Abandon: the relay writes them. */
 val NowState.canTriage: Boolean get() = !busy && !offline
 
-/** Triage together, choose another, ask for the next action: the agent works through the relay. */
-val NowState.canAskAgent: Boolean get() = !offline
+/** Triage together, choose another, ask for the next action: the agent works through the WebUI and the relay. */
+val NowState.canAskAgent: Boolean get() = !offline && !agentDown
+
+/** Under an agent gesture turned off: why. The relay being down says more, so it wins. */
+val NowState.agentOffReason: String?
+    get() = when {
+        offline -> OfflineText.GESTURES_OFF
+        agentDown -> OfflineText.AGENT_OFF
+        else -> null
+    }
+
+/** The banner of the Now screen, if something cannot be reached. */
+val NowState.banner: Banner?
+    get() = when {
+        offline -> Banner(OfflineText.NOW_TITLE, OfflineText.NOW_BODY, syncedAt)
+        agentDown -> Banner(OfflineText.AGENT_TITLE, OfflineText.NOW_AGENT_BODY, null)
+        else -> null
+    }
+
+/** What a banner says; [syncedAt] adds the time of the data kept on the phone. */
+data class Banner(val title: String, val body: String, val syncedAt: Long?)
+
+/**
+ * A failure of the network kind: nothing answered (no route, refused, timeout) or the server behind the proxy is down
+ * (5xx). A rejection (401, other 4xx) or a bug is not "unreachable": it is reported as an error, not hidden.
+ */
+object Unreachable {
+    fun of(error: Throwable): Boolean = when (error) {
+        is TdahClient.HttpFailure -> error.code >= 500
+        is java.net.SocketException, is java.net.UnknownHostException, is java.net.SocketTimeoutException,
+        is java.io.InterruptedIOException, is javax.net.ssl.SSLException -> true
+        else -> false
+    }
+}
 
 fun OverviewState.loaded(items: List<Item>, at: Long): OverviewState =
     copy(loading = false, items = items, problem = null, syncedAt = at, offline = false)
@@ -51,6 +84,17 @@ object OfflineText {
     /** Next to a disabled gesture: why, and when it comes back. */
     const val GESTURES_OFF = "Indisponible hors ligne : ça revient avec le réseau."
     const val CHAT_OFF = "L’agent est injoignable hors ligne. Ton texte reste ici."
+    const val AGENT_TITLE = "Agent injoignable"
+    const val NOW_AGENT_BODY = "Faire, Reporter et Abandonner marchent. Ce qui passe par l’agent attend qu’il réponde."
+    const val CHAT_AGENT_BODY = "Ton texte reste ici, rien n’est envoyé tant qu’il ne répond pas."
+    const val AGENT_OFF = "Indisponible tant que l’agent ne répond pas."
+
+    /** The banner of the Agent tab: the relay down (no network) says more than the agent down, so it wins. */
+    fun chatBanner(relayDown: Boolean, agentDown: Boolean): Banner? = when {
+        relayDown -> Banner(NOW_TITLE, CHAT_OFF, null)
+        agentDown -> Banner(AGENT_TITLE, CHAT_AGENT_BODY, null)
+        else -> null
+    }
 
     private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
     private val clock = DateTimeFormatter.ofPattern("HH:mm")

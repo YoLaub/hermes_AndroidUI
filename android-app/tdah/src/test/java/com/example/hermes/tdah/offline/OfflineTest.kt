@@ -112,4 +112,49 @@ class OfflineTest {
         assertEquals("Dernière mise à jour hier à 23:40", OfflineText.lastSync(at(13, 23, 40), now, zone))
         assertEquals("Dernière mise à jour le 2 déc. à 08:00", OfflineText.lastSync(at(2, 8, 0), now, zone))
     }
+
+    // The WebUI (the agent) can be down while the relay is up: separate flag, only agent gestures go off.
+
+    @Test
+    fun agentDownRelayUp_triageStaysAndAgentGesturesGoOff() {
+        val state = NowState().loaded(fresh, at = 1).copy(agentDown = true)
+        assertTrue(state.canTriage)
+        assertFalse(state.canAskAgent)
+        assertEquals(OfflineText.AGENT_OFF, state.agentOffReason)
+        assertEquals(Banner(OfflineText.AGENT_TITLE, OfflineText.NOW_AGENT_BODY, null), state.banner)
+    }
+
+    @Test
+    fun relayDownWinsOverAgentDown_onNow() {
+        val state = NowState().failed(Problem.Network, cached = older).copy(agentDown = true)
+        assertEquals(Banner(OfflineText.NOW_TITLE, OfflineText.NOW_BODY, 100L), state.banner)
+        assertEquals(OfflineText.GESTURES_OFF, state.agentOffReason)
+    }
+
+    @Test
+    fun allReachable_noBannerNoReason() {
+        val state = NowState().loaded(fresh, at = 1)
+        assertNull(state.banner)
+        assertNull(state.agentOffReason)
+    }
+
+    @Test
+    fun theChatSaysWhichSideCannotBeReached() {
+        assertNull(OfflineText.chatBanner(relayDown = false, agentDown = false))
+        assertEquals(OfflineText.AGENT_TITLE, OfflineText.chatBanner(relayDown = false, agentDown = true)?.title)
+        assertEquals(OfflineText.NOW_TITLE, OfflineText.chatBanner(relayDown = true, agentDown = true)?.title)
+        assertEquals(OfflineText.NOW_TITLE, OfflineText.chatBanner(relayDown = true, agentDown = false)?.title)
+    }
+
+    @Test
+    fun onlyANetworkKindOfFailureMeansTheAgentCannotBeReached() {
+        assertTrue(Unreachable.of(java.net.UnknownHostException("hermes")))
+        assertTrue(Unreachable.of(java.net.ConnectException("refused")))
+        assertTrue(Unreachable.of(java.net.SocketTimeoutException("slow")))
+        assertTrue(Unreachable.of(com.example.hermes.tdah.agent.TdahClient.HttpFailure(502)))
+        assertFalse(Unreachable.of(com.example.hermes.tdah.agent.TdahClient.HttpFailure(401)))
+        assertFalse(Unreachable.of(com.example.hermes.tdah.agent.TdahClient.HttpFailure(404)))
+        assertFalse(Unreachable.of(java.io.IOException("no stream id")))
+        assertFalse(Unreachable.of(IllegalStateException("bug")))
+    }
 }

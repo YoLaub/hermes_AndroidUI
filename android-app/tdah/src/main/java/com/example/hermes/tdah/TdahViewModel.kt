@@ -44,10 +44,13 @@ enum class Problem { NoToken, TokenRejected, Network }
 /** A short message after the person's own action, with the receipt to undo it. */
 data class Toast(val text: String, val changeGroupId: String? = null)
 
-/** [syncedAt]: when [home] was read from the relay (epoch millis); [offline]: the relay is unreachable, shown read-only. */
+/**
+ * [syncedAt]: when [home] was read from the relay (epoch millis); [offline]: the relay is unreachable, shown read-only;
+ * [agentDown]: the WebUI (the agent) is unreachable while the relay may be up.
+ */
 data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
                     val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
-                    val syncedAt: Long? = null, val offline: Boolean = false)
+                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
 
 data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null,
                          val syncedAt: Long? = null, val offline: Boolean = false)
