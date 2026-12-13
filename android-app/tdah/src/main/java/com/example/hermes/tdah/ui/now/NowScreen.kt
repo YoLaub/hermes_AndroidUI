@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,6 +111,7 @@ fun NowScreen(
                             askOff = state.agentOffReason, offline = state.offline,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
+                            onGroup = { onAskAgent(NowText.groupRequest(item)) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
@@ -142,7 +144,7 @@ private sealed interface Sheet {
 @Composable
 private fun ActionCard(
     next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
-    onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onOther: () -> Unit,
+    onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onGroup: () -> Unit, onOther: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
@@ -173,6 +175,8 @@ private fun ActionCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gesture("Reporter", Icons.Outlined.Schedule, canTriage, onPostpone, Modifier.weight(1f))
+            // Regrouper asks the agent: off with it, like "En choisir une autre".
+            Gesture("Regrouper", Icons.Outlined.Workspaces, askOff == null, onGroup, Modifier.weight(1f))
             Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canTriage, onAbandon, Modifier.weight(1f))
         }
         if (offline) OfflineReason()

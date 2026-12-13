@@ -53,8 +53,10 @@ data class NowState(val loading: Boolean = true, val home: Home? = null, val pro
                     val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
                     val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
 
+/** [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot. */
 data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null,
-                         val syncedAt: Long? = null, val offline: Boolean = false)
+                         val syncedAt: Long? = null, val offline: Boolean = false,
+                         val groups: Map<String, String> = emptyMap())
 
 /** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
 class TdahViewModel(app: Application) : AndroidViewModel(app) {
@@ -213,11 +215,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: run { _overview.value = OverviewState(loading = false, problem = Problem.NoToken); return }
         _overview.update { it.copy(loading = it.items.isEmpty(), problem = null) }
         viewModelScope.launch {
-            runCatching { relay.items() }
-                .onSuccess { items ->
+            runCatching {
+                // Groups only add a detail: without them (or on a relay without the route) the list still shows.
+                val groups = runCatching { relay.groups().associate { it.id to it.name } }.getOrDefault(emptyMap())
+                relay.items() to groups
+            }
+                .onSuccess { (items, groups) ->
                     val snapshot = Snapshot(items, System.currentTimeMillis())
                     _relayDown.value = false
-                    _overview.update { it.loaded(items, snapshot.savedAt) }
+                    _overview.update { it.loaded(items, snapshot.savedAt).copy(groups = groups) }
                     keep { snapshots.saveOverview(snapshot) }
                 }
                 .onFailure { e ->

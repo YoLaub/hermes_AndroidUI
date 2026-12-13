@@ -56,4 +56,10 @@ class NowTextTest {
         assertEquals(false, NowText.stillToDo(listOf(open("idea"), open("task", "done"))))
         assertEquals(true, NowText.stillToDo(listOf(open("idea"), open("task"))))
     }
+
+    @Test
+    fun theGroupGestureAsksTheAgentNamingTheItem() {
+        assertEquals("Regroupe « Changer les pneus » avec ce qui va ensemble.",
+            NowText.groupRequest(item().copy(title = "Changer les pneus")))
+    }
 }

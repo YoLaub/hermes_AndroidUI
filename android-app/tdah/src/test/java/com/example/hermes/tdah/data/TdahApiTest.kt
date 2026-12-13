@@ -79,11 +79,21 @@ class TdahApiTest {
     @Test
     fun changesSinceAMomentForReceipts() = runTest {
         relay.reply = 200 to """{"changes":[{"change_group_id":"g1","actor":"agent","created_at":"t","undone":false,
-            "counts":{"item":{"insert":2}},"titles":["Garage","Semis"]}]}"""
+            "counts":{"item":{"insert":2}},"titles":["Garage","Semis"],"groups":["Maison"]}]}"""
         val change = api.changes(since = "2026-12-13T10:00:00").single()
         assertTrue(relay.seen.single().first.startsWith("GET /api/tdah/changes?since=2026-12-13T10"))
         assertEquals(mapOf("item" to mapOf("insert" to 2)), change.counts)
         assertEquals(listOf("Garage", "Semis"), change.titles)
+        assertEquals(listOf("Maison"), change.groups)
+    }
+
+    @Test
+    fun groupsByIdAndName() = runTest {
+        relay.reply = 200 to """{"groups":[{"id":"g1","name":"Garage","created_at":"x","updated_at":"x"}]}"""
+        val group = api.groups().single()
+        assertEquals("GET /api/tdah/groups", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals("g1" to "Garage", group.id to group.name)
     }
 
     @Test

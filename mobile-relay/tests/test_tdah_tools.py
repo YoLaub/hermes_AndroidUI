@@ -197,6 +197,19 @@ def test_the_agent_lists_the_groups_to_pick_an_existing_one(tools):
     assert error_of(tools, "tdah_list_groups", profile="john").code == "PROFILE_DENIED"
 
 
+def test_a_grouping_receipt_names_the_group_new_or_existing_even_once_undone(tools):
+    a, b = new_item(tools), new_item(tools, title="Mutuelle")
+    first = call(tools, "tdah_group_items", item_ids=[a], group_name="Paperasse santé")
+    group_id = call(tools, "tdah_list_items")["items"][0]["group_id"]
+    second = call(tools, "tdah_group_items", item_ids=[b], group_id=group_id)
+    call(tools, "tdah_undo", change_group_id=second["change_group_id"])
+    by_id = {g["change_group_id"]: g for g in tools.store.change_groups()}
+    assert by_id[first["change_group_id"]]["groups"] == ["Paperasse santé"]
+    assert by_id[second["change_group_id"]]["groups"] == ["Paperasse santé"]
+    created = [g for g in by_id.values() if g["counts"].get("item") == {"insert": 1}]
+    assert all(g["groups"] == [] for g in created)
+
+
 def test_grouping_needs_exactly_one_of_name_or_group(tools):
     a = new_item(tools)
     assert error_of(tools, "tdah_group_items", item_ids=[a]).code == "INVALID_ARGUMENTS"

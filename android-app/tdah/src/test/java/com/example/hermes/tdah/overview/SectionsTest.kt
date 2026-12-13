@@ -10,8 +10,9 @@ class SectionsTest {
     private val sunday = LocalDate.of(2026, 12, 13)
 
     private fun item(title: String, state: String = "open", due: String? = null, reason: String? = null,
-                     until: String? = null, kind: String = "task") =
-        Item(id = title, kind = kind, title = title, dueAt = due, state = state, stateReason = reason, postponedUntil = until)
+                     until: String? = null, kind: String = "task", group: String? = null) =
+        Item(id = title, kind = kind, title = title, dueAt = due, state = state, stateReason = reason,
+            postponedUntil = until, groupId = group)
 
     @Test
     fun statesComeInAFixedOrderAndEmptyOnesAreLeftOut() {
@@ -45,6 +46,19 @@ class SectionsTest {
         assertEquals(listOf("garage"), sections[0].rows.map { it.title })
         assertEquals(listOf("semis"), sections[1].rows.map { it.title })
         assertEquals(listOf("x", "vieille idée"), sections[2].rows.map { it.title })
+    }
+
+    @Test
+    fun aGroupedItemSaysItsGroupAfterItsOtherDetail() {
+        val groups = mapOf("g1" to "Garage")
+        val rows = Sections.of(listOf(item("pneus", due = "2026-12-15", group = "g1"), item("vidange", group = "g1"),
+            item("x", "abandoned", reason = "Plus utile", group = "g1"), item("seul"), item("perdu", group = "g9")),
+            sunday, groups = groups).flatMap { it.rows }.associate { it.title to it.detail }
+        assertEquals("Mardi 15 · Groupe : Garage", rows["pneus"])
+        assertEquals("Groupe : Garage", rows["vidange"])
+        assertEquals("Raison : plus utile · Groupe : Garage", rows["x"])
+        assertEquals(null, rows["seul"])
+        assertEquals(null, rows["perdu"])
     }
 
     @Test
