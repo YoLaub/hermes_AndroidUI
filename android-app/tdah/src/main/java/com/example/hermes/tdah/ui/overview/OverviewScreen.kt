@@ -34,7 +34,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.hermes.tdah.OverviewState
 import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.overview.Sections
+import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.now.CaptureButton
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
@@ -55,7 +57,9 @@ private val looks = mapOf(
 @Composable
 fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit) {
     val today = remember { LocalDate.now() }
-    val sections = remember(state.items, state.groups) { Sections.of(state.items, today, state.groups) }
+    val sections = remember(state.items, state.offline, state.groups) {
+        Sections.of(state.items, today, state.offline, state.groups)
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -63,6 +67,9 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Text("Vue d’ensemble", style = TdahType.PageTitle) }
+            if (state.offline) item {
+                OfflineBanner(OfflineText.OVERVIEW_TITLE, OfflineText.OVERVIEW_BODY, state.syncedAt, onRetry)
+            }
             when {
                 state.loading -> item { CircularProgressIndicator(color = TdahColors.Accent) }
                 state.problem != null -> item {

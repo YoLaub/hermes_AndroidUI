@@ -53,11 +53,22 @@ class SectionsTest {
         val groups = mapOf("g1" to "Garage")
         val rows = Sections.of(listOf(item("pneus", due = "2026-12-15", group = "g1"), item("vidange", group = "g1"),
             item("x", "abandoned", reason = "Plus utile", group = "g1"), item("seul"), item("perdu", group = "g9")),
-            sunday, groups).flatMap { it.rows }.associate { it.title to it.detail }
+            sunday, groups = groups).flatMap { it.rows }.associate { it.title to it.detail }
         assertEquals("Mardi 15 · Groupe : Garage", rows["pneus"])
         assertEquals("Groupe : Garage", rows["vidange"])
         assertEquals("Raison : plus utile · Groupe : Garage", rows["x"])
         assertEquals(null, rows["seul"])
         assertEquals(null, rows["perdu"])
+    }
+
+    @Test
+    fun offlineADelegatedItemIsOnlyItsLastKnownState() {
+        val items = listOf(
+            Item(id = "a", kind = "task", title = "Comparer", state = "delegated", delegatedTo = "l’agent"),
+            Item(id = "b", kind = "task", title = "Photos", state = "delegated"),
+        )
+        assertEquals(listOf("l’agent", null), Sections.of(items, sunday).single().rows.map { it.detail })
+        assertEquals(listOf("Dernier état connu : confié à l’agent", "Dernier état connu : délégué"),
+            Sections.of(items, sunday, offline = true).single().rows.map { it.detail })
     }
 }

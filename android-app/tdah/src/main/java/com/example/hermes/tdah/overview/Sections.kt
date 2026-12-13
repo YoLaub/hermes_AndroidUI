@@ -18,17 +18,20 @@ object Sections {
     private val order = linkedMapOf("open" to "À faire", IDEAS to "Idées", "delegated" to "Délégué",
         "postponed" to "Reporté", "done" to "Fait", "abandoned" to "Abandonné")
 
-    /** [groups]: group id -> name; a grouped item's row says its group (an unknown group id says nothing). */
-    fun of(items: List<Item>, today: LocalDate, groups: Map<String, String> = emptyMap()): List<Section> =
-        order.mapNotNull { (key, title) ->
-            val inSection = items.filter { sectionOf(it) == key }
-            if (inSection.isEmpty()) null
-            else Section(key, title, sorted(key, inSection).map { Row(it.id, it.title, withGroup(it, today, groups)) })
-        }
+    /**
+     * [offline]: the list comes from the phone, so a delegated item is only its last known state (spec §9).
+     * [groups]: group id -> name; a grouped item's row says its group (an unknown group id says nothing).
+     */
+    fun of(items: List<Item>, today: LocalDate, offline: Boolean = false, groups: Map<String, String> = emptyMap()):
+        List<Section> = order.mapNotNull { (key, title) ->
+        val inSection = items.filter { sectionOf(it) == key }
+        if (inSection.isEmpty()) null
+        else Section(key, title, sorted(key, inSection).map { Row(it.id, it.title, withGroup(it, today, offline, groups)) })
+    }
 
-    private fun withGroup(item: Item, today: LocalDate, groups: Map<String, String>): String? {
+    private fun withGroup(item: Item, today: LocalDate, offline: Boolean, groups: Map<String, String>): String? {
         val group = item.groupId?.let(groups::get)?.let { "Groupe : $it" }
-        return listOfNotNull(detail(item, today), group).joinToString(" · ").ifEmpty { null }
+        return listOfNotNull(detail(item, today, offline), group).joinToString(" · ").ifEmpty { null }
     }
 
     private fun sectionOf(item: Item): String =
@@ -37,7 +40,7 @@ object Sections {
     private fun sorted(state: String, items: List<Item>): List<Item> =
         if (state == "open") items.sortedWith(compareBy<Item> { it.dueAt == null }.thenBy { it.dueAt }) else items
 
-    private fun detail(item: Item, today: LocalDate): String? {
+    private fun detail(item: Item, today: LocalDate, offline: Boolean): String? {
         val reason = item.stateReason?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.lowercase() }
         return when (item.state) {
             "open" -> when {
@@ -50,7 +53,8 @@ object Sections {
                 listOfNotNull(day?.let { "Reporté à $it" } ?: "Reporté", reason).joinToString(" · ")
             }
             "abandoned" -> reason?.let { "Raison : $it" }
-            "delegated" -> item.delegatedTo
+            "delegated" -> if (!offline) item.delegatedTo
+                else "Dernier état connu : " + (item.delegatedTo?.let { "confié à $it" } ?: "délégué")
             else -> null
         }
     }
