@@ -1,0 +1,335 @@
+"""TDAH storage for the TDAH copilot app (SPEC-tdah-hermes §4).
+
+Its own SQLite file, separate from the relay and budget databases. Every write goes through `apply`, which records
+each row's before/after in change_log under one change_group_id, so the whole group can be undone; change_log is
+kept 90 days. Captures and items are never deleted by a write: abandoning is a state (CDC §1.3).
+
+The write/undo engine follows budget_store.py; it is copied rather than shared so the Budget module stays untouched
+(decided 2026-12-13: no architecture change in this repo).
+"""
+import json
+import os
+import sqlite3
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
+
+TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
+
+ACTORS = ("user", "agent")
+CHANGE_LOG_RETENTION = timedelta(days=90)
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS capture (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL CHECK (source IN ('text', 'voice', 'photo')),
+    raw_text TEXT NOT NULL DEFAULT '',
+    file_ref TEXT CHECK (file_ref IS NULL OR source = 'photo'),
+    received_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'processed', 'kept')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS item_group (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS item (
+    id TEXT PRIMARY KEY,
+    capture_id TEXT REFERENCES capture(id),
+    kind TEXT NOT NULL CHECK (kind IN ('task', 'deadline', 'thought', 'idea')),
+    title TEXT NOT NULL CHECK (length(title) > 0),
+    note TEXT NOT NULL DEFAULT '',
+    due_at TEXT,
+    due_uncertain INTEGER NOT NULL DEFAULT 0 CHECK (due_uncertain IN (0, 1)),
+    due_hint TEXT,
+    group_id TEXT REFERENCES item_group(id),
+    state TEXT NOT NULL DEFAULT 'open'
+        CHECK (state IN ('open', 'done', 'delegated', 'postponed', 'abandoned')),
+    state_reason TEXT,
+    postponed_until TEXT,
+    delegated_to TEXT,
+    source TEXT NOT NULL CHECK (source IN ('user', 'agent')),
+    review_hint TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (due_uncertain = 0 OR due_at IS NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_item_state ON item (state);
+CREATE TABLE IF NOT EXISTS next_action (
+    id TEXT PRIMARY KEY,
+    slot INTEGER NOT NULL DEFAULT 1 UNIQUE CHECK (slot = 1),
+    kind TEXT NOT NULL DEFAULT 'item' CHECK (kind IN ('item', 'triage')),
+    item_id TEXT REFERENCES item(id),
+    reason TEXT NOT NULL CHECK (length(reason) > 0),
+    chosen_by TEXT NOT NULL CHECK (chosen_by IN ('user', 'agent')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK ((kind = 'item' AND item_id IS NOT NULL) OR (kind = 'triage' AND item_id IS NULL))
+);
+CREATE TABLE IF NOT EXISTS change_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_group_id TEXT NOT NULL,
+    actor TEXT NOT NULL CHECK (actor IN ('user', 'agent')),
+    entity TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    before TEXT,
+    after TEXT,
+    created_at TEXT NOT NULL,
+    undone_at TEXT,
+    undone_by TEXT CHECK (undone_by IS NULL OR undone_by IN ('user', 'agent'))
+);
+CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
+CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+"""
+
+ENTITIES = ("capture", "item_group", "item", "next_action")
+_NEVER_DELETED = ("capture", "item")
+_MANAGED_COLUMNS = {"id", "created_at", "updated_at"}
+
+
+class UndoRefused(Exception):
+    """The group is unknown, already undone, purged, or a later change depends on it."""
+
+
+@dataclass(frozen=True)
+class Ref:
+    """Stands for the id of a row inserted earlier in the same `apply` call."""
+    name: str
+
+
+@dataclass(frozen=True)
+class Op:
+    kind: str
+    entity: str
+    entity_id: Optional[str] = None
+    values: dict = field(default_factory=dict)
+    ref_name: Optional[str] = None
+
+    @staticmethod
+    def insert(entity: str, values: dict, ref: Optional[str] = None) -> "Op":
+        return Op("insert", entity, None, dict(values), ref)
+
+    @staticmethod
+    def update(entity: str, entity_id: str, values: dict) -> "Op":
+        return Op("update", entity, entity_id, dict(values))
+
+    @staticmethod
+    def delete(entity: str, entity_id: str) -> "Op":
+        return Op("delete", entity, entity_id)
+
+    @staticmethod
+    def ref(name: str) -> Ref:
+        return Ref(name)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+class TdahStore:
+    def __init__(self, path: str = TDAH_DB_PATH, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.path = path
+        self._clock = clock
+        directory = os.path.dirname(path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(_SCHEMA)
+            self._columns = {
+                entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
+            }
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def _now(self) -> str:
+        return _iso(self._clock())
+
+    # ── Reads ────────────────────────────────────────────────────────────────
+
+    def tables(self) -> set:
+        with self._connect() as conn:
+            return {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    def count(self, table: str) -> int:
+        if table not in self.tables():
+            raise ValueError(f"unknown table: {table}")
+        with self._connect() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    def get(self, entity: str, entity_id: str) -> Optional[dict]:
+        self._check_entity(entity)
+        with self._connect() as conn:
+            return self._row(conn, entity, entity_id)
+
+    def rows(self, entity: str, **equals) -> list:
+        """Every row of `entity` whose columns equal the given values (None matches NULL), oldest first."""
+        self._check_entity(entity)
+        unknown = set(equals) - self._columns[entity]
+        if unknown:
+            raise ValueError(f"unknown columns for {entity}: {sorted(unknown)}")
+        clauses = [f"{col} IS ?" for col in equals]
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            found = conn.execute(f"SELECT * FROM {entity}{where} ORDER BY created_at, id", tuple(equals.values()))
+            return [dict(row) for row in found]
+
+    def next_action(self) -> Optional[dict]:
+        """The one current next action, or None."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
+        return dict(row) if row else None
+
+    def changes(self, change_group_id: str) -> list:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM change_log WHERE change_group_id = ? ORDER BY id", (change_group_id,)
+            ).fetchall()
+        return [self._decode_change(row) for row in rows]
+
+    # ── Writes ───────────────────────────────────────────────────────────────
+
+    def set_next_action(self, actor: str, *, reason: str, item_id: Optional[str] = None, kind: str = "item") -> str:
+        """Replaces the current next action (logged and undoable); returns the change_group_id."""
+        values = {"kind": kind, "item_id": item_id, "reason": reason, "chosen_by": actor}
+        current = self.next_action()
+        op = Op.update("next_action", current["id"], values) if current else Op.insert("next_action", values)
+        return self.apply(actor, [op])
+
+    def apply(self, actor: str, ops: list) -> str:
+        """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id."""
+        self._check_actor(actor)
+        for op in ops:
+            self._check_op(op)
+        group = uuid.uuid4().hex
+        refs: dict = {}
+        now = self._now()  # one timestamp per group, so retention never splits a group
+        with self._connect() as conn:
+            for op in ops:
+                values = {k: (refs[v.name] if isinstance(v, Ref) else v) for k, v in op.values.items()}
+                if op.kind == "insert":
+                    entity_id = uuid.uuid4().hex
+                    self._insert_row(conn, op.entity, {**values, "id": entity_id, "created_at": now, "updated_at": now})
+                    if op.ref_name:
+                        refs[op.ref_name] = entity_id
+                    before = None
+                elif op.kind == "update":
+                    entity_id = op.entity_id
+                    before = self._require_row(conn, op.entity, entity_id)
+                    assignments = {**values, "updated_at": now}
+                    sets = ", ".join(f"{col} = ?" for col in assignments)
+                    conn.execute(f"UPDATE {op.entity} SET {sets} WHERE id = ?", (*assignments.values(), entity_id))
+                else:
+                    entity_id = op.entity_id
+                    before = self._require_row(conn, op.entity, entity_id)
+                    conn.execute(f"DELETE FROM {op.entity} WHERE id = ?", (entity_id,))
+                after = self._row(conn, op.entity, entity_id)
+                conn.execute(
+                    "INSERT INTO change_log (change_group_id, actor, entity, entity_id, before, after, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (group, actor, op.entity, entity_id, _dump(before), _dump(after), now),
+                )
+        return group
+
+    def undo(self, change_group_id: str, actor: str) -> None:
+        """Restores every row of the group to its state before the group, in reverse order, all or nothing."""
+        self._check_actor(actor)
+        with self._connect() as conn:
+            entries = conn.execute(
+                "SELECT * FROM change_log WHERE change_group_id = ? ORDER BY id", (change_group_id,)
+            ).fetchall()
+            if not entries:
+                raise UndoRefused("unknown or expired change group")
+            if any(entry["undone_at"] for entry in entries):
+                raise UndoRefused("change group already undone")
+            for entry in entries:
+                later = conn.execute(
+                    "SELECT 1 FROM change_log WHERE entity = ? AND entity_id = ? AND id > ?"
+                    " AND change_group_id != ? AND undone_at IS NULL LIMIT 1",
+                    (entry["entity"], entry["entity_id"], entry["id"], change_group_id),
+                ).fetchone()
+                if later:
+                    raise UndoRefused(f"a later change modified {entry['entity']} {entry['entity_id']}")
+            try:
+                for entry in reversed(entries):
+                    self._restore(conn, entry["entity"], entry["entity_id"], _load(entry["before"]))
+            except sqlite3.IntegrityError as error:
+                raise UndoRefused(f"other rows depend on this change: {error}") from None
+            conn.execute(
+                "UPDATE change_log SET undone_at = ?, undone_by = ? WHERE change_group_id = ?",
+                (self._now(), actor, change_group_id),
+            )
+
+    def purge_change_log(self) -> int:
+        """Deletes change_log entries older than 90 days; their groups can no longer be undone."""
+        cutoff = _iso(self._clock() - CHANGE_LOG_RETENTION)
+        with self._connect() as conn:
+            return conn.execute("DELETE FROM change_log WHERE created_at < ?", (cutoff,)).rowcount
+
+    # ── Internals ────────────────────────────────────────────────────────────
+
+    def _restore(self, conn, entity: str, entity_id: str, before: Optional[dict]) -> None:
+        conn.execute(f"DELETE FROM {entity} WHERE id = ?", (entity_id,))
+        if before is not None:
+            self._insert_row(conn, entity, before)
+
+    @staticmethod
+    def _insert_row(conn, entity: str, row: dict) -> None:
+        columns = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        conn.execute(f"INSERT INTO {entity} ({columns}) VALUES ({marks})", tuple(row.values()))
+
+    @staticmethod
+    def _row(conn, entity: str, entity_id: str) -> Optional[dict]:
+        row = conn.execute(f"SELECT * FROM {entity} WHERE id = ?", (entity_id,)).fetchone()
+        return dict(row) if row else None
+
+    def _require_row(self, conn, entity: str, entity_id: str) -> dict:
+        row = self._row(conn, entity, entity_id)
+        if row is None:
+            raise LookupError(f"{entity} {entity_id} not found")
+        return row
+
+    def _check_entity(self, entity: str) -> None:
+        if entity not in ENTITIES:
+            raise ValueError(f"unknown entity: {entity}")
+
+    @staticmethod
+    def _check_actor(actor: str) -> None:
+        if actor not in ACTORS:
+            raise ValueError(f"unknown actor: {actor}")
+
+    def _check_op(self, op: Op) -> None:
+        if op.kind not in ("insert", "update", "delete"):
+            raise ValueError(f"unknown op: {op.kind}")
+        self._check_entity(op.entity)
+        if op.kind == "delete" and op.entity in _NEVER_DELETED:
+            raise ValueError(f"{op.entity} is never deleted by a write: change its state instead")
+        unknown = set(op.values) - (self._columns[op.entity] - _MANAGED_COLUMNS)
+        if unknown:
+            raise ValueError(f"unknown or managed columns for {op.entity}: {sorted(unknown)}")
+        if op.kind != "insert" and not op.entity_id:
+            raise ValueError(f"{op.kind} needs an entity_id")
+
+    @staticmethod
+    def _decode_change(row: sqlite3.Row) -> dict:
+        entry = dict(row)
+        entry["before"] = _load(entry["before"])
+        entry["after"] = _load(entry["after"])
+        return entry
+
+
+def _dump(row: Optional[dict]) -> Optional[str]:
+    return None if row is None else json.dumps(row, ensure_ascii=False, sort_keys=True)
+
+
+def _load(text: Optional[str]) -> Optional[dict]:
+    return None if text is None else json.loads(text)
