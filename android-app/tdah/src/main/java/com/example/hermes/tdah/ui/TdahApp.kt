@@ -62,6 +62,7 @@ private fun Tabs(vm: TdahViewModel) {
     val chat by vm.chat.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
+    val relayDown by vm.relayDown.collectAsStateWithLifecycle()
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {
         when (tab) {
@@ -98,7 +99,7 @@ private fun Tabs(vm: TdahViewModel) {
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undoReceipt, vm::unqueue)
+                    vm::editConnection, vm::undoReceipt, vm::unqueue, offline = relayDown, onRetry = vm::refreshNow)
             }
         }
     }
