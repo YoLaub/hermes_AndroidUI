@@ -138,11 +138,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun abandon(item: Item, reason: String?) =
         triage(item, "abandoned", reason, null, "Abandonnée, visible dans l’historique")
 
-    private fun triage(item: Item, state: String, reason: String?, until: String?, message: String) {
+    fun delegate(item: Item, to: String, reason: String?) =
+        triage(item, "delegated", reason, null, NowText.delegated(to), delegatedTo = to)
+
+    private fun triage(item: Item, state: String, reason: String?, until: String?, message: String,
+                       delegatedTo: String? = null) {
         val relay = api ?: return
         _now.update { it.copy(busy = true) }
         viewModelScope.launch {
-            runCatching { relay.setState(item.id, state, reason, until) }
+            runCatching { relay.setState(item.id, state, reason, until, delegatedTo) }
                 .onSuccess { receipt -> _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) } }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()

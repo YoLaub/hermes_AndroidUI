@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
@@ -67,6 +68,7 @@ fun NowScreen(
     onDone: (Item) -> Unit,
     onPostpone: (Item, Postpone, String?) -> Unit,
     onAbandon: (Item, String?) -> Unit,
+    onDelegate: (Item, String, String?) -> Unit,
     onUndo: () -> Unit,
     onDismissToast: () -> Unit,
     onCapture: () -> Unit,
@@ -102,6 +104,7 @@ fun NowScreen(
                         next != null && item != null -> ActionCard(next, item, today, busy = state.busy,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
+                            onDelegate = { sheet = Sheet.Delegate(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()
@@ -122,6 +125,9 @@ fun NowScreen(
         is Sheet.Abandon -> AbandonSheet(onDismiss = { sheet = null }) { reason ->
             onAbandon(open.item, reason); sheet = null
         }
+        is Sheet.Delegate -> DelegateSheet(onDismiss = { sheet = null }) { to, reason ->
+            onDelegate(open.item, to, reason); sheet = null
+        }
         null -> Unit
     }
 }
@@ -129,12 +135,14 @@ fun NowScreen(
 private sealed interface Sheet {
     data class Postpone(val item: Item) : Sheet
     data class Abandon(val item: Item) : Sheet
+    data class Delegate(val item: Item) : Sheet
 }
 
 @Composable
 private fun ActionCard(
     next: NextAction, item: Item, today: LocalDate, busy: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onOther: () -> Unit,
+    onDelegate: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
@@ -164,6 +172,7 @@ private fun ActionCard(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Gesture("Déléguer", Icons.Outlined.Send, !busy, onDelegate, Modifier.weight(1f))
             Gesture("Reporter", Icons.Outlined.Schedule, !busy, onPostpone, Modifier.weight(1f))
             Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, !busy, onAbandon, Modifier.weight(1f))
         }
@@ -348,6 +357,35 @@ private fun AbandonSheet(onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
             Button(onClick = { onConfirm(reason) }, shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Coral, contentColor = TdahColors.Deep),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Abandonner", style = TdahType.BodyStrong.copy(color = TdahColors.Deep)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) -> Unit) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    var reason by remember { mutableStateOf<String?>(null) }
+    val to = NowText.delegatee(typed)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("À qui ?", style = TdahType.Heading)
+            Text("Elle reste visible dans la vue d’ensemble, sous Délégué.", style = TdahType.Secondary)
+            TextField(
+                value = typed, onValueChange = { typed = it }, singleLine = true, textStyle = TdahType.Body,
+                placeholder = { Text("Un nom", style = TdahType.Body.copy(color = TdahColors.TextSecondary)) },
+                shape = RoundedCornerShape(16.dp),
+                colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface,
+                    unfocusedContainerColor = TdahColors.Surface, focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Une raison ? (facultatif)", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
+            Reasons(NowText.DelegateReasons, reason) { reason = it }
+            Button(onClick = { to?.let { onConfirm(it, reason) } }, enabled = to != null, shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
     }
