@@ -241,6 +241,8 @@ Still open:
 8. Design and mock-ups.
 9. How to test scenario 5 (several users).
 
+Accepted risk (Decided 2026-12-13): the WebUI's per-session toolset override (`POST /api/session/toolsets`) can widen the `tdah` profile's tools for anyone holding the WebUI password (stage-1 checks §3). Kept while Yoann is the only user; to be closed in the private WebUI-less version before any other user.
+
 ## 13. Development plan (Proposal)
 
 Approved stages (Decided): examine and test the existing on an isolated trial; build daily and project flows with protections; trial with real tasks and one framed digital project; prepare distribution.
