@@ -7,13 +7,16 @@ Started 2026-12-13. Each line says what was actually run or read. "Not verified"
 - **Read (code)**: `android-app/app/.../core/audio/SpeechRecognitionManager.kt` (module `:app`, not `:hermes-core`) starts a `MediaRecorder` alongside the `SpeechRecognizer` and writes `filesDir/audio_notes/note_<time>.m4a`. `stopListening()` keeps the file; only `cancelListening()` deletes it. The Notes feature uses `audioFilePath` for playback (`NotesRepository`, `NoteCard`). So **the audio is kept by design**.
 - **Read (code)**: recognition uses `SpeechRecognizer` with `EXTRA_PREFER_OFFLINE`, a preference only: the system recognizer may process audio off the device.
 - **Consequence for TDAH**: do not reuse this manager. Use `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) without any recorder, so "transcribed on your phone, audio not kept" (mock-ups: Capture, My data) is true. Below API 31 or when no on-device model is installed: Open (refuse dictation and say so, or allow typed capture only).
-- **Not verified**: behaviour on a device (on-device model availability on Yoann's phone, no file left in app storage).
+- **Run on device** (2026-12-13, Pixel 7a, Android 17, via adb): `run-as com.example.hermes ls files/audio_notes` → folder absent (dictation never used on this phone, so nothing kept yet; says nothing about the code path above). Recognition services installed: Android System Intelligence (`com.google.android.as`, on-device), Google TTS, Claude. So an on-device recognizer is present on this phone.
+- **Not verified**: `createOnDeviceSpeechRecognizer` actually transcribing French offline, and no file left after a TDAH dictation (to test once the TDAH capture exists).
 
 ## 2. Calendar writing
 
 - **Run**: `./gradlew :app:testFullDebugUnitTest --tests '*Calendar*'`: `CalendarPureTest` 7/7, `CalendarWritePureTest` 18/18, `CalendarViewModelTest` 8/8 pass (rules: dates, refusal of recurring, attendee and all-day events).
 - **Read (code)**: `CalendarWriter` runs only after the user's tap on the confirmation; it needs `READ_CALENDAR` and `WRITE_CALENDAR`; it writes to the primary writable calendar.
-- **Not verified**: a real write on a device (no phone or emulator available on 2026-12-13). Device test to run: from the Hermes app (`john`), ask for an event, confirm on the phone, check it in the calendar app, then undo / delete it.
+- **Run on device** (adb): the Hermes app holds `READ_CALENDAR` and `WRITE_CALENDAR` (granted by the user); the primary writable calendar exists.
+- **Reported by Yoann** (2026-12-13, several times, not observed in this session): through `john`, calendar changes reach the phone as a notification asking to accept or refuse, and work once accepted.
+- **Consequence for TDAH**: the confirmation flow exists and is used; it belongs to `mobile-control/1` and the `john` profile. TDAH's `tdah` profile has no mobile control (§3 of the spec), so reusing it means either a TDAH-side confirmation or moving `CalendarWriter`: Open (spec §12, item 4).
 
 ## 3. Switching off a profile's other tools
 
