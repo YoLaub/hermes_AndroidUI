@@ -8,16 +8,24 @@ data class Row(val id: String, val title: String, val detail: String?)
 
 data class Section(val state: String, val title: String, val rows: List<Row>)
 
-/** The Overview list (spec §7, list view): items by state, nothing hidden, abandoned ones reachable. */
+/**
+ * The Overview list (spec §7, list view): items by state, nothing hidden, abandoned ones reachable. Open ideas get
+ * their own section ([IDEAS]) so they are not read as things to do; ideas in any other state stay in that state's.
+ */
 object Sections {
-    private val order = linkedMapOf("open" to "À faire", "delegated" to "Délégué", "postponed" to "Reporté",
-        "done" to "Fait", "abandoned" to "Abandonné")
+    const val IDEAS = "idea"
 
-    fun of(items: List<Item>, today: LocalDate): List<Section> = order.mapNotNull { (state, title) ->
-        val inState = items.filter { it.state == state }
-        if (inState.isEmpty()) null
-        else Section(state, title, sorted(state, inState).map { Row(it.id, it.title, detail(it, today)) })
+    private val order = linkedMapOf("open" to "À faire", IDEAS to "Idées", "delegated" to "Délégué",
+        "postponed" to "Reporté", "done" to "Fait", "abandoned" to "Abandonné")
+
+    fun of(items: List<Item>, today: LocalDate): List<Section> = order.mapNotNull { (key, title) ->
+        val inSection = items.filter { sectionOf(it) == key }
+        if (inSection.isEmpty()) null
+        else Section(key, title, sorted(key, inSection).map { Row(it.id, it.title, detail(it, today)) })
     }
+
+    private fun sectionOf(item: Item): String =
+        if (item.state == "open" && item.kind == "idea") IDEAS else item.state
 
     private fun sorted(state: String, items: List<Item>): List<Item> =
         if (state == "open") items.sortedWith(compareBy<Item> { it.dueAt == null }.thenBy { it.dueAt }) else items

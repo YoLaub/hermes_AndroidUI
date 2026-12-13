@@ -10,8 +10,8 @@ class SectionsTest {
     private val sunday = LocalDate.of(2026, 12, 13)
 
     private fun item(title: String, state: String = "open", due: String? = null, reason: String? = null,
-                     until: String? = null) =
-        Item(id = title, kind = "task", title = title, dueAt = due, state = state, stateReason = reason, postponedUntil = until)
+                     until: String? = null, kind: String = "task") =
+        Item(id = title, kind = kind, title = title, dueAt = due, state = state, stateReason = reason, postponedUntil = until)
 
     @Test
     fun statesComeInAFixedOrderAndEmptyOnesAreLeftOut() {
@@ -35,5 +35,15 @@ class SectionsTest {
             item("x", "abandoned", reason = "Plus utile"),
         ), sunday).flatMap { it.rows }
         assertEquals(listOf("Reporté à samedi 19 · pas le moment", "Reporté", "Raison : plus utile"), rows.map { it.detail })
+    }
+
+    @Test
+    fun openIdeasHaveTheirOwnSectionRightAfterToDo() {
+        val sections = Sections.of(listOf(item("semis", kind = "idea"), item("garage"), item("x", "abandoned"),
+            item("vieille idée", "abandoned", kind = "idea")), sunday)
+        assertEquals(listOf("À faire", "Idées", "Abandonné"), sections.map { it.title })
+        assertEquals(listOf("garage"), sections[0].rows.map { it.title })
+        assertEquals(listOf("semis"), sections[1].rows.map { it.title })
+        assertEquals(listOf("x", "vieille idée"), sections[2].rows.map { it.title })
     }
 }
