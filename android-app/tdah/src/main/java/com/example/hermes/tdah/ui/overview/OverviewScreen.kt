@@ -102,7 +102,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                 }
                 items(section.rows, key = { "${section.state}-${it.id}" }) { row ->
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Card, RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Text(row.title, style = TdahType.Body)

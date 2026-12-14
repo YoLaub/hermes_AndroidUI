@@ -78,14 +78,14 @@ private fun Tabs(vm: TdahViewModel) {
     Scaffold(
         containerColor = TdahColors.Background,
         bottomBar = {
-            NavigationBar(containerColor = TdahColors.Deep) {
+            NavigationBar(containerColor = TdahColors.Card) {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tab == entry, onClick = { tab = entry },
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(entry.label, style = TdahType.Label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = TdahColors.OnAccent, indicatorColor = TdahColors.Accent,
+                            selectedIconColor = TdahColors.Accent, indicatorColor = TdahColors.ActiveTab,
                             selectedTextColor = TdahColors.Text, unselectedIconColor = TdahColors.TextSecondary,
                             unselectedTextColor = TdahColors.TextSecondary,
                         ),

@@ -177,7 +177,7 @@ private fun ActionCard(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
-            Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+            Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
@@ -275,7 +275,7 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
     val enabled = off == null
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
@@ -296,7 +296,7 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
 private fun NotChosen(off: String?, onAsk: () -> Unit) {
     val enabled = off == null
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
@@ -332,7 +332,7 @@ private fun ProblemCard(problem: Problem, onRetry: () -> Unit, onSettings: () ->
         Problem.TokenRejected -> "Le relais refuse le jeton. Vérifie-le dans Connexion."
         Problem.Network -> "Le relais ne répond pas. Rien n’est perdu."
     }
-    Column(Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text, style = TdahType.Body)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,7 +422,7 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
 @Composable
 private fun TdahSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = TdahColors.Background, content = content)
+        containerColor = TdahColors.Card, content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
