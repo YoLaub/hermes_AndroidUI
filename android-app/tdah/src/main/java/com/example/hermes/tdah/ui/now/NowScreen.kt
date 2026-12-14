@@ -575,9 +575,8 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? 
                     }) { Text("Ouvrir les réglages") }
                 }
             }
-            Text("Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit.", style = TdahType.Secondary)
+            Text(draft.note(voice.onDevice), style = TdahType.Secondary)
             note?.let { Row(verticalAlignment = Alignment.CenterVertically) { WaitingChip() }; Text(it, style = TdahType.Body) }
-            Text(DictationText.promise(voice.onDevice), style = TdahType.Secondary)
             Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
