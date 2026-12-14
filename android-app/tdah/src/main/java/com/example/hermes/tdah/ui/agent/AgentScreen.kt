@@ -1,5 +1,6 @@
 package com.example.hermes.tdah.ui.agent
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -88,6 +90,7 @@ fun AgentScreen(
     banner: Banner? = null,
     onRetry: () -> Unit = {},
     waiting: List<String> = emptyList(),
+    onCapture: () -> Unit = {},
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -136,50 +139,77 @@ fun AgentScreen(
             }
         }
         banner?.let { Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) } }
-        Row(
-            Modifier.fillMaxWidth().background(TdahColors.Deep).padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TextField(
-                value = draft, onValueChange = { draft = it }, maxLines = 5, textStyle = TdahType.Body,
-                placeholder = { Text("Écrire à l’agent…", style = TdahType.Body.copy(color = TdahColors.TextSecondary)) },
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface, unfocusedContainerColor = TdahColors.Surface,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
-                modifier = Modifier.weight(1f),
-            )
-            val colors = IconButtonDefaults.filledIconButtonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent)
-            if (state.streaming && draft.isBlank()) {
-                FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp), shape = CircleShape, colors = colors) {
-                    Icon(Icons.Filled.Stop, "Arrêter")
-                }
-            } else {
-                FilledIconButton(onClick = { onSend(draft); draft = "" }, enabled = draft.isNotBlank() && banner == null,
-                    modifier = Modifier.size(48.dp), shape = CircleShape, colors = colors) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Envoyer")
-                }
+        Composer(draft, { draft = it }, streaming = state.streaming, canSend = banner == null, onCapture = onCapture,
+            onStop = onStop, onSend = { onSend(draft); draft = "" })
+    }
+}
+
+/** As in the Agent mock-up: Déposer (always reachable, spec §7), the field, then a neutral Envoyer or Arrêter. */
+@Composable
+private fun Composer(draft: String, onDraft: (String) -> Unit, streaming: Boolean, canSend: Boolean, onCapture: () -> Unit,
+                     onStop: () -> Unit, onSend: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(TdahColors.Deep).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledIconButton(onClick = onCapture, modifier = Modifier.size(48.dp), shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = TdahColors.Text, contentColor = TdahColors.Deep)) {
+            Icon(Icons.Filled.Add, "Déposer")
+        }
+        TextField(
+            value = draft, onValueChange = onDraft, maxLines = 5, textStyle = TdahType.Body.copy(fontSize = 16.sp),
+            placeholder = { Text("Écrire à l’agent", style = TdahType.Body.copy(fontSize = 16.sp, color = TdahColors.TextSecondary)) },
+            shape = RoundedCornerShape(24.dp),
+            colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface, unfocusedContainerColor = TdahColors.Surface,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
+            modifier = Modifier.weight(1f),
+        )
+        val colors = IconButtonDefaults.filledIconButtonColors(containerColor = TdahColors.Surface, contentColor = TdahColors.Text,
+            disabledContainerColor = TdahColors.Surface, disabledContentColor = TdahColors.TextSecondary.copy(alpha = 0.5f))
+        if (streaming && draft.isBlank()) {
+            FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp), shape = CircleShape, colors = colors) {
+                Icon(Icons.Filled.Stop, "Arrêter")
+            }
+        } else {
+            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank() && canSend,
+                modifier = Modifier.size(48.dp), shape = CircleShape, colors = colors) {
+                Icon(Icons.AutoMirrored.Filled.Send, "Envoyer")
             }
         }
     }
 }
 
+/** Bubbles of the Agent mock-up: the agent's under an « Agent » label, corners pointing to who speaks. */
 @Composable
 private fun Bubble(line: Line, live: Boolean) {
-    val mine = line.role == Role.User
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-        Column(
-            Modifier.widthIn(max = 320.dp).background(if (mine) TdahColors.AccentTint else TdahColors.Surface, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (live) line.tools.forEach { ToolRow(it) }
-            if (line.text.isNotEmpty()) {
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(styled(line.text), style = TdahType.Body) }
-            } else if (live && line.tools.isEmpty()) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = TdahColors.Accent)
+    if (line.role == Role.User) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Column(Modifier.fillMaxWidth(0.88f), horizontalAlignment = Alignment.End) {
+                Column(Modifier.background(TdahColors.AccentTint, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)) { Words(line.text) }
             }
         }
+        return
     }
+    AgentBubble {
+        if (live) line.tools.forEach { ToolRow(it) }
+        if (line.text.isNotEmpty()) Words(line.text)
+        else if (live && line.tools.isEmpty()) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = TdahColors.Accent)
+    }
+}
+
+@Composable
+private fun AgentBubble(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(0.88f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Agent", style = TdahType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp), modifier = Modifier.padding(start = 4.dp))
+        Column(Modifier.background(TdahColors.Background, RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    }
+}
+
+@Composable
+private fun Words(text: String) {
+    androidx.compose.foundation.text.selection.SelectionContainer { Text(styled(text), style = TdahType.Body) }
 }
 
 @Composable
@@ -238,15 +268,18 @@ private fun Queued(text: String, onRemove: () -> Unit) {
     }
 }
 
+/** The agent's question as its own bubble, the quick replies as amber-outlined chips under it (Agent mock-up). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuestionCard(question: Pending.Question, onAnswer: (String) -> Unit) {
-    Card {
-        Text(question.question, style = TdahType.BodyStrong)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AgentBubble { Words(question.question) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             question.options.forEach { option ->
-                OutlinedButton(onClick = { onAnswer(option) }, shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(option, color = TdahColors.Text) }
+                OutlinedButton(onClick = { onAnswer(option) }, shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.5.dp, TdahColors.Accent), modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(option, color = TdahColors.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
             }
         }
     }
