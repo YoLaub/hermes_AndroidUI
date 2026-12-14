@@ -104,4 +104,21 @@ class CaptureOutboxTest {
         assertEquals(captures, OutboxStore(folder.root).load())
         assertEquals(emptyList<PendingCapture>(), OutboxStore(folder.newFolder()).load())
     }
+
+    @Test
+    fun aFailedWriteAfterAcceptanceNeverHandsTheSameCaptureOutAgain() {
+        val dir = File(folder.root, "sub")
+        val outbox = outbox(dir)
+        val sent = outbox.add("un")
+        outbox.claim()
+        dir.deleteRecursively()
+        dir.writeText("not a folder: the next write fails")
+        val failure = runCatching { outbox.accepted(sent.id) }
+        assertTrue(failure.isFailure)
+        assertTrue(outbox.waiting.value.isEmpty())
+        // Not stuck in flight either: once the disk works again, the next capture leaves.
+        dir.delete()
+        val next = outbox.add("deux")
+        assertEquals(next, outbox.claim())
+    }
 }

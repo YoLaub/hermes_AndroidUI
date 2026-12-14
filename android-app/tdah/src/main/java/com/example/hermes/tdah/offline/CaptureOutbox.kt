@@ -48,15 +48,17 @@ class CaptureOutbox(
         return next
     }
 
-    /** The agent took the turn: the capture is sent, never again. */
+    /**
+     * The agent took the turn: the capture is sent, never again in this process. It is dropped from memory before
+     * the write, so a failed write (it throws) cannot keep it in flight; only a restart would then send it again.
+     */
     @Synchronized
     fun accepted(id: String) {
         if (inFlight != id) return
-        val rest = all.filterNot { it.id == id }
-        store.save(rest)
-        all = rest
+        all = all.filterNot { it.id == id }
         inFlight = null
         publish()
+        store.save(all)
     }
 
     /** The send did not reach the agent: the capture waits for the next try. */
