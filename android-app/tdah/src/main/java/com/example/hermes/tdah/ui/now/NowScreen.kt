@@ -579,7 +579,7 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? 
             note?.let { Row(verticalAlignment = Alignment.CenterVertically) { WaitingChip() }; Text(it, style = TdahType.Body) }
             Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Envoyer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
         }
     }
