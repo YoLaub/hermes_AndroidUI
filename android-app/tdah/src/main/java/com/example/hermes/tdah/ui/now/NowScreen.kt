@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.hermes.tdah.NowState
@@ -120,7 +122,9 @@ fun NowScreen(
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     val tail = rememberOverlayTail()
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Mock-up "Maintenant-vide": the empty state is centred in what the header and the overlay leave free.
+        val emptyHeight = (maxHeight - HeaderHeight - tail.tail).coerceAtLeast(0.dp)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -154,7 +158,7 @@ fun NowScreen(
                             onGroup = { onGroup(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
-                        home.toTriage == 0 -> Empty()
+                        home.toTriage == 0 -> Empty(emptyHeight)
                     }
                 }
             }
@@ -262,6 +266,9 @@ private fun NextLabel() {
 
 private val CardShape = RoundedCornerShape(28.dp)
 
+/** The header row (36) and the screen's top and bottom padding (16 each) plus one gap (16). */
+private val HeaderHeight = 84.dp
+
 /** Mock-up "Maintenant-date-floue": the person's own words for an uncertain date, in a dashed frame. */
 @Composable
 private fun YourWords(hint: String) {
@@ -352,9 +359,10 @@ private fun NotChosen(off: String?, onAsk: () -> Unit) {
 }
 
 @Composable
-private fun Empty() {
-    Column(Modifier.fillMaxWidth().padding(top = 48.dp, start = 16.dp, end = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun Empty(height: Dp) {
+    Column(Modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
         Box(Modifier.size(140.dp).border(1.5.dp, TdahColors.Rule, CircleShape), contentAlignment = Alignment.Center) {
             Box(Modifier.size(90.dp, 80.dp).background(TdahColors.Surface, CircleShape))
             Box(Modifier.align(Alignment.BottomEnd).padding(28.dp).size(18.dp).background(TdahColors.Accent, CircleShape))
