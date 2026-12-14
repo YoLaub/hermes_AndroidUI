@@ -16,7 +16,10 @@ import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.NowData
+import com.example.hermes.tdah.offline.OutboxStore
+import com.example.hermes.tdah.offline.PendingCapture
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
 import com.example.hermes.tdah.offline.Unreachable
@@ -63,6 +66,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = TdahSettings(app)
     /** The last Now and Overview read, kept on the phone for when the relay is down (spec §9). */
     private val snapshots = SnapshotStore(app.filesDir)
+    /** Captures not yet accepted by the agent, kept on the phone until sent (spec §9). */
+    private val outbox = CaptureOutbox(OutboxStore(app.filesDir))
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
@@ -86,6 +91,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val _agentDown = MutableStateFlow(false)
     /** The last WebUI call failed on the network: the gestures that need the agent are off (relay ones stay). */
     val agentDown: StateFlow<Boolean> = _agentDown
+    /** Captures kept on the phone, shown "En attente d’envoi" until the agent takes them. */
+    val waitingCaptures: StateFlow<List<PendingCapture>> = outbox.waiting
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -98,6 +105,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 open(connection)
                 sessionId = settings.sessionId()
                 loadHistory()
+                flushOutbox()
             }
         }
     }
@@ -209,7 +217,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         refreshNow()
         val agent = client ?: return
         viewModelScope.launch {
-            agent.login().onSuccess { agentReached(true) }.onFailure { agentReached(!Unreachable.of(it)) }
+            agent.login().onSuccess { agentReached(true); flushOutbox() }.onFailure { agentReached(!Unreachable.of(it)) }
         }
     }
 
@@ -260,32 +268,82 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unqueue(index: Int) = _chat.update { it.unqueue(index) }
 
-    private fun startTurn(text: String) {
+    /**
+     * A drop from the capture sheet: on disk first, then sent if the agent can take it now. Otherwise it waits, shown
+     * as waiting, and leaves on the next trigger: app start, Réessayer, or the end of a turn the agent accepted.
+     */
+    fun capture(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val kept = withContext(Dispatchers.IO) { runCatching { outbox.add(trimmed) } }
+            if (kept.isFailure) {
+                // The phone could not keep it: sending it at once is the only way not to lose it.
+                Log.w(TAG, "event=capture_not_kept reason=${kept.exceptionOrNull()?.javaClass?.simpleName}")
+                send(trimmed)
+                return@launch
+            }
+            flushOutbox()
+        }
+    }
+
+    /** Sends the oldest waiting capture as a turn of its own, if the agent is free; one at a time. */
+    private fun flushOutbox() {
+        if (client == null || _chat.value.streaming) return
+        val capture = outbox.claim() ?: return
+        _chat.update { it.send(capture.text) }
+        startTurn(capture.text, capture)
+    }
+
+    /**
+     * [capture]: the turn carries a capture from the outbox. It leaves the outbox once the WebUI accepted the turn
+     * (a stream id came back); if the turn could not start, it stays there and its line leaves the conversation.
+     */
+    private fun startTurn(text: String, capture: PendingCapture? = null) {
         val agent = client ?: return
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
+            var reached = false
             try {
                 val stream = agent.start(session(agent), text)
+                reached = true
+                capture?.let { sent -> withContext(Dispatchers.IO) { markSent(sent) } }
                 agentReached(true)
                 streamId = stream
                 agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
-                if (Unreachable.of(e)) agentReached(false)
-                _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+                val unreachable = Unreachable.of(e)
+                if (unreachable) agentReached(false)
+                if (capture != null && !reached) {
+                    _chat.update { it.withdrawn(text) }
+                    if (!unreachable) _chat.update { it.copy(error = "Dépôt pas encore envoyé : ${e.message ?: "erreur"}") }
+                } else {
+                    _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+                }
             } finally {
+                if (capture != null && !reached) outbox.failed(capture.id)
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
                 refreshReceipts()
                 refreshNow()
             }
-            if (_chat.value.error == null) {
-                var outgoing: String? = null
+            var outgoing: String? = null
+            if (reached && _chat.value.error == null) {
                 _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
-                outgoing?.let(::startTurn)
+            }
+            when {
+                outgoing != null -> startTurn(outgoing!!)
+                reached -> flushOutbox()
             }
         }
+    }
+
+    /** The agent took the turn: the capture is sent. A failed write is logged; it would only risk a second copy. */
+    private fun markSent(capture: PendingCapture) {
+        runCatching { outbox.accepted(capture.id) }
+            .onFailure { Log.w(TAG, "event=outbox_not_saved reason=${it.javaClass.simpleName}") }
     }
 
     private fun refreshReceipts() {
