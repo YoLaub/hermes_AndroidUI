@@ -78,14 +78,14 @@ private fun Tabs(vm: TdahViewModel) {
     Scaffold(
         containerColor = TdahColors.Background,
         bottomBar = {
-            NavigationBar(containerColor = TdahColors.Deep) {
+            NavigationBar(containerColor = TdahColors.Card) {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tab == entry, onClick = { tab = entry },
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(entry.label, style = TdahType.Label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = TdahColors.OnAccent, indicatorColor = TdahColors.Accent,
+                            selectedIconColor = TdahColors.Accent, indicatorColor = TdahColors.ActiveTab,
                             selectedTextColor = TdahColors.Text, unselectedIconColor = TdahColors.TextSecondary,
                             unselectedTextColor = TdahColors.TextSecondary,
                         ),
@@ -97,12 +97,13 @@ private fun Tabs(vm: TdahViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
-                    onDelegate = vm::delegate,
+                    onDelegate = vm::delegate, onGroup = vm::group,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
                     onSeeAll = { tab = Tab.Overview })
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
-                    onSettings = vm::editConnection, waiting = waiting)
+                    onSettings = vm::editConnection, waiting = waiting, toast = now.toast, onUndo = vm::undoToast,
+                    onDismissToast = vm::dismissToast)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
                     waiting = waiting.map { it.text }, onCapture = { capturing = true })
@@ -110,12 +111,9 @@ private fun Tabs(vm: TdahViewModel) {
         }
     }
     if (capturing) {
-        // Spec §9: the drop is kept on the phone and leaves when the agent answers; out of reach, stay on this tab.
-        val later = OfflineText.captureNote(relayDown, agentDown)
-        CaptureSheet(note = later, onDismiss = { capturing = false }, onSend = { text ->
-            vm.capture(text)
-            capturing = false
-            if (later == null) tab = Tab.Agent
-        })
+        // Spec §9: the drop is kept on the phone and leaves when the agent answers. Decision D3 (#65): the person
+        // stays on this tab; the toast, then the agent's receipt, says what became of it.
+        CaptureSheet(note = OfflineText.captureNote(relayDown, agentDown), onDismiss = { capturing = false },
+            onSend = { text -> vm.capture(text); capturing = false })
     }
 }

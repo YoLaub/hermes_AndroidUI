@@ -65,6 +65,10 @@ data class ChatState(
         return copy(lines = kept + Line(Role.Agent, question) + Line(Role.User, reply) + Line(Role.Agent, ""), pending = null)
     }
 
+    /** The agent's [changes] from before this launch: like an earlier conversation's, never this one's receipts. */
+    fun setAside(changes: List<Change>): ChatState =
+        copy(earlier = earlier + changes.filter { it.actor == "agent" }.map { it.changeGroupId })
+
     /** « Nouvelle conversation »: an empty conversation that remembers the receipts the previous one owns. */
     fun newConversation(): ChatState = ChatState(conversation = conversation + 1, earlier = earlier + shownReceipts())
 
@@ -81,14 +85,24 @@ data class ChatState(
     }
 
     /**
-     * Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first).
-     * [conversation]: the one the changes were read for; if it is an earlier one, they are only set aside.
+     * The agent's change groups not shown yet, oldest first (the relay sends newest first). [conversation]: the one
+     * the changes were read for; for an earlier one, nothing is fresh. Groups of earlier conversations never are.
+     */
+    fun fresh(changes: List<Change>, conversation: Int = this.conversation): List<Change> {
+        if (conversation != this.conversation) return emptyList()
+        val shown = shownReceipts() + earlier
+        return changes.filter { it.actor == "agent" && it.changeGroupId !in shown }.reversed()
+    }
+
+    /**
+     * Attaches the [fresh] change groups to the agent's latest reply. [conversation]: the one the changes were read
+     * for; if it is an earlier one, they are only set aside.
      */
     fun withReceipts(changes: List<Change>, conversation: Int = this.conversation): ChatState {
-        val agents = changes.filter { it.actor == "agent" }
-        if (conversation != this.conversation) return copy(earlier = earlier + agents.map { it.changeGroupId })
-        val shown = shownReceipts() + earlier
-        val fresh = agents.filter { it.changeGroupId !in shown }.reversed()
+        if (conversation != this.conversation) {
+            return copy(earlier = earlier + changes.filter { it.actor == "agent" }.map { it.changeGroupId })
+        }
+        val fresh = fresh(changes, conversation)
         if (fresh.isEmpty()) return this
         val index = lines.indexOfLast { it.role == Role.Agent }
         val receipts = fresh.map { Receipt(it) }

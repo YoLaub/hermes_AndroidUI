@@ -91,6 +91,30 @@ class ChatStateTest {
     }
 
     @Test
+    fun theFreshChangesAreTheAgentsOnesNotShownYetOldestFirst() {
+        val replied = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1")))
+        val fresh = replied.fresh(listOf(change("g3"), change("g2"), change("g1"), change("g0", actor = "user")))
+        assertEquals(listOf("g2", "g3"), fresh.map { it.changeGroupId })
+    }
+
+    @Test
+    fun aChangeOfThePreviousConversationIsNeverFreshForTheNewOne() {
+        val old = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1")))
+        val renewed = old.newConversation()
+        // The new turn reads « since start − 2 min »: g1, from the previous conversation, comes back with g2.
+        assertEquals(listOf("g2"), renewed.fresh(listOf(change("g2"), change("g1"))).map { it.changeGroupId })
+        // Changes read for the previous conversation (its turn cancelled by the reset) are never this one's.
+        assertEquals(emptyList<Change>(), renewed.fresh(listOf(change("g3")), conversation = old.conversation))
+    }
+
+    @Test
+    fun changesSetAsideAtStartAreNeverFresh() {
+        val reloaded = ChatState().setAside(listOf(change("g1"), change("g0", actor = "user")))
+        assertEquals(listOf("g2"), reloaded.fresh(listOf(change("g2"), change("g1"))).map { it.changeGroupId })
+        assertEquals(reloaded, reloaded.withReceipts(listOf(change("g1"))))
+    }
+
+    @Test
     fun anUndoneReceiptIsMarked() {
         val state = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1"))).undone("g1")
         assertTrue(state.lines.last().receipts.single().undone)

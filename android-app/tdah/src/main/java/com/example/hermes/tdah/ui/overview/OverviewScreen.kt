@@ -52,7 +52,9 @@ import com.example.hermes.tdah.offline.PendingCapture
 import com.example.hermes.tdah.overview.Section
 import com.example.hermes.tdah.overview.Sections
 import com.example.hermes.tdah.ui.OfflineBanner
-import com.example.hermes.tdah.ui.now.CaptureButton
+import com.example.hermes.tdah.Toast
+import com.example.hermes.tdah.ui.BottomOverlay
+import com.example.hermes.tdah.ui.rememberOverlayTail
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -73,8 +75,10 @@ private val looks = mapOf(
 /** Screen 3 of spec §7, list view (the default): every item by state, each state an icon, a word and a tint. */
 @Composable
 fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit,
-                   waiting: List<PendingCapture> = emptyList()) {
+                   waiting: List<PendingCapture> = emptyList(), toast: Toast? = null, onUndo: () -> Unit = {},
+                   onDismissToast: () -> Unit = {}) {
     val today = remember { LocalDate.now() }
+    val tail = rememberOverlayTail()
     val sections = remember(state.items, state.offline, state.groups, waiting) {
         Sections.of(state.items, today, state.offline, state.groups, waiting)
     }
@@ -82,7 +86,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = tail.tail),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Text("Vue d’ensemble", style = TdahType.PageTitle) }
@@ -113,7 +117,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                 }
                 if (!hidden) items(section.rows, key = { "${section.state}-${it.id}" }) { row ->
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(TdahColors.Card, RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -131,7 +135,8 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(16.dp)) { CaptureButton(onCapture) }
+        // The waiting drops have their own section here (« En attente d’envoi »): no chip in the overlay.
+        BottomOverlay(toast, waiting = 0, tail, onUndo, onDismissToast, onCapture)
     }
 }
 
