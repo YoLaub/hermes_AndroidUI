@@ -17,6 +17,7 @@ import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.CaptureOutbox
+import com.example.hermes.tdah.offline.CaptureTurn
 import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.OutboxStore
 import com.example.hermes.tdah.offline.PendingCapture
@@ -68,6 +69,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val snapshots = SnapshotStore(app.filesDir)
     /** Captures not yet accepted by the agent, kept on the phone until sent (spec §9). */
     private val outbox = CaptureOutbox(OutboxStore(app.filesDir))
+    private val captureTurn = CaptureTurn(outbox) { Log.w(TAG, "event=outbox_not_saved reason=${it.javaClass.simpleName}") }
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
@@ -297,7 +299,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * [capture]: the turn carries a capture from the outbox. It leaves the outbox once the WebUI accepted the turn
-     * (a stream id came back); if the turn could not start, it stays there and its line leaves the conversation.
+     * (a stream id came back), even if the turn is cancelled then; if the turn could not start, it stays there and
+     * its line leaves the conversation (see [CaptureTurn]).
      */
     private fun startTurn(text: String, capture: PendingCapture? = null) {
         val agent = client ?: return
@@ -305,9 +308,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob = viewModelScope.launch {
             var reached = false
             try {
-                val stream = agent.start(session(agent), text)
+                val stream = if (capture == null) agent.start(session(agent), text)
+                    else captureTurn.send(capture) { agent.start(session(agent), text) }
                 reached = true
-                capture?.let { sent -> withContext(Dispatchers.IO) { markSent(sent) } }
                 agentReached(true)
                 streamId = stream
                 agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
@@ -323,7 +326,6 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
                 }
             } finally {
-                if (capture != null && !reached) outbox.failed(capture.id)
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
                 refreshReceipts()
@@ -338,12 +340,6 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 reached -> flushOutbox()
             }
         }
-    }
-
-    /** The agent took the turn: the capture is sent. A failed write is logged; it would only risk a second copy. */
-    private fun markSent(capture: PendingCapture) {
-        runCatching { outbox.accepted(capture.id) }
-            .onFailure { Log.w(TAG, "event=outbox_not_saved reason=${it.javaClass.simpleName}") }
     }
 
     private fun refreshReceipts() {
