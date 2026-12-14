@@ -6,14 +6,18 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -29,23 +33,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -61,26 +74,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.Problem
-import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.capture.CaptureDraft
 import com.example.hermes.tdah.capture.Dictation
 import com.example.hermes.tdah.capture.DictationText
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.capture.VoiceRecognizer
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
+import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
+import com.example.hermes.tdah.offline.OfflineText
+import com.example.hermes.tdah.ui.BottomOverlay
 import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.OfflineReason
+import com.example.hermes.tdah.ui.WaitingChip
+import com.example.hermes.tdah.ui.rememberOverlayTail
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -93,22 +120,30 @@ fun NowScreen(
     onPostpone: (Item, Postpone, String?) -> Unit,
     onAbandon: (Item, String?) -> Unit,
     onDelegate: (Item, String, String?) -> Unit,
+    onGroup: (Item) -> Unit,
     onUndo: () -> Unit,
     onDismissToast: () -> Unit,
     onCapture: () -> Unit,
     onAskAgent: (String) -> Unit,
     onRetry: () -> Unit,
     onSettings: () -> Unit,
+    waiting: Int = 0,
+    onSeeAll: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
-    Box(Modifier.fillMaxSize()) {
+    val tail = rememberOverlayTail()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Mock-up "Maintenant-vide": the empty state is centred in what the header and the overlay leave free.
+        val emptyHeight = (maxHeight - HeaderHeight - tail.tail).coerceAtLeast(0.dp)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column {
-                Text("Maintenant", style = TdahType.PageTitle)
+            // Mock-up "Maintenant": the app's mark and the date only; the tab bar already says where you are.
+            Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Mark()
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
             state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
@@ -123,7 +158,7 @@ fun NowScreen(
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason) {
+                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason, onSeeAll) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
                         next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
@@ -131,19 +166,16 @@ fun NowScreen(
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onDelegate = { sheet = Sheet.Delegate(item) },
-                            onGroup = { onAskAgent(NowText.groupRequest(item)) },
+                            onGroup = { onGroup(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
-                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
-                        home.toTriage == 0 -> Empty()
+                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent(NextActionAsk.REQUEST) }
+                        home.toTriage == 0 -> Empty(emptyHeight)
                     }
                 }
             }
-            Spacer(Modifier.height(88.dp))
+            Spacer(Modifier.height(tail.tail))
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            state.toast?.let { ToastBar(it, onUndo, onDismissToast) }
-            CaptureButton(onCapture)
-        }
+        BottomOverlay(state.toast, waiting, tail, onUndo, onDismissToast, onCapture)
     }
     when (val open = sheet) {
         is Sheet.Postpone -> PostponeSheet(onDismiss = { sheet = null }) { choice, reason ->
@@ -172,23 +204,21 @@ private fun ActionCard(
     onDelegate: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NextLabel()
         Column(
-            Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
-            Chip(NowText.due(item, today), if (item.dueUncertain) TdahColors.Lavender else TdahColors.Accent,
-                if (item.dueUncertain) TdahColors.LavenderTint else TdahColors.AccentTint, Icons.Outlined.Schedule)
-            Text(item.title, style = TdahType.Action)
-            if (item.dueUncertain && !item.dueHint.isNullOrBlank()) {
-                Column(Modifier.fillMaxWidth().background(TdahColors.Deep, RoundedCornerShape(14.dp)).padding(12.dp)) {
-                    Text("Tes mots", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
-                    Text("« ${item.dueHint} »", style = TdahType.Body)
-                    Text("Je n’ai pas choisi de jour à ta place.", style = TdahType.Secondary)
-                }
+            // A date is not a state: plain icon and words, no pill (board rule, mock-up "Maintenant").
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(if (item.dueUncertain) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Outlined.CalendarToday, null,
+                    Modifier.size(18.dp), tint = TdahColors.TextSecondary)
+                Text(NowText.due(item, today), style = TdahType.Secondary)
             }
+            Text(item.title, style = TdahType.Action)
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))
             Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
+            if (item.dueUncertain && !item.dueHint.isNullOrBlank()) YourWords(item.dueHint)
             Button(
                 onClick = onDone, enabled = canTriage, shape = RoundedCornerShape(20.dp),
                 colors = accentColors(),
@@ -239,14 +269,46 @@ private fun Gesture(label: String, icon: androidx.compose.ui.graphics.vector.Ima
     }
 }
 
+/** Mock-up "Maintenant", above the card. */
 @Composable
-private fun Chip(text: String, color: Color, tint: Color, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(
-        Modifier.background(tint, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun NextLabel() {
+    Text("Prochaine action", style = TdahType.Secondary.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+private val CardShape = RoundedCornerShape(28.dp)
+
+/** The header row (36) and the screen's top and bottom padding (16 each) plus one gap (16). */
+private val HeaderHeight = 84.dp
+
+/** Mock-up "Maintenant-date-floue": the person's own words for an uncertain date, in a dashed frame. */
+@Composable
+private fun YourWords(hint: String) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            val stroke = 1.5.dp.toPx()
+            drawRoundRect(TdahColors.TextSecondary, topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(size.width - stroke, size.height - stroke), cornerRadius = CornerRadius(18.dp.toPx()),
+                style = Stroke(width = stroke, pathEffect = dash))
+        }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = color)
-        Text(text, style = TdahType.Label.copy(color = TdahColors.Text))
+        Text("Tes mots", style = TdahType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(22.dp), tint = TdahColors.TextSecondary)
+            Text("« $hint »", style = TdahType.BodyStrong.copy(fontSize = 19.sp))
+        }
+        Text("Je n’ai pas choisi de jour à ta place.", style = TdahType.Secondary)
+    }
+}
+
+/** The app's mark of the mock-up header: a dark disc and the amber dot. */
+@Composable
+private fun Mark() {
+    Canvas(Modifier.size(28.dp)) {
+        val u = size.width / 28f
+        drawCircle(TdahColors.Surface, radius = 11 * u, center = Offset(13 * u, 14 * u))
+        drawCircle(TdahColors.Accent, radius = 4 * u, center = Offset(19.5f * u, 19.5f * u))
     }
 }
 
@@ -268,13 +330,13 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 }
 
 @Composable
-private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onTriage: () -> Unit) {
     val enabled = off == null
+    NextLabel()
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
         Text("Trier avec l’agent", style = TdahType.Action)
         Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
         Text("Rien n’est perdu : tu peux annuler, et refuser laisse tout comme avant.", style = TdahType.Secondary)
@@ -284,6 +346,12 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
+        // Mock-up « Voir les N éléments »: the relay gives no count of what weighs, so no number (T-03 decides it).
+        TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
+            Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
+                tint = TdahColors.Accent)
+        }
     }
 }
 
@@ -291,11 +359,11 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
 @Composable
 private fun NotChosen(off: String?, onAsk: () -> Unit) {
     val enabled = off == null
+    NextLabel()
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
         Text("L’agent n’a pas encore choisi la suite.", style = TdahType.Heading)
         Text("Tu as encore des choses ouvertes. Il t’en propose une seule.", style = TdahType.Secondary)
         Button(onClick = onAsk, enabled = enabled, shape = RoundedCornerShape(20.dp),
@@ -308,9 +376,10 @@ private fun NotChosen(off: String?, onAsk: () -> Unit) {
 }
 
 @Composable
-private fun Empty() {
-    Column(Modifier.fillMaxWidth().padding(top = 48.dp, start = 16.dp, end = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun Empty(height: Dp) {
+    Column(Modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
         Box(Modifier.size(140.dp).border(1.5.dp, TdahColors.Rule, CircleShape), contentAlignment = Alignment.Center) {
             Box(Modifier.size(90.dp, 80.dp).background(TdahColors.Surface, CircleShape))
             Box(Modifier.align(Alignment.BottomEnd).padding(28.dp).size(18.dp).background(TdahColors.Accent, CircleShape))
@@ -328,7 +397,7 @@ private fun ProblemCard(problem: Problem, onRetry: () -> Unit, onSettings: () ->
         Problem.TokenRejected -> "Le relais refuse le jeton. Vérifie-le dans Connexion."
         Problem.Network -> "Le relais ne répond pas. Rien n’est perdu."
     }
-    Column(Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text, style = TdahType.Body)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -338,38 +407,11 @@ private fun ProblemCard(problem: Problem, onRetry: () -> Unit, onSettings: () ->
     }
 }
 
-@Composable
-private fun ToastBar(toast: Toast, onUndo: () -> Unit, onDismiss: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(TdahColors.Text, RoundedCornerShape(16.dp)).padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(toast.text, style = TdahType.Body.copy(color = TdahColors.Deep), modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-        if (toast.changeGroupId != null) TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Annuler", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        } else TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("OK", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        }
-    }
-}
-
-@Composable
-fun CaptureButton(onCapture: () -> Unit) {
-    Button(
-        onClick = onCapture, shape = RoundedCornerShape(20.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Surface, contentColor = TdahColors.Text),
-        border = BorderStroke(1.dp, TdahColors.Outline), modifier = Modifier.fillMaxWidth().height(56.dp),
-    ) {
-        Icon(Icons.Outlined.Add, null, tint = TdahColors.Accent)
-        Text("  Déposer", style = TdahType.BodyStrong)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PostponeSheet(onDismiss: () -> Unit, onPick: (Postpone, String?) -> Unit) {
     var reason by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Reporter", style = TdahType.Heading)
             Text("Elle reste dans la vue d’ensemble, rien ne disparaît.", style = TdahType.Secondary)
@@ -393,15 +435,19 @@ private fun PostponeSheet(onDismiss: () -> Unit, onPick: (Postpone, String?) -> 
 @Composable
 private fun AbandonSheet(onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     var reason by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Abandonner cette action ?", style = TdahType.Heading)
             Text("Elle reste visible dans l’historique : Vue d’ensemble, Abandonnés.", style = TdahType.Secondary)
             Text("Une raison ? (facultatif)", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
             Reasons(NowText.DropReasons, reason) { reason = it }
+            // Neutral, not coral: the board keeps coral for blocked or failed, and abandoning is neither.
             Button(onClick = { onConfirm(reason) }, shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Coral, contentColor = TdahColors.Deep),
-                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Abandonner", style = TdahType.BodyStrong.copy(color = TdahColors.Deep)) }
+                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Surface, contentColor = TdahColors.Text),
+                modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Icon(Icons.Outlined.RemoveCircleOutline, null, Modifier.size(22.dp), tint = TdahColors.Text)
+                Text("  Abandonner", style = TdahType.BodyStrong)
+            }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
     }
@@ -413,7 +459,7 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
     var typed by rememberSaveable { mutableStateOf("") }
     var reason by remember { mutableStateOf<String?>(null) }
     val to = NowText.delegatee(typed)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("À qui ?", style = TdahType.Heading)
             Text("Elle reste visible dans la vue d’ensemble, sous Délégué.", style = TdahType.Secondary)
@@ -429,11 +475,23 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
             Text("Une raison ? (facultatif)", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
             Reasons(NowText.DelegateReasons, reason) { reason = it }
             Button(onClick = { to?.let { onConfirm(it, reason) } }, enabled = to != null, shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
     }
+}
+
+/**
+ * Every sheet opens fully expanded. Half-open is the default: a sheet taller than half the screen (Déléguer, with its
+ * field and two rows of reasons) then rests at mid-height with its last row, « Finalement non », pushed under the
+ * gesture bar (#65 X6, `deleg1.png`: the sheet's top sits exactly at half the screen height).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TdahSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = TdahColors.Card, content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -462,9 +520,24 @@ private fun Reasons(options: List<String>, selected: String?, onSelect: (String?
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
+fun CaptureSheet(
+    onDismiss: () -> Unit,
+    onSend: (String) -> Unit,
+    note: String? = null,
+    onPhoto: (Uri, String) -> Unit = { _, _ -> },
+    newPhotoUri: (() -> Uri)? = null,
+) {
     val context = LocalContext.current
     var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(CaptureDraft()) }
+    // Issue #61: one photo per drop, sent with the words of the field. Only when the agent and the relay are reachable.
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var shooting by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) photo = shooting
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null) photo = picked
+    }
     val voice = remember {
         VoiceRecognizer(context, onPartial = { draft = draft.heard(it) }, onResult = { draft = draft.finished(it) },
             onError = { draft = draft.failed(it) })
@@ -485,18 +558,26 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
         }
     }
     val listening = draft.dictation as? Dictation.Listening
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Déposer", style = TdahType.Heading)
-            TextField(
-                value = draft.text, onValueChange = { draft = draft.edit(it) }, minLines = 4, textStyle = TdahType.Body,
-                placeholder = { Text("Ce que tu as en tête", style = TdahType.Body.copy(color = TdahColors.TextSecondary)) },
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface,
-                    unfocusedContainerColor = TdahColors.Surface, focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Déposer", style = TdahType.Heading, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Fermer", tint = TdahColors.Text)
+                }
+            }
+            // Mock-up: a label that stays visible while typing, above a dark outlined field.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ce que tu as en tête", style = TdahType.Secondary.copy(fontWeight = FontWeight.Bold))
+                OutlinedTextField(
+                    value = draft.text, onValueChange = { draft = draft.edit(it) }, minLines = 4, textStyle = TdahType.Body,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = TdahColors.Deep,
+                        unfocusedContainerColor = TdahColors.Deep, focusedBorderColor = TdahColors.Accent,
+                        unfocusedBorderColor = TdahColors.Outline, cursorColor = TdahColors.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (listening != null) Listening(listening.heard, onStop = voice::stop)
             else OutlinedButton(
                 onClick = dictate, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
@@ -514,13 +595,49 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
                     }) { Text("Ouvrir les réglages") }
                 }
             }
-            Text("Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit.", style = TdahType.Secondary)
-            Text(DictationText.promise(voice.onDevice), style = TdahType.Secondary)
-            Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
+            if (newPhotoUri != null) PhotoRow(
+                photo = photo, enabled = note == null && listening == null,
+                onCamera = { shooting = newPhotoUri().also { camera.launch(it) } },
+                onGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemove = { photo = null },
+            )
+            Text(draft.note(voice.onDevice), style = TdahType.Secondary)
+            note?.let { Row(verticalAlignment = Alignment.CenterVertically) { WaitingChip() }; Text(it, style = TdahType.Body) }
+            val chosen = photo?.takeIf { note == null }
+            Button(onClick = { if (chosen != null) onPhoto(chosen, draft.text) else onSend(draft.text) },
+                enabled = (draft.text.isNotBlank() || chosen != null) && listening == null,
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Envoyer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
         }
+    }
+}
+
+/** Issue #61: take a photo or pick one; once chosen it is named, with Retirer. Out of reach, it says why not. */
+@Composable
+private fun PhotoRow(photo: Uri?, enabled: Boolean, onCamera: () -> Unit, onGallery: () -> Unit, onRemove: () -> Unit) {
+    when {
+        photo != null && enabled -> Row(
+            Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(14.dp)).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Image, null, Modifier.size(20.dp), tint = TdahColors.Accent)
+            Text("  Photo prête, envoyée avec tes mots", style = TdahType.Body, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRemove, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retirer") }
+        }
+        enabled -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCamera, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(56.dp)) {
+                Icon(Icons.Outlined.PhotoCamera, null, tint = TdahColors.Text)
+                Text("  Photo", style = TdahType.BodyStrong)
+            }
+            OutlinedButton(onClick = onGallery, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(56.dp)) {
+                Icon(Icons.Outlined.Image, null, tint = TdahColors.Text)
+                Text("  Galerie", style = TdahType.BodyStrong)
+            }
+        }
+        else -> Text(PhotoDrop.NEEDS_NETWORK, style = TdahType.Secondary)
     }
 }
 

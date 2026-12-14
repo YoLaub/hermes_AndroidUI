@@ -1,12 +1,18 @@
 package com.example.hermes.tdah
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hermes.core.model.HermesSseEvent
 import com.example.hermes.core.network.AuthInterceptor
+import com.example.hermes.core.model.ChatAttachment
+import com.example.hermes.features.chat.toChatAttachment
 import com.example.hermes.tdah.agent.ChatState
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.agent.TdahClient
 import com.example.hermes.tdah.data.Connection
 import com.example.hermes.tdah.data.ConnectionForm
@@ -14,12 +20,22 @@ import com.example.hermes.tdah.data.Home
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
+import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
+import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.AfterTurn
+import com.example.hermes.tdah.offline.CaptureOutbox
+import com.example.hermes.tdah.offline.CaptureTurn
+import com.example.hermes.tdah.offline.NetworkBack
 import com.example.hermes.tdah.offline.NowData
+import com.example.hermes.tdah.offline.OutboxStore
+import com.example.hermes.tdah.offline.OutboxTriggers
+import com.example.hermes.tdah.offline.PendingCapture
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
 import com.example.hermes.tdah.offline.Unreachable
+import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.failed
 import com.example.hermes.tdah.offline.loaded
 import java.time.LocalDate
@@ -63,14 +79,19 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = TdahSettings(app)
     /** The last Now and Overview read, kept on the phone for when the relay is down (spec §9). */
     private val snapshots = SnapshotStore(app.filesDir)
+    /** Captures not yet accepted by the agent, kept on the phone until sent (spec §9). */
+    private val outbox = CaptureOutbox(OutboxStore(app.filesDir))
+    private val captureTurn = CaptureTurn(outbox) { Log.w(TAG, "event=outbox_not_saved reason=${it.javaClass.simpleName}") }
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
-    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
-    private var turnSince: String? = null
+    /** Regrouper requests whose turn's receipt shows as the Now toast (decision D3); each belongs to its own turn. */
+    private val receiptAsked = mutableSetOf<String>()
+    /** The launch reads (history, earlier changes set aside) are done: until then, no capture leaves. */
+    private var startedUp = false
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -86,6 +107,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val _agentDown = MutableStateFlow(false)
     /** The last WebUI call failed on the network: the gestures that need the agent are off (relay ones stay). */
     val agentDown: StateFlow<Boolean> = _agentDown
+    /** Captures kept on the phone, shown "En attente d’envoi" until the agent takes them. */
+    val waitingCaptures: StateFlow<List<PendingCapture>> = outbox.waiting
+    /** The network back while the app is open: retries, so the waiting captures leave on their own (spec §9). */
+    private val networkBack = NetworkBack(app) { viewModelScope.launch { onNetworkBack() } }
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -98,8 +123,17 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 open(connection)
                 sessionId = settings.sessionId()
                 loadHistory()
+                setAsideRecentChanges()
+                startedUp = true
+                flushOutbox()
             }
         }
+        runCatching { networkBack.start() }
+            .onFailure { Log.w(TAG, "event=network_watch_failed reason=${it.javaClass.simpleName}") }
+    }
+
+    override fun onCleared() {
+        networkBack.stop()
     }
 
     // ── Connection ───────────────────────────────────────────────────────────
@@ -126,6 +160,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             _agentDown.value = false
             sessionId = null
             _chat.value = ChatState()
+            startedUp = true
             open(connection, candidate)
         }
     }
@@ -184,7 +219,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         _now.update { it.copy(busy = true) }
         viewModelScope.launch {
             runCatching { relay.setState(item.id, state, reason, until, delegatedTo) }
-                .onSuccess { receipt -> _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) } }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) }
+                    // Issue #56: the stored reason must stay true, so the agent chooses again (the person stays on Now).
+                    if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) {
+                        send(NextActionAsk.REQUEST)
+                    }
+                }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()
         }
@@ -196,21 +237,39 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.undo(group) }
-                .onSuccess { _now.update { it.copy(toast = Toast("Annulé")) } }
-                .onFailure { e -> _now.update { it.copy(toast = Toast(refusal(e, "Annulation impossible"))) } }
+                .onSuccess {
+                    _now.update { it.copy(toast = NowToasts.afterUndo(failure = null)) }
+                    _chat.update { it.undone(group) }
+                }
+                .onFailure { e -> _now.update { it.copy(toast = NowToasts.afterUndo(refusal(e, "Annulation impossible"))) } }
             refreshNow()
+            refreshOverview()
         }
     }
 
     fun dismissToast() = _now.update { it.copy(toast = null) }
+
+    /** Regrouper: the agent picks or creates the group; the person stays on Now and gets the receipt (decision D3). */
+    fun group(item: Item) {
+        if (client == null) return
+        val request = NowText.groupRequest(item)
+        receiptAsked += request
+        _now.update { it.copy(toast = Toast(NowToasts.GROUPING)) }
+        send(request)
+    }
 
     /** Réessayer: reads the relay again and checks the WebUI answers (a login, its only cheap call). */
     fun retry() {
         refreshNow()
         val agent = client ?: return
         viewModelScope.launch {
-            agent.login().onSuccess { agentReached(true) }.onFailure { agentReached(!Unreachable.of(it)) }
+            agent.login().onSuccess { agentReached(true); flushOutbox() }.onFailure { agentReached(!Unreachable.of(it)) }
         }
+    }
+
+    private fun onNetworkBack() {
+        val ready = _app.value is AppState.Ready
+        if (OutboxTriggers.onNetworkBack(ready, outbox.waiting.value.size, _relayDown.value, _agentDown.value)) retry()
     }
 
     // ── Overview ─────────────────────────────────────────────────────────────
@@ -260,49 +319,201 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unqueue(index: Int) = _chat.update { it.unqueue(index) }
 
-    private fun startTurn(text: String) {
+    /**
+     * A drop from the capture sheet: on disk first, then sent if the agent can take it now. Otherwise it waits, shown
+     * as waiting, and leaves on the next trigger: app start, Réessayer, the network coming back,
+     * or the end of a turn the agent accepted.
+     */
+    fun capture(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val kept = withContext(Dispatchers.IO) { runCatching { outbox.add(trimmed) } }
+            if (kept.isFailure) {
+                // The phone could not keep it: sending it at once is the only way not to lose it.
+                Log.w(TAG, "event=capture_not_kept reason=${kept.exceptionOrNull()?.javaClass?.simpleName}")
+                receiptAsked += trimmed
+                send(trimmed)
+                return@launch
+            }
+            // Out of reach, the waiting chip is the receipt; otherwise the agent's receipt replaces this toast.
+            if (!_relayDown.value && !_agentDown.value) _now.update { it.copy(toast = Toast(NowToasts.DROPPED)) }
+            flushOutbox()
+        }
+    }
+
+    /**
+     * A photo drop (issue #61): the relay stores the file and gives its file_ref, the same image goes with the turn
+     * for the agent to look at, and the agent records the capture. Not kept on the phone when out of reach: the sheet
+     * offers no photo then, and a failure says the photo did not leave.
+     */
+    fun capturePhoto(uri: Uri, note: String) {
+        val relay = api ?: return
         val agent = client ?: return
-        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
-        streamJob = viewModelScope.launch {
+        if (_chat.value.streaming) {
+            _now.update { it.copy(toast = Toast(PhotoDrop.BUSY)) }
+            return
+        }
+        _now.update { it.copy(toast = Toast(PhotoDrop.SENDING)) }
+        // The photo's line takes the conversation now (streaming): while the file uploads, a message waits in the
+        // queue, the outbox waits, and a second photo is told the agent is busy.
+        val shown = PhotoDrop.shown(PhotoDrop.message(note, ""))
+        _chat.update { it.send(shown) }
+        viewModelScope.launch {
+            var started = false
             try {
-                val stream = agent.start(session(agent), text)
+                val photo = withContext(Dispatchers.IO) { readPhoto(uri) }
+                PhotoDrop.refusal(photo?.mime, photo?.size ?: 0)?.let { refusal ->
+                    _now.update { it.copy(toast = Toast(refusal)) }
+                    return@launch
+                }
+                val (name, mime, bytes) = photo!!
+                val ref = relay.storePhoto(bytes, mime)
+                val attachment = agent.upload(session(agent), name, bytes, mime).toChatAttachment()
+                val message = PhotoDrop.message(note, ref)
+                receiptAsked += message
+                started = true
+                startTurn(message, attachments = listOf(attachment))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=photo_failed reason=${e.javaClass.simpleName}")
+                if (Unreachable.of(e)) agentReached(false)
+                _now.update { it.copy(toast = Toast(PhotoDrop.NOT_SENT)) }
+            } finally {
+                withContext(Dispatchers.IO) { runCatching { photoDir().listFiles()?.forEach { it.delete() } } }
+                if (!started) {
+                    _chat.update { it.withdrawn(shown) }
+                    _chat.value.flushQueue()?.let { (next, outgoing) -> _chat.value = next; startTurn(outgoing) } ?: flushOutbox()
+                }
+            }
+        }
+    }
+
+    /** Where the camera writes a photo drop before it is sent (shared through the FileProvider); none is kept. */
+    fun newPhotoUri(): Uri {
+        val dir = photoDir().apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val photo = java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        return FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.files", photo)
+    }
+
+    private fun photoDir() = java.io.File(getApplication<Application>().cacheDir, "photos")
+
+    private data class Photo(val name: String, val mime: String, val bytes: ByteArray, val size: Long = bytes.size.toLong())
+
+    private fun readPhoto(uri: Uri): Photo? {
+        val resolver = getApplication<Application>().contentResolver
+        var name = "photo.jpg"
+        var size = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val mime = resolver.getType(uri) ?: "image/jpeg"
+        if (size > PhotoDrop.MAX_BYTES) return Photo(name, mime, ByteArray(0), size)
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        return Photo(name, mime, bytes)
+    }
+
+    /** Sends the oldest waiting capture as a turn of its own, if the agent is free; one at a time. */
+    private fun flushOutbox() {
+        if (!OutboxTriggers.canFlush(client != null, _chat.value.streaming, startedUp)) return
+        val capture = outbox.claim() ?: return
+        _chat.update { it.send(capture.text) }
+        startTurn(capture.text, capture)
+    }
+
+    /**
+     * [capture]: the turn carries a capture from the outbox. It leaves the outbox once the WebUI accepted the turn
+     * (a stream id came back), even if the turn is cancelled then; if the turn could not start, it stays there and
+     * its line leaves the conversation (see [CaptureTurn]).
+     */
+    private fun startTurn(text: String, capture: PendingCapture? = null, attachments: List<ChatAttachment> = emptyList()) {
+        val agent = client ?: return
+        // Changes the relay made from this time on belong to this turn (2 minutes of margin for clock skew). Both are
+        // read now: « nouvelle conversation » cancels the turn, and its receipts must not go to the new one.
+        val since = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        val conversation = _chat.value.conversation
+        // Only the turn that carries a drop or a Regrouper request gets its receipt as the Now toast.
+        val carried = NowToasts.carried(text, receiptAsked)
+        receiptAsked -= carried
+        val receipt = capture != null || carried.isNotEmpty()
+        streamJob = viewModelScope.launch {
+            var reached = false
+            try {
+                val stream = if (capture == null) agent.start(session(agent), text, attachments)
+                    else captureTurn.send(capture) { agent.start(session(agent), text) }
+                reached = true
                 agentReached(true)
                 streamId = stream
                 agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
-                if (Unreachable.of(e)) agentReached(false)
-                _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+                val unreachable = Unreachable.of(e)
+                if (unreachable) agentReached(false)
+                if (capture != null && !reached) {
+                    _chat.update { it.withdrawn(text) }
+                    if (!unreachable) _chat.update { it.copy(error = "Dépôt pas encore envoyé : ${e.message ?: "erreur"}") }
+                } else {
+                    _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
+                }
             } finally {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
-                refreshReceipts()
+                when {
+                    receipt && reached -> refreshReceipts(since, conversation, toastFailed = _chat.value.error != null)
+                    receipt -> { clearPendingToast(); refreshReceipts(since, conversation) }
+                    else -> refreshReceipts(since, conversation)
+                }
                 refreshNow()
             }
-            if (_chat.value.error == null) {
-                var outgoing: String? = null
-                _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
-                outgoing?.let(::startTurn)
+            val chat = _chat.value
+            when (OutboxTriggers.afterTurn(reached, chat.error != null, chat.queued.isNotEmpty())) {
+                AfterTurn.Queued -> chat.flushQueue()?.let { (next, outgoing) -> _chat.value = next; startTurn(outgoing) }
+                AfterTurn.Capture -> flushOutbox()
+                AfterTurn.Nothing -> Unit
             }
         }
     }
 
-    private fun refreshReceipts() {
+    /**
+     * Attaches the turn's changes to its conversation. [toastFailed] not null: the turn was asked from Now (a drop,
+     * Regrouper), so its receipt also becomes the Now toast, undoable there (decision D3). Only the turn's own
+     * conversation's fresh changes count: never an earlier conversation's, never one already shown.
+     */
+    private fun refreshReceipts(since: String, conversation: Int, toastFailed: Boolean? = null) {
         val relay = api ?: return
-        val since = turnSince ?: return
         viewModelScope.launch {
             runCatching { relay.changes(since) }
-                .onSuccess { changes -> _chat.update { it.withReceipts(changes) } }
-                .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
+                .onSuccess { changes ->
+                    val fresh = _chat.value.fresh(changes, conversation)
+                    _chat.update { it.withReceipts(changes, conversation) }
+                    if (toastFailed != null && conversation == _chat.value.conversation) {
+                        _now.update { it.copy(toast = NowToasts.afterTurn(fresh, toastFailed)) }
+                        refreshOverview()
+                    } else if (toastFailed != null) clearPendingToast()
+                }
+                .onFailure {
+                    Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}")
+                    if (toastFailed != null) _now.update { it.copy(toast = Toast(NowToasts.NOT_FINISHED)) }
+                }
         }
     }
+
+    /** A turn asked from Now did not reach the agent: its toast must not say otherwise (see [NowToasts.afterUnsent]). */
+    private fun clearPendingToast() = _now.update { it.copy(toast = NowToasts.afterUnsent(it.toast)) }
 
     fun undoReceipt(changeGroupId: String) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.undo(changeGroupId) }
-                .onSuccess { _chat.update { it.undone(changeGroupId) } }
+                .onSuccess {
+                    _chat.update { it.undone(changeGroupId) }
+                    _now.update { it.copy(toast = NowToasts.afterReceiptUndone(it.toast, changeGroupId)) }
+                }
                 .onFailure { e -> _chat.update { it.copy(error = refusal(e, "Annulation impossible")) } }
             refreshNow()
         }
@@ -310,7 +521,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(reply: String) {
         val session = sessionId ?: return
-        _chat.update { it.answered() }
+        _chat.update { it.answered(reply) }
         viewModelScope.launch { runCatching { client?.answer(session, reply) } }
     }
 
@@ -329,8 +540,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob?.cancel()
         stop()
         sessionId = null
-        _chat.value = ChatState()
+        receiptAsked.clear()
+        _chat.update { it.newConversation() }
         viewModelScope.launch { settings.saveSessionId(null) }
+    }
+
+    /**
+     * At start, the agent's changes of the last 2 minutes belong to the conversation before this launch: the first
+     * turn reads « since start − 2 min » and must not take them for its own (its toast would undo the wrong change).
+     */
+    private suspend fun setAsideRecentChanges() {
+        val relay = api ?: return
+        runCatching { relay.changes(relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))) }
+            .onSuccess { changes -> _chat.update { it.setAside(changes) } }
+            .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
     }
 
     private suspend fun loadHistory() {

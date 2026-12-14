@@ -53,6 +53,28 @@ class ChatStateTest {
         assertNull(state.answered().pending)
     }
 
+    /** Gap A5 (issue #65): the question stays in the conversation and the chosen reply shows as the person's own. */
+    @Test
+    fun aQuickReplyShowsAsThePersonsAnswer() {
+        val asked = sent.on(HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi", "Mardi"))))
+        val answered = asked.answered("Lundi")
+        assertNull(answered.pending)
+        assertTrue(answered.streaming)
+        assertEquals(listOf(Line(Role.User, "Appeler le garage avant jeudi"), Line(Role.Agent, "Quel jour ?"),
+            Line(Role.User, "Lundi"), Line(Role.Agent, "")), answered.lines)
+        val ack = answered.on(HermesSseEvent.Token("D'accord, lundi."))
+        assertEquals(Line(Role.Agent, "D'accord, lundi."), ack.lines.last())
+        assertEquals(4, ack.lines.size)
+    }
+
+    @Test
+    fun aQuickReplyKeepsWhatTheAgentAlreadyDidInTheTurn() {
+        val asked = sent.after(HermesSseEvent.Token("Je regarde."),
+            HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi"))))
+        assertEquals(listOf("Appeler le garage avant jeudi", "Je regarde.", "Quel jour ?", "Lundi", ""),
+            asked.answered("Lundi").lines.map { it.text })
+    }
+
     @Test
     fun theTurnEndsOnDoneAndTokensAfterAreIgnored() {
         val state = sent.after(HermesSseEvent.Token("Ok"), HermesSseEvent.Done(null), HermesSseEvent.Token(" titre"))
@@ -69,9 +91,82 @@ class ChatStateTest {
     }
 
     @Test
+    fun theFreshChangesAreTheAgentsOnesNotShownYetOldestFirst() {
+        val replied = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1")))
+        val fresh = replied.fresh(listOf(change("g3"), change("g2"), change("g1"), change("g0", actor = "user")))
+        assertEquals(listOf("g2", "g3"), fresh.map { it.changeGroupId })
+    }
+
+    @Test
+    fun aChangeOfThePreviousConversationIsNeverFreshForTheNewOne() {
+        val old = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1")))
+        val renewed = old.newConversation()
+        // The new turn reads « since start − 2 min »: g1, from the previous conversation, comes back with g2.
+        assertEquals(listOf("g2"), renewed.fresh(listOf(change("g2"), change("g1"))).map { it.changeGroupId })
+        // Changes read for the previous conversation (its turn cancelled by the reset) are never this one's.
+        assertEquals(emptyList<Change>(), renewed.fresh(listOf(change("g3")), conversation = old.conversation))
+    }
+
+    @Test
+    fun changesSetAsideAtStartAreNeverFresh() {
+        val reloaded = ChatState().setAside(listOf(change("g1"), change("g0", actor = "user")))
+        assertEquals(listOf("g2"), reloaded.fresh(listOf(change("g2"), change("g1"))).map { it.changeGroupId })
+        assertEquals(reloaded, reloaded.withReceipts(listOf(change("g1"))))
+    }
+
+    @Test
     fun anUndoneReceiptIsMarked() {
         val state = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1"))).undone("g1")
         assertTrue(state.lines.last().receipts.single().undone)
+    }
+
+    /**
+     * Defect 3 (issue #65, recu2.png): each turn asks the relay for its changes since « start − 2 min » (clock skew
+     * margin), so the first turn of a new conversation also gets the last changes of the previous one.
+     */
+    @Test
+    fun aNewConversationDoesNotShowTheReceiptsOfThePreviousOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("old2"), change("old1")))
+        val firstTurn = previous.newConversation().send("Réparer le vélo")
+            .after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("old2"), change("old1")))
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
+    /** The turn cancelled by « nouvelle conversation » still reads its changes; they belong to the old one. */
+    @Test
+    fun receiptsReadForThePreviousConversationNeverLandInTheNewOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"))
+        val fresh = previous.newConversation()
+        val late = fresh.withReceipts(listOf(change("cancelled")), conversation = previous.conversation)
+        assertEquals(fresh.lines, late.lines)
+        val firstTurn = late.send("Réparer le vélo").after(HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("cancelled")), conversation = late.conversation)
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
+    /** Decision D4 (issue #65): tool progress rows show while the agent works, not once its turn is done. */
+    @Test
+    fun toolRowsShowOnlyWhileTheTurnRuns() {
+        val working = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(working.showsTools(working.lines.lastIndex))
+        val done = working.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Token("Noté"),
+            HermesSseEvent.Done(null))
+        assertFalse(done.showsTools(done.lines.lastIndex))
+        val next = done.send("Et le plombier").on(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertFalse(next.showsTools(1))
+        assertTrue(next.showsTools(next.lines.lastIndex))
+    }
+
+    /** Without its tool rows, a finished reply with no words has nothing to show in a bubble. */
+    @Test
+    fun aFinishedReplyMadeOfToolsOnlyHasNoBubble() {
+        val toolsOnly = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(toolsOnly.showsBubble(toolsOnly.lines.lastIndex))
+        val done = toolsOnly.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Done(null))
+        assertFalse(done.showsBubble(done.lines.lastIndex))
+        assertTrue(done.showsBubble(0))
     }
 
     @Test
@@ -94,8 +189,38 @@ class ChatStateTest {
     }
 
     @Test
+    fun aPhotoDropInTheHistoryShowsAsAPhotoNeverItsRef() {
+        val state = ChatState.fromHistory(listOf(ChatMessage(role = "user",
+            content = "Courrier\n\n[Photo TDAH : file_ref=0123456789abcdef0123456789abcdef.jpg]\n\n[Attached files: photo.jpg]")))
+        assertEquals("Photo déposée · Courrier", state.lines.single().text)
+    }
+
+    @Test
     fun historyDropsLineBreaksBeforeTheAgentsFirstWords() {
         val state = ChatState.fromHistory(listOf(ChatMessage(role = "assistant", content = "\n\nAjouté.")))
         assertEquals("Ajouté.", state.lines.single().text)
+    }
+
+    @Test
+    fun aCaptureThatDidNotLeaveIsTakenBackOutOfTheConversation() {
+        val before = ChatState(lines = listOf(Line(Role.User, "Bonjour"), Line(Role.Agent, "Salut")), queued = listOf("après"))
+        val withdrawn = before.send("Appeler le garage").withdrawn("Appeler le garage")
+        assertEquals(before.lines, withdrawn.lines)
+        assertEquals(listOf("après"), withdrawn.queued)
+        assertFalse(withdrawn.streaming)
+        assertNull(withdrawn.error)
+    }
+
+    @Test
+    fun withdrawingLeavesOtherLinesAlone() {
+        val answered = ChatState().send("un").on(HermesSseEvent.Token("Ajouté.")).on(HermesSseEvent.StreamEnd(null))
+        assertEquals(answered.lines, answered.withdrawn("autre").lines)
+    }
+
+    @Test
+    fun anApprovalIsAskedInTheMockUpsWordsWithValiderLast() {
+        // #65 A6, mock-up « Agent »: « Demande de validation », then Refuser | Valider (the amber one on the right).
+        assertEquals("Demande de validation", Pending.Approval.TITLE)
+        assertEquals(listOf("Refuser" to false, "Valider" to true), Pending.Approval.choices)
     }
 }

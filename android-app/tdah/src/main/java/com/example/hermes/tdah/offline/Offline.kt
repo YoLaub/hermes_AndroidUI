@@ -83,11 +83,31 @@ object OfflineText {
     const val OVERVIEW_BODY = "Ce qui est sur ton téléphone reste lisible. Aucune mission n’est présentée comme en cours."
     /** Next to a disabled gesture: why, and when it comes back. */
     const val GESTURES_OFF = "Indisponible hors ligne : ça revient avec le réseau."
-    const val CHAT_OFF = "L’agent est injoignable hors ligne. Ton texte reste ici."
-    const val AGENT_TITLE = "Agent injoignable"
+    /** The Agent tab without the relay: the composer is off, drops wait on the phone (#65 C1). */
+    const val CHAT_OFF = "Tes dépôts restent sur ce téléphone et partent dès que le réseau revient."
+    /** Mock-up `Main`, the unavailability banner. */
+    const val AGENT_TITLE = "L’agent est injoignable"
     const val NOW_AGENT_BODY = "Faire, Reporter et Abandonner marchent. Ce qui passe par l’agent attend qu’il réponde."
-    const val CHAT_AGENT_BODY = "Ton texte reste ici, rien n’est envoyé tant qu’il ne répond pas."
+    const val CHAT_AGENT_BODY = "Tes dépôts restent sur ce téléphone et partent dès qu’il répond."
     const val AGENT_OFF = "Indisponible tant que l’agent ne répond pas."
+    /** The chip of a capture kept on the phone (mock-up `Main`). */
+    const val WAITING = "En attente d’envoi"
+
+    /**
+     * A drop kept on the phone (spec §9), in the words of the mock-up « Vue d’ensemble, hors ligne »: it leaves when
+     * the network comes back, or, with the network up, when the agent answers.
+     */
+    fun kept(relayDown: Boolean): String =
+        "Gardé sur ce téléphone, il part dès que ${if (relayDown) "le réseau revient" else "l’agent répond"}."
+
+    /** In the capture sheet when the agent cannot be reached: the drop is kept and leaves later. */
+    fun captureNote(relayDown: Boolean, agentDown: Boolean): String? = if (relayDown || agentDown) kept(relayDown) else null
+
+    fun waitingCount(count: Int): String? = when {
+        count <= 0 -> null
+        count == 1 -> "1 dépôt en attente d’envoi"
+        else -> "$count dépôts en attente d’envoi"
+    }
 
     /** The banner of the Agent tab: the relay down (no network) says more than the agent down, so it wins. */
     fun chatBanner(relayDown: Boolean, agentDown: Boolean): Banner? = when {

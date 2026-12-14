@@ -81,4 +81,15 @@ class CaptureDraftTest {
         assertEquals("La voix est transcrite par le service vocal du téléphone, qui peut passer par Internet. " +
             "L’app ne garde pas l’audio.", DictationText.promise(onDevice = false))
     }
+
+    @Test
+    fun theSheetShowsOneNoteForTheWayThePersonIsDropping() {
+        // #65 C4, mock-up « Déposer »: typing says how drops are sorted; dictating says what happens to the voice.
+        val typing = "Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit."
+        assertEquals(typing, empty.note(onDevice = true))
+        assertEquals(typing, CaptureDraft("appeler le garage").listen().finished("demain").note(onDevice = true))
+        assertEquals(typing, empty.refused().note(onDevice = true))
+        assertEquals(DictationText.promise(onDevice = true), empty.listen().note(onDevice = true))
+        assertEquals(DictationText.promise(onDevice = false), empty.listen().heard("appeler").note(onDevice = false))
+    }
 }

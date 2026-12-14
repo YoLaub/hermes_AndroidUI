@@ -16,7 +16,11 @@ import com.example.hermes.tdah.R
 
 /** The dark warm palette of the mock-ups (spec §7): no bright red; every state is an icon, a word and a tint. */
 object TdahColors {
-    val Background = Color(0xFF1C2026)
+    /** The screen. */
+    val Background = Color(0xFF13161B)
+    /** Cards, rows, sheets and the bottom bar: one step up from the screen. */
+    val Card = Color(0xFF1C2026)
+    /** Buttons, gestures and fields: one step up from the cards, so they stand out on them. */
     val Surface = Color(0xFF272C34)
     val Deep = Color(0xFF13161B)
     val Rule = Color(0xFF3A414C)
@@ -26,6 +30,8 @@ object TdahColors {
     val Accent = Color(0xFFF2B968)
     val OnAccent = Color(0xFF1D1608)
     val AccentTint = Color(0xFF3E3831)
+    /** The bottom bar's active tab: a tinted pill, since « Faire » is the only solid amber fill (board). */
+    val ActiveTab = Color(0xFF473F33)
     val Coral = Color(0xFFF0A08B)
     val CoralTint = Color(0xFF3E3436)
     val Teal = Color(0xFF8FCBC1)
@@ -34,6 +40,9 @@ object TdahColors {
     val GreenTint = Color(0xFF333D39)
     val Lavender = Color(0xFFB9B7F0)
     val LavenderTint = Color(0xFF353846)
+    /** State pills without a colour of their own (Vue d’ensemble mock-up): « À faire », then muted ones. */
+    val NeutralTint = Color(0xFF3E4145)
+    val MutedTint = Color(0xFF33383F)
 }
 
 /** The bundled fonts (res/font, SIL Open Font License: see fonts-LICENSE-OFL.txt). */

@@ -79,7 +79,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - `source` (`text` | `voice` | `photo`), `raw_text` (text or transcription), `file_ref` (nullable, photos only), `received_at`
 - `status` (`new` | `processed` | `kept`): `kept` = stays as is, no task created
 - Voice (Decided 2026-12-13): transcribed **on the phone** by Android speech recognition; only the text is sent; the audio is not kept anywhere. Caution (`etat-existant.html`): the existing `SpeechRecognitionManager` tries to record a local audio file; reusing it means checking on a device that no audio file is left behind.
-- Open: retention and deletion of photo files.
+- Photo (Decided 2026-12-14, see §12.2): the file is stored by the relay and kept as long as its capture exists; undoing the drop deletes it.
 
 **item** (what the agent or the person made of a capture)
 - `capture_id` (nullable: an item can be created in chat), `kind` (`task` | `deadline` | `thought` | `idea`), `title`, `note`
@@ -180,6 +180,7 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 - `GET /projects`, `GET /projects/:id`, `GET /missions/:id`
 - `POST /missions/:id/authorisations`, `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only).
 - `POST /missions/:id/verify` (`{verified: bool, note?}`): the person checks a result.
+- `POST /photos` (built 2026-12-14, issue #61): raw image body (`image/jpeg`, `image/png` or `image/webp`, 10 MB at most, checked by its bytes), returns `201 {file_ref}`. The app's only other write: the agent then records the capture.
 - `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched, and since 2026-12-14 the `groups` names the items were moved into, for the grouping receipt). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions.
 - `GET /export`, `POST /delete-all`: Open (format, what is covered, backups and providers).
 
@@ -241,15 +242,24 @@ Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), 
 
 Still open:
 
-1. The agent's rules for choosing the next action (inputs, priorities).
+1. ~~The agent's rules for choosing the next action (inputs, priorities).~~ Decided 2026-12-14, see §12.1.
 2. Read-only web access for the `tdah` profile, yes or no.
 3. Capability list for authorisations.
 4. Moving `CalendarWriter` to `:hermes-core`.
-5. Photo retention and deletion.
+5. ~~Photo retention and deletion.~~ Decided 2026-12-14, see §12.2.
 6. Export format and deletion scope (copies, backups, AI providers, delays).
 7. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
 8. Design and mock-ups.
 9. How to test scenario 5 (several users).
+
+### 12.1 Next-action rules (Decided 2026-12-14)
+
+Found by the scenario 1 run (#66): a stored reason (« C'est la seule tâche ouverte… ») stayed while four tasks were open. Issue #56.
+
+- **When.** The agent chooses again with `tdah_set_next_action` at the end of every turn that changed items (drop, triage, group). The app asks it by itself (« Choisis ma prochaine action. ») after Faire, Déléguer, Reporter or Abandonner succeed, unless the agent is unreachable or the same request is already running. The stored reason must always be true; a reason said only in the chat does not count.
+- **How.** Among open tasks (an idea is never the next action): (1) late, else the nearest firm `due_at`; (2) else an uncertain but near `due_hint` (« bientôt »); (3) else the simplest task. Over 7 open tasks, the next action is a triage together (`kind: triage`, no item).
+- **Dates.** A weekday is firm and means the next such day: « avant vendredi » said on Monday 14 gives `due_at` Friday 18, the words kept in `due_hint`. `due_uncertain` stays for truly vague words (« bientôt », « début de semaine prochaine », « un de ces jours »). No precise date is ever invented.
+- Déléguer was added to the gestures that ask again: it also takes the item off the person's plate, so its reason stops being true.
 
 Accepted risk (Decided 2026-12-13): the WebUI's per-session toolset override (`POST /api/session/toolsets`) can widen the `tdah` profile's tools for anyone holding the WebUI password (stage-1 checks §3). Kept while Yoann is the only user; to be closed in the private WebUI-less version before any other user.
 
@@ -267,3 +277,12 @@ Steps for stage 2, each in TDD:
 6. Relay: projects, missions, authorisation check, confirmations.
 7. App: Overview, project / mission screens.
 8. Export and deletion, once their rules are decided.
+
+### 12.2 Photo drops (Decided 2026-12-14)
+
+Issue #61.
+
+- **Retention.** The photo file is kept as long as its capture exists, and deleted with it: undoing the drop deletes the file. The items made from it stay as usual. A photo stored but never recorded as a capture is deleted by the next photo upload once it is a day old. One photo belongs to one capture only. HEIC is refused (JPEG, PNG, WebP only); converting it on the phone is left for later.
+- **Where.** The relay stores the file next to the TDAH database (`tdah-photos/`, same volume), under an opaque `file_ref` it makes. The copy attached to the agent's conversation is only a passing one: the WebUI deletes attachments with their conversation.
+- **Flow.** The app stores the photo (`POST /api/tdah/photos`), attaches the same image to the chat turn with a line `[Photo TDAH : file_ref=…]`, and the agent records one capture (`source` photo, that `file_ref`, a short transcription in `raw_text`) with its items, in one change group. A photo capture whose `file_ref` the relay did not store is refused (`INVALID_ARGUMENTS`).
+- **Later.** Showing the photo again in the app is not built yet.

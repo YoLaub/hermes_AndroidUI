@@ -72,6 +72,46 @@ def test_only_a_photo_capture_has_a_file(tools):
         == "INVALID_ARGUMENTS"
 
 
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def test_a_photo_capture_points_to_a_photo_the_relay_stored(tools):
+    ref = tools.photos.save(JPEG, "image/jpeg")
+    receipt = call(tools, "tdah_add_capture_with_items", source="photo", raw_text="Courrier de la mairie",
+                   file_ref=ref, items=[{"kind": "task", "title": "Renouveler la carte d'identité"}])
+    assert tools.store.get("capture", receipt["id"])["file_ref"] == ref
+    assert error_of(tools, "tdah_add_capture", source="photo", raw_text="x").code == "INVALID_ARGUMENTS"
+    for unknown in ("0" * 32 + ".jpg", "uploads/ticket.jpg", "../tdah.db"):
+        assert error_of(tools, "tdah_add_capture", source="photo", file_ref=unknown).code == "INVALID_ARGUMENTS"
+        assert error_of(tools, "tdah_add_capture_with_items", source="photo", file_ref=unknown, items=[]).code \
+            == "INVALID_ARGUMENTS"
+
+
+def test_a_photo_belongs_to_one_drop_only(tools):
+    ref = tools.photos.save(JPEG, "image/jpeg")
+    call(tools, "tdah_add_capture", source="photo", file_ref=ref)
+    assert error_of(tools, "tdah_add_capture", source="photo", file_ref=ref).code == "INVALID_ARGUMENTS"
+
+
+def test_undoing_a_photo_drop_deletes_its_file_and_a_later_change_does_not(tools):
+    ref = tools.photos.save(JPEG, "image/jpeg")
+    receipt = call(tools, "tdah_add_capture_with_items", source="photo", file_ref=ref,
+                   items=[{"kind": "task", "title": "Renouveler la carte d'identité"}])
+    later = call(tools, "tdah_set_next_action", item_id=receipt["item_ids"][0], reason="Seule tâche ouverte.")
+    call(tools, "tdah_undo", change_group_id=later["change_group_id"])
+    assert tools.photos.exists(ref)
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert not tools.photos.exists(ref)
+
+
+def test_a_refused_undo_keeps_the_photo(tools):
+    ref = tools.photos.save(JPEG, "image/jpeg")
+    receipt = call(tools, "tdah_add_capture", source="photo", file_ref=ref)
+    call(tools, "tdah_update_capture", id=receipt["id"], status="kept")
+    assert error_of(tools, "tdah_undo", change_group_id=receipt["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert tools.photos.exists(ref)
+
+
 # ── One drop, one change group ───────────────────────────────────────────────
 
 def drop(tools, items, **kw):

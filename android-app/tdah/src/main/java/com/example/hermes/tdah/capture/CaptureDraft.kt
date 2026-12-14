@@ -39,6 +39,13 @@ data class CaptureDraft(val text: String = "", val dictation: Dictation = Dictat
 
     fun cancel() = copy(dictation = Dictation.Idle)
 
+    /**
+     * The one note under the field (mock-up « Déposer », one per mode): while dictating, what happens to the voice;
+     * otherwise, how a drop is sorted. [onDevice]: the recogniser runs on the phone.
+     */
+    fun note(onDevice: Boolean): String =
+        if (dictation is Dictation.Listening) DictationText.promise(onDevice) else DictationText.Typing
+
     private fun merge(text: String, words: String): String = when {
         words.isBlank() -> text
         text.isBlank() -> words.trim()
@@ -48,6 +55,8 @@ data class CaptureDraft(val text: String = "", val dictation: Dictation = Dictat
 
 /** What the sheet says about dictation, in French. */
 object DictationText {
+    /** Mock-up « Déposer », Taper. */
+    const val Typing = "Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit."
     const val NothingHeard = "Je n’ai rien entendu. Réessaie, ou écris."
     const val MicRefused = "Pour dicter, l’app a besoin du micro. Le son sert seulement à la transcription, " +
         "l’audio n’est pas gardé. Tu peux toujours écrire, ou autoriser le micro dans les réglages du téléphone."
