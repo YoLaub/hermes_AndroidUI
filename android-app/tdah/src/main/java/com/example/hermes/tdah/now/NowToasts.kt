@@ -10,8 +10,10 @@ object NowToasts {
     const val DROPPED = "Déposé. L’agent le trie."
     /** Regrouper asked: the agent picks or creates the group (spec §4). */
     const val GROUPING = "Demandé à l’agent : il regroupe."
-    const val NOTHING_CHANGED = "L’agent n’a rien changé. Détails dans Agent."
-    const val NOT_FINISHED = "L’agent n’a pas fini. Détails dans Agent."
+    /** The turn changed nothing: the agent's answer says why. */
+    const val NOTHING_CHANGED = "Rien n’a changé. Sa réponse est dans Agent."
+    /** The turn failed or its receipt could not be read: the Agent tab says what happened. */
+    const val NOT_FINISHED = "L’agent n’a pas fini. Le détail est dans Agent."
 
     /** Mock-up "Maintenant": once undone, the toast goes; a refused undo stays, with OK, until read. */
     fun afterUndo(failure: String?): Toast? = failure?.let { Toast(it) }
