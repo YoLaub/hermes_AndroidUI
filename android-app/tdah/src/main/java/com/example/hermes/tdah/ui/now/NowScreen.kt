@@ -416,9 +416,13 @@ private fun AbandonSheet(onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
             Text("Elle reste visible dans l’historique : Vue d’ensemble, Abandonnés.", style = TdahType.Secondary)
             Text("Une raison ? (facultatif)", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
             Reasons(NowText.DropReasons, reason) { reason = it }
+            // Neutral, not coral: the board keeps coral for blocked or failed, and abandoning is neither.
             Button(onClick = { onConfirm(reason) }, shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Coral, contentColor = TdahColors.Deep),
-                modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Abandonner", style = TdahType.BodyStrong.copy(color = TdahColors.Deep)) }
+                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Surface, contentColor = TdahColors.Text),
+                modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Icon(Icons.Outlined.RemoveCircleOutline, null, Modifier.size(22.dp), tint = TdahColors.Text)
+                Text("  Abandonner", style = TdahType.BodyStrong)
+            }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
     }
@@ -446,7 +450,7 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
             Text("Une raison ? (facultatif)", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
             Reasons(NowText.DelegateReasons, reason) { reason = it }
             Button(onClick = { to?.let { onConfirm(it, reason) } }, enabled = to != null, shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
+                colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
