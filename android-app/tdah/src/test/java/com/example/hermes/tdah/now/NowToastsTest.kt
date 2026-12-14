@@ -46,4 +46,21 @@ class NowToastsTest {
     fun aTurnThatFailedSaysSo() {
         assertEquals(Toast(NowToasts.NOT_FINISHED), NowToasts.afterTurn(emptyList(), failed = true))
     }
+
+    @Test
+    fun aReceiptUndoneFromTheAgentTabTakesItsToastAway() {
+        val toast = Toast("Regroupé dans « Paperasse santé »", "g1")
+        assertNull(NowToasts.afterReceiptUndone(toast, "g1"))
+        assertEquals(toast, NowToasts.afterReceiptUndone(toast, "g2"))
+        assertNull(NowToasts.afterReceiptUndone(null, "g1"))
+    }
+
+    @Test
+    fun onlyTheTurnThatCarriesTheRequestWantsTheReceipt() {
+        val asked = setOf("Regroupe « Mutuelle » avec ce qui va ensemble.")
+        // A capture flushed after a failed turn, or the next message typed, is not the Regrouper turn.
+        assertEquals(emptySet<String>(), NowToasts.carried("Appeler le garage", asked))
+        // Queued messages leave together, joined: the Regrouper request is in that turn.
+        assertEquals(asked, NowToasts.carried("Et le plombier\n\nRegroupe « Mutuelle » avec ce qui va ensemble.", asked))
+    }
 }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -43,14 +44,18 @@ import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -118,6 +123,7 @@ fun NowScreen(
     onRetry: () -> Unit,
     onSettings: () -> Unit,
     waiting: Int = 0,
+    onSeeAll: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -147,7 +153,7 @@ fun NowScreen(
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason) {
+                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason, onSeeAll) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
                         next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
@@ -319,7 +325,7 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 }
 
 @Composable
-private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onTriage: () -> Unit) {
     val enabled = off == null
     NextLabel()
     Column(
@@ -335,6 +341,12 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
+        // Mock-up « Voir les N éléments »: the relay gives no count of what weighs, so no number (T-03 decides it).
+        TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
+            Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
+                tint = TdahColors.Accent)
+        }
     }
 }
 
@@ -528,16 +540,24 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? 
     val listening = draft.dictation as? Dictation.Listening
     TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Déposer", style = TdahType.Heading)
-            TextField(
-                value = draft.text, onValueChange = { draft = draft.edit(it) }, minLines = 4, textStyle = TdahType.Body,
-                placeholder = { Text("Ce que tu as en tête", style = TdahType.Body.copy(color = TdahColors.TextSecondary)) },
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface,
-                    unfocusedContainerColor = TdahColors.Surface, focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Déposer", style = TdahType.Heading, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Fermer", tint = TdahColors.Text)
+                }
+            }
+            // Mock-up: a label that stays visible while typing, above a dark outlined field.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ce que tu as en tête", style = TdahType.Secondary.copy(fontWeight = FontWeight.Bold))
+                OutlinedTextField(
+                    value = draft.text, onValueChange = { draft = draft.edit(it) }, minLines = 4, textStyle = TdahType.Body,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = TdahColors.Deep,
+                        unfocusedContainerColor = TdahColors.Deep, focusedBorderColor = TdahColors.Accent,
+                        unfocusedBorderColor = TdahColors.Outline, cursorColor = TdahColors.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (listening != null) Listening(listening.heard, onStop = voice::stop)
             else OutlinedButton(
                 onClick = dictate, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),

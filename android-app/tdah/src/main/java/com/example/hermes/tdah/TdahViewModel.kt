@@ -80,10 +80,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
-    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
-    private var turnSince: String? = null
-    /** The next turn was asked from Now (Regrouper): its receipt shows as the Now toast (decision D3). */
-    private var receiptWanted = false
+    /** Regrouper requests whose turn's receipt shows as the Now toast (decision D3); each belongs to its own turn. */
+    private val receiptAsked = mutableSetOf<String>()
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -115,6 +113,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 open(connection)
                 sessionId = settings.sessionId()
                 loadHistory()
+                setAsideRecentChanges()
                 flushOutbox()
             }
         }
@@ -235,9 +234,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     /** Regrouper: the agent picks or creates the group; the person stays on Now and gets the receipt (decision D3). */
     fun group(item: Item) {
         if (client == null) return
-        receiptWanted = true
+        val request = NowText.groupRequest(item)
+        receiptAsked += request
         _now.update { it.copy(toast = Toast(NowToasts.GROUPING)) }
-        send(NowText.groupRequest(item))
+        send(request)
     }
 
     /** Réessayer: reads the relay again and checks the WebUI answers (a login, its only cheap call). */
@@ -314,7 +314,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             if (kept.isFailure) {
                 // The phone could not keep it: sending it at once is the only way not to lose it.
                 Log.w(TAG, "event=capture_not_kept reason=${kept.exceptionOrNull()?.javaClass?.simpleName}")
-                receiptWanted = true
+                receiptAsked += trimmed
                 send(trimmed)
                 return@launch
             }
@@ -339,9 +339,14 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun startTurn(text: String, capture: PendingCapture? = null) {
         val agent = client ?: return
-        val receipt = capture != null || receiptWanted
-        receiptWanted = false
-        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        // Changes the relay made from this time on belong to this turn (2 minutes of margin for clock skew). Both are
+        // read now: « nouvelle conversation » cancels the turn, and its receipts must not go to the new one.
+        val since = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        val conversation = _chat.value.conversation
+        // Only the turn that carries a drop or a Regrouper request gets its receipt as the Now toast.
+        val carried = NowToasts.carried(text, receiptAsked)
+        receiptAsked -= carried
+        val receipt = capture != null || carried.isNotEmpty()
         streamJob = viewModelScope.launch {
             var reached = false
             try {
@@ -366,9 +371,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
                 when {
-                    receipt && reached -> refreshReceipts(toastFailed = _chat.value.error != null)
-                    receipt -> { clearPendingToast(); refreshReceipts() }
-                    else -> refreshReceipts()
+                    receipt && reached -> refreshReceipts(since, conversation, toastFailed = _chat.value.error != null)
+                    receipt -> { clearPendingToast(); refreshReceipts(since, conversation) }
+                    else -> refreshReceipts(since, conversation)
                 }
                 refreshNow()
             }
@@ -382,21 +387,21 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Attaches the turn's changes to the conversation. [toastFailed] not null: the turn was asked from Now (a drop,
-     * Regrouper), so its receipt also becomes the Now toast, undoable there (decision D3).
+     * Attaches the turn's changes to its conversation. [toastFailed] not null: the turn was asked from Now (a drop,
+     * Regrouper), so its receipt also becomes the Now toast, undoable there (decision D3). Only the turn's own
+     * conversation's fresh changes count: never an earlier conversation's, never one already shown.
      */
-    private fun refreshReceipts(toastFailed: Boolean? = null) {
+    private fun refreshReceipts(since: String, conversation: Int, toastFailed: Boolean? = null) {
         val relay = api ?: return
-        val since = turnSince ?: return
         viewModelScope.launch {
             runCatching { relay.changes(since) }
                 .onSuccess { changes ->
-                    val fresh = _chat.value.fresh(changes)
-                    _chat.update { it.withReceipts(changes) }
-                    if (toastFailed != null) {
+                    val fresh = _chat.value.fresh(changes, conversation)
+                    _chat.update { it.withReceipts(changes, conversation) }
+                    if (toastFailed != null && conversation == _chat.value.conversation) {
                         _now.update { it.copy(toast = NowToasts.afterTurn(fresh, toastFailed)) }
                         refreshOverview()
-                    }
+                    } else if (toastFailed != null) clearPendingToast()
                 }
                 .onFailure {
                     Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}")
@@ -414,7 +419,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.undo(changeGroupId) }
-                .onSuccess { _chat.update { it.undone(changeGroupId) } }
+                .onSuccess {
+                    _chat.update { it.undone(changeGroupId) }
+                    _now.update { it.copy(toast = NowToasts.afterReceiptUndone(it.toast, changeGroupId)) }
+                }
                 .onFailure { e -> _chat.update { it.copy(error = refusal(e, "Annulation impossible")) } }
             refreshNow()
         }
@@ -422,7 +430,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(reply: String) {
         val session = sessionId ?: return
-        _chat.update { it.answered() }
+        _chat.update { it.answered(reply) }
         viewModelScope.launch { runCatching { client?.answer(session, reply) } }
     }
 
@@ -441,8 +449,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob?.cancel()
         stop()
         sessionId = null
-        _chat.value = ChatState()
+        receiptAsked.clear()
+        _chat.update { it.newConversation() }
         viewModelScope.launch { settings.saveSessionId(null) }
+    }
+
+    /**
+     * At start, the agent's changes of the last 2 minutes belong to the conversation before this launch: the first
+     * turn reads « since start − 2 min » and must not take them for its own (its toast would undo the wrong change).
+     */
+    private suspend fun setAsideRecentChanges() {
+        val relay = api ?: return
+        runCatching { relay.changes(relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))) }
+            .onSuccess { changes -> _chat.update { it.setAside(changes) } }
+            .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
     }
 
     private suspend fun loadHistory() {
