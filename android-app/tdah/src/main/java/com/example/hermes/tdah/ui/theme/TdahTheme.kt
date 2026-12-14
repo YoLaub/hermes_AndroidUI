@@ -5,10 +5,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.example.hermes.tdah.R
 
 /** The dark warm palette of the mock-ups (spec §7): no bright red; every state is an icon, a word and a tint. */
 object TdahColors {
@@ -32,14 +36,25 @@ object TdahColors {
     val LavenderTint = Color(0xFF353846)
 }
 
-/**
- * Sizes of the mock-ups, never under 14. The serif marks the current action only. Fraunces and Atkinson Hyperlegible
- * are not bundled yet: the system serif and sans stand in for them.
- */
+/** The bundled fonts (res/font, SIL Open Font License: see fonts-LICENSE-OFL.txt). */
+object TdahFonts {
+    /** Fraunces is variable; its axes are pinned to the board's Fraunces 500 at display size (minSdk 26 applies them). */
+    @OptIn(ExperimentalTextApi::class)
+    val Fraunces = FontFamily(
+        Font(R.font.fraunces, FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500), FontVariation.Setting("opsz", 32f))),
+    )
+    val Atkinson = FontFamily(
+        Font(R.font.atkinson_regular, FontWeight.Normal),
+        Font(R.font.atkinson_bold, FontWeight.Bold),
+    )
+}
+
+/** Sizes of the mock-ups, never under 14. Fraunces marks the current action (and sheet headings, as on the board). */
 object TdahType {
-    private val base = TextStyle(color = TdahColors.Text)
-    val Action = base.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp)
-    val Heading = base.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
+    private val base = TextStyle(color = TdahColors.Text, fontFamily = TdahFonts.Atkinson)
+    val Action = base.copy(fontFamily = TdahFonts.Fraunces, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp)
+    val Heading = base.copy(fontFamily = TdahFonts.Fraunces, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp)
     val PageTitle = base.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val Body = base.copy(fontSize = 17.sp, lineHeight = 26.sp)
     val BodyStrong = Body.copy(fontWeight = FontWeight.Bold)

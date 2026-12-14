@@ -128,11 +128,14 @@ class TdahClient(
     private fun execute(request: Request): String = http.newCall(request).execute().use { response ->
         val text = response.body?.string().orEmpty()
         if (response.code == 401) throw Unauthorized()
-        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        if (!response.isSuccessful) throw HttpFailure(response.code)
         text
     }
 
     private class Unauthorized : IOException("HTTP 401")
+
+    /** The WebUI answered with an error status other than 401. */
+    class HttpFailure(val code: Int) : IOException("HTTP $code")
 
     companion object {
         const val PROFILE = "tdah"

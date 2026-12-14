@@ -16,15 +16,23 @@ import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.NowData
+import com.example.hermes.tdah.offline.Snapshot
+import com.example.hermes.tdah.offline.SnapshotStore
+import com.example.hermes.tdah.offline.Unreachable
+import com.example.hermes.tdah.offline.failed
+import com.example.hermes.tdah.offline.loaded
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface AppState {
     data object Loading : AppState
@@ -37,14 +45,24 @@ enum class Problem { NoToken, TokenRejected, Network }
 /** A short message after the person's own action, with the receipt to undo it. */
 data class Toast(val text: String, val changeGroupId: String? = null)
 
+/**
+ * [syncedAt]: when [home] was read from the relay (epoch millis); [offline]: the relay is unreachable, shown read-only;
+ * [agentDown]: the WebUI (the agent) is unreachable while the relay may be up.
+ */
 data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
-                    val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false)
+                    val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
+                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
 
-data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null)
+/** [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot. */
+data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null,
+                         val syncedAt: Long? = null, val offline: Boolean = false,
+                         val groups: Map<String, String> = emptyMap())
 
 /** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
 class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = TdahSettings(app)
+    /** The last Now and Overview read, kept on the phone for when the relay is down (spec §9). */
+    private val snapshots = SnapshotStore(app.filesDir)
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
@@ -62,6 +80,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     val now: StateFlow<NowState> = _now
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+    private val _relayDown = MutableStateFlow(false)
+    /** The last relay read failed on the network: the gestures that need the relay or the agent are off. */
+    val relayDown: StateFlow<Boolean> = _relayDown
+    private val _agentDown = MutableStateFlow(false)
+    /** The last WebUI call failed on the network: the gestures that need the agent are off (relay ones stay). */
+    val agentDown: StateFlow<Boolean> = _agentDown
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -95,6 +119,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             settings.saveSessionCookie(auth.sessionCookie)
+            withContext(Dispatchers.IO) { snapshots.clear() }
+            _now.value = NowState()
+            _overview.value = OverviewState()
+            _relayDown.value = false
+            _agentDown.value = false
             sessionId = null
             _chat.value = ChatState()
             open(connection, candidate)
@@ -124,9 +153,17 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 home to (home.nextAction == null && NowText.stillToDo(relay.items(state = "open")))
             }
                 .onSuccess { (home, stillToDo) ->
-                    _now.update { it.copy(loading = false, home = home, problem = null, stillToDo = stillToDo) }
+                    val snapshot = Snapshot(NowData(home, stillToDo), System.currentTimeMillis())
+                    _relayDown.value = false
+                    _now.update { it.loaded(snapshot.value, snapshot.savedAt) }
+                    keep { snapshots.saveNow(snapshot) }
                 }
-                .onFailure { e -> _now.update { it.copy(loading = false, problem = problemOf(e)) } }
+                .onFailure { e ->
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val cached = if (problem == Problem.Network) kept { snapshots.now() } else null
+                    _now.update { it.failed(problem, cached) }
+                }
         }
     }
 
@@ -163,15 +200,38 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissToast() = _now.update { it.copy(toast = null) }
 
+    /** Réessayer: reads the relay again and checks the WebUI answers (a login, its only cheap call). */
+    fun retry() {
+        refreshNow()
+        val agent = client ?: return
+        viewModelScope.launch {
+            agent.login().onSuccess { agentReached(true) }.onFailure { agentReached(!Unreachable.of(it)) }
+        }
+    }
+
     // ── Overview ─────────────────────────────────────────────────────────────
 
     fun refreshOverview() {
         val relay = api ?: run { _overview.value = OverviewState(loading = false, problem = Problem.NoToken); return }
         _overview.update { it.copy(loading = it.items.isEmpty(), problem = null) }
         viewModelScope.launch {
-            runCatching { relay.items() }
-                .onSuccess { items -> _overview.value = OverviewState(loading = false, items = items) }
-                .onFailure { e -> _overview.update { it.copy(loading = false, problem = problemOf(e)) } }
+            runCatching {
+                // Groups only add a detail: without them (or on a relay without the route) the list still shows.
+                val groups = runCatching { relay.groups().associate { it.id to it.name } }.getOrDefault(emptyMap())
+                relay.items() to groups
+            }
+                .onSuccess { (items, groups) ->
+                    val snapshot = Snapshot(items, System.currentTimeMillis())
+                    _relayDown.value = false
+                    _overview.update { it.loaded(items, snapshot.savedAt).copy(groups = groups) }
+                    keep { snapshots.saveOverview(snapshot) }
+                }
+                .onFailure { e ->
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val cached = if (problem == Problem.Network) kept { snapshots.overview() } else null
+                    _overview.update { it.failed(problem, cached) }
+                }
         }
     }
 
@@ -202,11 +262,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob = viewModelScope.launch {
             try {
                 val stream = agent.start(session(agent), text)
+                agentReached(true)
                 streamId = stream
                 agent.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "event=turn_failed reason=${e.javaClass.simpleName}")
+                if (Unreachable.of(e)) agentReached(false)
                 _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
             } finally {
                 streamId = null
@@ -270,16 +332,31 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadHistory() {
         val session = sessionId ?: return
         runCatching { client?.history(session).orEmpty() }
-            .onSuccess { _chat.value = ChatState.fromHistory(it) }
-            .onFailure { Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}") }
+            .onSuccess { _chat.value = ChatState.fromHistory(it); agentReached(true) }
+            .onFailure {
+                Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}")
+                if (Unreachable.of(it)) agentReached(false)
+            }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private fun agentReached(up: Boolean) {
+        _agentDown.value = !up
+        _now.update { it.copy(agentDown = !up) }
+    }
 
     private fun problemOf(error: Throwable): Problem {
         Log.w(TAG, "event=relay_failed reason=${error.javaClass.simpleName}")
         return if (error is TdahApi.TokenRejected) Problem.TokenRejected else Problem.Network
     }
+
+    /** Writing the offline copy must never break the screen: a failed write is logged and forgotten. */
+    private suspend fun keep(write: () -> Unit) = withContext(Dispatchers.IO) {
+        runCatching(write).onFailure { Log.w(TAG, "event=snapshot_not_saved reason=${it.javaClass.simpleName}") }
+    }
+
+    private suspend fun <T> kept(read: () -> T?): T? = withContext(Dispatchers.IO) { runCatching(read).getOrNull() }
 
     private fun refusal(error: Throwable, prefix: String): String = when (error) {
         is TdahApi.Refused -> when (error.code) {

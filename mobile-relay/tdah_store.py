@@ -123,7 +123,8 @@ class Op:
         return Op("insert", entity, None, dict(values), ref)
 
     @staticmethod
-    def update(entity: str, entity_id: str, values: dict) -> "Op":
+    def update(entity: str, entity_id: "str | Ref", values: dict) -> "Op":
+        """`entity_id` may be an `Op.ref` to a row inserted earlier in the same group."""
         return Op("update", entity, entity_id, dict(values))
 
     @staticmethod
@@ -233,6 +234,8 @@ class TdahStore:
                 ).fetchall()
                 counts: dict = {}
                 titles = []
+                group_names: dict = {}
+                grouped_into = []
                 for entry in entries:
                     before = json.loads(entry["before"]) if entry["before"] else None
                     after = json.loads(entry["after"]) if entry["after"] else None
@@ -241,11 +244,30 @@ class TdahStore:
                     per_entity[op] = per_entity.get(op, 0) + 1
                     if entry["entity"] == "item":
                         titles.append((after or before)["title"])
+                        if before and after and after.get("group_id") and after["group_id"] != before.get("group_id"):
+                            grouped_into.append(after["group_id"])
+                    elif entry["entity"] == "item_group":
+                        group_names[entry["entity_id"]] = (after or before)["name"]
                 first = entries[0]
                 result.append({"change_group_id": group["change_group_id"], "actor": first["actor"],
                                "created_at": first["created_at"], "undone": first["undone_at"] is not None,
-                               "counts": counts, "titles": titles})
+                               "counts": counts, "titles": titles,
+                               "groups": self._group_names(conn, grouped_into, group_names)})
         return result
+
+    @staticmethod
+    def _group_names(conn, group_ids: list, known: dict) -> list:
+        """Names of the groups items were moved into, in order, once each; a group created in the same change (and
+        maybe undone since) is named from the log, an existing one from its row."""
+        names = []
+        for group_id in dict.fromkeys(group_ids):
+            name = known.get(group_id)
+            if name is None:
+                row = conn.execute("SELECT name FROM item_group WHERE id = ?", (group_id,)).fetchone()
+                name = row["name"] if row else None
+            if name is not None:
+                names.append(name)
+        return names
 
     def changes(self, change_group_id: str) -> list:
         with self._connect() as conn:
@@ -281,7 +303,7 @@ class TdahStore:
                         refs[op.ref_name] = entity_id
                     before = None
                 elif op.kind == "update":
-                    entity_id = op.entity_id
+                    entity_id = refs[op.entity_id.name] if isinstance(op.entity_id, Ref) else op.entity_id
                     before = self._require_row(conn, op.entity, entity_id)
                     assignments = {**values, "updated_at": now}
                     sets = ", ".join(f"{col} = ?" for col in assignments)
