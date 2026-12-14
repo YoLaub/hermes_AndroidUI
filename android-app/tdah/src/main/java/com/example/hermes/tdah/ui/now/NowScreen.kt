@@ -95,6 +95,7 @@ fun NowScreen(
     onPostpone: (Item, Postpone, String?) -> Unit,
     onAbandon: (Item, String?) -> Unit,
     onDelegate: (Item, String, String?) -> Unit,
+    onGroup: (Item) -> Unit,
     onUndo: () -> Unit,
     onDismissToast: () -> Unit,
     onCapture: () -> Unit,
@@ -135,7 +136,7 @@ fun NowScreen(
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onDelegate = { sheet = Sheet.Delegate(item) },
-                            onGroup = { onAskAgent(NowText.groupRequest(item)) },
+                            onGroup = { onGroup(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
                         home.toTriage == 0 -> Empty()

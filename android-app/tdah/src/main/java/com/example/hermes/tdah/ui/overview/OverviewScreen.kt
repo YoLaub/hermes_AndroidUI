@@ -37,6 +37,7 @@ import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.overview.Sections
 import com.example.hermes.tdah.ui.OfflineBanner
+import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.ui.BottomOverlay
 import com.example.hermes.tdah.ui.rememberOverlayTail
 import com.example.hermes.tdah.ui.theme.TdahColors
@@ -56,7 +57,8 @@ private val looks = mapOf(
 
 /** Screen 3 of spec §7, list view (the default): every item by state, each state an icon, a word and a tint. */
 @Composable
-fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit) {
+fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit,
+                   toast: Toast? = null, waiting: Int = 0, onUndo: () -> Unit = {}, onDismissToast: () -> Unit = {}) {
     val today = remember { LocalDate.now() }
     val tail = rememberOverlayTail()
     val sections = remember(state.items, state.offline, state.groups) {
@@ -109,6 +111,6 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                 }
             }
         }
-        BottomOverlay(toast = null, waiting = 0, tail, onUndo = {}, onDismissToast = {}, onCapture = onCapture)
+        BottomOverlay(toast, waiting, tail, onUndo, onDismissToast, onCapture)
     }
 }

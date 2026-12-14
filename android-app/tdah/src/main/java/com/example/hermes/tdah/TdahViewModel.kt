@@ -82,6 +82,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private var streamJob: Job? = null
     /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
     private var turnSince: String? = null
+    /** The next turn was asked from Now (Regrouper): its receipt shows as the Now toast (decision D3). */
+    private var receiptWanted = false
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -218,13 +220,25 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.undo(group) }
-                .onSuccess { _now.update { it.copy(toast = NowToasts.afterUndo(failure = null)) } }
+                .onSuccess {
+                    _now.update { it.copy(toast = NowToasts.afterUndo(failure = null)) }
+                    _chat.update { it.undone(group) }
+                }
                 .onFailure { e -> _now.update { it.copy(toast = NowToasts.afterUndo(refusal(e, "Annulation impossible"))) } }
             refreshNow()
+            refreshOverview()
         }
     }
 
     fun dismissToast() = _now.update { it.copy(toast = null) }
+
+    /** Regrouper: the agent picks or creates the group; the person stays on Now and gets the receipt (decision D3). */
+    fun group(item: Item) {
+        if (client == null) return
+        receiptWanted = true
+        _now.update { it.copy(toast = Toast(NowToasts.GROUPING)) }
+        send(NowText.groupRequest(item))
+    }
 
     /** Réessayer: reads the relay again and checks the WebUI answers (a login, its only cheap call). */
     fun retry() {
@@ -300,9 +314,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             if (kept.isFailure) {
                 // The phone could not keep it: sending it at once is the only way not to lose it.
                 Log.w(TAG, "event=capture_not_kept reason=${kept.exceptionOrNull()?.javaClass?.simpleName}")
+                receiptWanted = true
                 send(trimmed)
                 return@launch
             }
+            // Out of reach, the waiting chip is the receipt; otherwise the agent's receipt replaces this toast.
+            if (!_relayDown.value && !_agentDown.value) _now.update { it.copy(toast = Toast(NowToasts.DROPPED)) }
             flushOutbox()
         }
     }
@@ -322,6 +339,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun startTurn(text: String, capture: PendingCapture? = null) {
         val agent = client ?: return
+        val receipt = capture != null || receiptWanted
+        receiptWanted = false
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             var reached = false
@@ -346,7 +365,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
-                refreshReceipts()
+                when {
+                    receipt && reached -> refreshReceipts(toastFailed = _chat.value.error != null)
+                    receipt -> { clearPendingToast(); refreshReceipts() }
+                    else -> refreshReceipts()
+                }
                 refreshNow()
             }
             val chat = _chat.value
@@ -358,14 +381,33 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun refreshReceipts() {
+    /**
+     * Attaches the turn's changes to the conversation. [toastFailed] not null: the turn was asked from Now (a drop,
+     * Regrouper), so its receipt also becomes the Now toast, undoable there (decision D3).
+     */
+    private fun refreshReceipts(toastFailed: Boolean? = null) {
         val relay = api ?: return
         val since = turnSince ?: return
         viewModelScope.launch {
             runCatching { relay.changes(since) }
-                .onSuccess { changes -> _chat.update { it.withReceipts(changes) } }
-                .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
+                .onSuccess { changes ->
+                    val fresh = _chat.value.fresh(changes)
+                    _chat.update { it.withReceipts(changes) }
+                    if (toastFailed != null) {
+                        _now.update { it.copy(toast = NowToasts.afterTurn(fresh, toastFailed)) }
+                        refreshOverview()
+                    }
+                }
+                .onFailure {
+                    Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}")
+                    if (toastFailed != null) _now.update { it.copy(toast = Toast(NowToasts.NOT_FINISHED)) }
+                }
         }
+    }
+
+    /** A drop that could not leave waits on the phone: its chip says so, the "Déposé" toast would not be true. */
+    private fun clearPendingToast() = _now.update {
+        if (it.toast?.text == NowToasts.DROPPED || it.toast?.text == NowToasts.GROUPING) it.copy(toast = null) else it
     }
 
     fun undoReceipt(changeGroupId: String) {
