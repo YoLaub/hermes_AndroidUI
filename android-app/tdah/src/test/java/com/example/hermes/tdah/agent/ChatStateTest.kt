@@ -53,6 +53,28 @@ class ChatStateTest {
         assertNull(state.answered().pending)
     }
 
+    /** Gap A5 (issue #65): the question stays in the conversation and the chosen reply shows as the person's own. */
+    @Test
+    fun aQuickReplyShowsAsThePersonsAnswer() {
+        val asked = sent.on(HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi", "Mardi"))))
+        val answered = asked.answered("Lundi")
+        assertNull(answered.pending)
+        assertTrue(answered.streaming)
+        assertEquals(listOf(Line(Role.User, "Appeler le garage avant jeudi"), Line(Role.Agent, "Quel jour ?"),
+            Line(Role.User, "Lundi"), Line(Role.Agent, "")), answered.lines)
+        val ack = answered.on(HermesSseEvent.Token("D'accord, lundi."))
+        assertEquals(Line(Role.Agent, "D'accord, lundi."), ack.lines.last())
+        assertEquals(4, ack.lines.size)
+    }
+
+    @Test
+    fun aQuickReplyKeepsWhatTheAgentAlreadyDidInTheTurn() {
+        val asked = sent.after(HermesSseEvent.Token("Je regarde."),
+            HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi"))))
+        assertEquals(listOf("Appeler le garage avant jeudi", "Je regarde.", "Quel jour ?", "Lundi", ""),
+            asked.answered("Lundi").lines.map { it.text })
+    }
+
     @Test
     fun theTurnEndsOnDoneAndTokensAfterAreIgnored() {
         val state = sent.after(HermesSseEvent.Token("Ok"), HermesSseEvent.Done(null), HermesSseEvent.Token(" titre"))

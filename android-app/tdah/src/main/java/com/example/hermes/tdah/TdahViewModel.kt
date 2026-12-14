@@ -379,7 +379,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(reply: String) {
         val session = sessionId ?: return
-        _chat.update { it.answered() }
+        _chat.update { it.answered(reply) }
         viewModelScope.launch { runCatching { client?.answer(session, reply) } }
     }
 

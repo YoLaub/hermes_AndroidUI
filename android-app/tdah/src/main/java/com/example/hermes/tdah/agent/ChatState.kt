@@ -14,7 +14,10 @@ data class ToolLine(val name: String, val preview: String?, val status: Status) 
 data class Receipt(val change: Change, val undone: Boolean = change.undone)
 
 data class Line(val role: Role, val text: String, val tools: List<ToolLine> = emptyList(),
-                val receipts: List<Receipt> = emptyList())
+                val receipts: List<Receipt> = emptyList()) {
+    /** The agent's reply placeholder, still with nothing in it. */
+    val isEmptyReply: Boolean get() = role == Role.Agent && text.isEmpty() && tools.isEmpty() && receipts.isEmpty()
+}
 
 /** The agent is waiting for the person: a question with quick replies (clarify) or a tool approval. */
 sealed interface Pending {
@@ -55,6 +58,13 @@ data class ChatState(
 
     fun answered(): ChatState = copy(pending = null)
 
+    /** A quick reply chosen: the question stays in the conversation, the reply shows as the person's own (gap A5). */
+    fun answered(reply: String): ChatState {
+        val question = (pending as? Pending.Question)?.question ?: return answered()
+        val kept = if (lines.lastOrNull()?.isEmptyReply == true) lines.dropLast(1) else lines
+        return copy(lines = kept + Line(Role.Agent, question) + Line(Role.User, reply) + Line(Role.Agent, ""), pending = null)
+    }
+
     /** « Nouvelle conversation »: an empty conversation that remembers the receipts the previous one owns. */
     fun newConversation(): ChatState = ChatState(conversation = conversation + 1, earlier = earlier + shownReceipts())
 
@@ -64,7 +74,7 @@ data class ChatState(
     fun withdrawn(text: String): ChatState {
         var kept = lines
         val last = kept.lastOrNull()
-        if (last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()) kept = kept.dropLast(1)
+        if (last?.isEmptyReply == true) kept = kept.dropLast(1)
         val mine = kept.lastOrNull()
         if (mine?.role != Role.User || mine.text != text) return copy(streaming = false, pending = null)
         return copy(lines = kept.dropLast(1), streaming = false, pending = null, error = null)
@@ -123,8 +133,7 @@ data class ChatState(
     }
 
     private fun finished(): ChatState {
-        val last = lines.lastOrNull()
-        val emptyReply = last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()
+        val emptyReply = lines.lastOrNull()?.isEmptyReply == true
         return copy(lines = if (emptyReply) lines.dropLast(1) else lines, streaming = false, pending = null)
     }
 
