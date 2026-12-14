@@ -87,6 +87,12 @@ def test_a_photo_capture_points_to_a_photo_the_relay_stored(tools):
             == "INVALID_ARGUMENTS"
 
 
+def test_a_photo_belongs_to_one_drop_only(tools):
+    ref = tools.photos.save(JPEG, "image/jpeg")
+    call(tools, "tdah_add_capture", source="photo", file_ref=ref)
+    assert error_of(tools, "tdah_add_capture", source="photo", file_ref=ref).code == "INVALID_ARGUMENTS"
+
+
 def test_undoing_a_photo_drop_deletes_its_file_and_a_later_change_does_not(tools):
     ref = tools.photos.save(JPEG, "image/jpeg")
     receipt = call(tools, "tdah_add_capture_with_items", source="photo", file_ref=ref,

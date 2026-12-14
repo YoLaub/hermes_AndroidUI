@@ -1,4 +1,4 @@
-"""Photo files of the TDAH app (issue #61, SPEC-tdah-hermes §12.5).
+"""Photo files of the TDAH app (issue #61, SPEC-tdah-hermes §12.2).
 
 A photo drop is stored by the relay, in its own folder next to the TDAH database, and kept as long as the capture
 that points to it exists; undoing the drop deletes the file (decided 2026-12-14). A chat attachment in the WebUI is

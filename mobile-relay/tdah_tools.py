@@ -269,9 +269,12 @@ class TdahTools:
             raise LookupError(f"{entity} {entity_id} not found")
 
     def _require_photo(self, args: AddCapture) -> None:
-        """A photo drop points to a photo the relay stored; any other drop has no file (the schema checks that)."""
+        """A photo drop points to a photo the relay stored and no other capture uses, so undoing it may delete the file;
+        any other drop has no file (the schema checks that)."""
         if args.source == "photo" and not self.photos.exists(args.file_ref or ""):
             raise TdahError("INVALID_ARGUMENTS", "a photo capture needs the file_ref of a photo stored by the relay")
+        if args.source == "photo" and self.store.rows("capture", file_ref=args.file_ref):
+            raise TdahError("INVALID_ARGUMENTS", "this photo is already recorded as a capture: one photo, one drop")
 
     def _write(self, ops: list, summary: str) -> dict:
         group = self.store.apply(self.actor, ops)
