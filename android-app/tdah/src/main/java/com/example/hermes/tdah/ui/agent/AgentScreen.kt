@@ -113,9 +113,7 @@ fun AgentScreen(
             }
             itemsIndexed(state.lines) { index, line ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (line.text.isNotEmpty() || line.tools.isNotEmpty() || line.receipts.isEmpty()) {
-                        Bubble(line, typing = state.streaming && index == state.lines.lastIndex)
-                    }
+                    if (state.showsBubble(index)) Bubble(line, live = state.showsTools(index))
                     line.receipts.forEach { ReceiptRow(it, onUndo) }
                 }
             }
@@ -164,7 +162,7 @@ fun AgentScreen(
 }
 
 @Composable
-private fun Bubble(line: Line, typing: Boolean) {
+private fun Bubble(line: Line, live: Boolean) {
     val mine = line.role == Role.User
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Column(
@@ -172,10 +170,10 @@ private fun Bubble(line: Line, typing: Boolean) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            line.tools.forEach { ToolRow(it) }
+            if (live) line.tools.forEach { ToolRow(it) }
             if (line.text.isNotEmpty()) {
                 androidx.compose.foundation.text.selection.SelectionContainer { Text(styled(line.text), style = TdahType.Body) }
-            } else if (typing && line.tools.isEmpty()) {
+            } else if (live && line.tools.isEmpty()) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = TdahColors.Accent)
             }
         }

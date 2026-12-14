@@ -100,6 +100,29 @@ class ChatStateTest {
         assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
     }
 
+    /** Decision D4 (issue #65): tool progress rows show while the agent works, not once its turn is done. */
+    @Test
+    fun toolRowsShowOnlyWhileTheTurnRuns() {
+        val working = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(working.showsTools(working.lines.lastIndex))
+        val done = working.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Token("Noté"),
+            HermesSseEvent.Done(null))
+        assertFalse(done.showsTools(done.lines.lastIndex))
+        val next = done.send("Et le plombier").on(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertFalse(next.showsTools(1))
+        assertTrue(next.showsTools(next.lines.lastIndex))
+    }
+
+    /** Without its tool rows, a finished reply with no words has nothing to show in a bubble. */
+    @Test
+    fun aFinishedReplyMadeOfToolsOnlyHasNoBubble() {
+        val toolsOnly = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(toolsOnly.showsBubble(toolsOnly.lines.lastIndex))
+        val done = toolsOnly.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Done(null))
+        assertFalse(done.showsBubble(done.lines.lastIndex))
+        assertTrue(done.showsBubble(0))
+    }
+
     @Test
     fun messagesTypedWhileTheAgentAnswersLeaveTogetherAfter() {
         val queued = sent.enqueue("Et le plombier").enqueue("lundi")

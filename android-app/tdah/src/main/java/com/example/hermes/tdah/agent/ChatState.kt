@@ -88,6 +88,12 @@ data class ChatState(
         })
     }
 
+    /** Tool progress rows (decision D4): only on the reply being streamed; once the turn is done the receipts say it. */
+    fun showsTools(index: Int): Boolean = streaming && index == lines.lastIndex
+
+    /** A bubble for words, or for the reply being streamed (its tool rows or the typing mark). */
+    fun showsBubble(index: Int): Boolean = lines.getOrNull(index)?.text?.isNotEmpty() == true || showsTools(index)
+
     fun undone(changeGroupId: String): ChatState = copy(lines = lines.map { line ->
         line.copy(receipts = line.receipts.map { if (it.change.changeGroupId == changeGroupId) it.copy(undone = true) else it })
     })
