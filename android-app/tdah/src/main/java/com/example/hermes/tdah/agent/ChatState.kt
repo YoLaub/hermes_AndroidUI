@@ -51,6 +51,16 @@ data class ChatState(
 
     fun answered(): ChatState = copy(pending = null)
 
+    /** A capture sent from the outbox did not reach the agent: its line and the empty reply go; it waits elsewhere. */
+    fun withdrawn(text: String): ChatState {
+        var kept = lines
+        val last = kept.lastOrNull()
+        if (last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()) kept = kept.dropLast(1)
+        val mine = kept.lastOrNull()
+        if (mine?.role != Role.User || mine.text != text) return copy(streaming = false, pending = null)
+        return copy(lines = kept.dropLast(1), streaming = false, pending = null, error = null)
+    }
+
     /** Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first). */
     fun withReceipts(changes: List<Change>): ChatState {
         val shown = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()

@@ -98,4 +98,20 @@ class ChatStateTest {
         val state = ChatState.fromHistory(listOf(ChatMessage(role = "assistant", content = "\n\nAjouté.")))
         assertEquals("Ajouté.", state.lines.single().text)
     }
+
+    @Test
+    fun aCaptureThatDidNotLeaveIsTakenBackOutOfTheConversation() {
+        val before = ChatState(lines = listOf(Line(Role.User, "Bonjour"), Line(Role.Agent, "Salut")), queued = listOf("après"))
+        val withdrawn = before.send("Appeler le garage").withdrawn("Appeler le garage")
+        assertEquals(before.lines, withdrawn.lines)
+        assertEquals(listOf("après"), withdrawn.queued)
+        assertFalse(withdrawn.streaming)
+        assertNull(withdrawn.error)
+    }
+
+    @Test
+    fun withdrawingLeavesOtherLinesAlone() {
+        val answered = ChatState().send("un").on(HermesSseEvent.Token("Ajouté.")).on(HermesSseEvent.StreamEnd(null))
+        assertEquals(answered.lines, answered.withdrawn("autre").lines)
+    }
 }

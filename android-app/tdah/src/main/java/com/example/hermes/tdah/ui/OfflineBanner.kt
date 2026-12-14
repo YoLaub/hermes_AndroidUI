@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,4 +53,17 @@ fun OfflineBanner(title: String, body: String, syncedAt: Long?, onRetry: () -> U
 @Composable
 fun OfflineReason(text: String = OfflineText.GESTURES_OFF) {
     Text(text, style = TdahType.Secondary, modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+/** The state chip of a capture kept on the phone (mock-up `Main`, « En attente d’envoi »): clock, word, amber tint. */
+@Composable
+fun WaitingChip(text: String = OfflineText.WAITING) {
+    Row(
+        Modifier.heightIn(min = 36.dp).background(TdahColors.AccentTint, RoundedCornerShape(18.dp))
+            .padding(start = 10.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp), tint = TdahColors.Accent)
+        Text(text, style = TdahType.Label.copy(color = TdahColors.Accent))
+    }
 }

@@ -88,6 +88,18 @@ object OfflineText {
     const val NOW_AGENT_BODY = "Faire, Reporter et Abandonner marchent. Ce qui passe par l’agent attend qu’il réponde."
     const val CHAT_AGENT_BODY = "Ton texte reste ici, rien n’est envoyé tant qu’il ne répond pas."
     const val AGENT_OFF = "Indisponible tant que l’agent ne répond pas."
+    /** In the capture sheet when the agent cannot be reached: the drop is kept and leaves later (spec §9). */
+    const val CAPTURE_LATER = "L’agent est injoignable : ton dépôt reste sur le téléphone et part dès qu’il répond."
+    /** The chip of a capture kept on the phone (mock-up `Main`). */
+    const val WAITING = "En attente d’envoi"
+
+    fun captureNote(relayDown: Boolean, agentDown: Boolean): String? = if (relayDown || agentDown) CAPTURE_LATER else null
+
+    fun waitingCount(count: Int): String? = when {
+        count <= 0 -> null
+        count == 1 -> "1 dépôt en attente d’envoi"
+        else -> "$count dépôts en attente d’envoi"
+    }
 
     /** The banner of the Agent tab: the relay down (no network) says more than the agent down, so it wins. */
     fun chatBanner(relayDown: Boolean, agentDown: Boolean): Banner? = when {
