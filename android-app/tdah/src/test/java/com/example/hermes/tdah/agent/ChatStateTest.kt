@@ -209,4 +209,11 @@ class ChatStateTest {
         val answered = ChatState().send("un").on(HermesSseEvent.Token("Ajouté.")).on(HermesSseEvent.StreamEnd(null))
         assertEquals(answered.lines, answered.withdrawn("autre").lines)
     }
+
+    @Test
+    fun anApprovalIsAskedInTheMockUpsWordsWithValiderLast() {
+        // #65 A6, mock-up « Agent »: « Demande de validation », then Refuser | Valider (the amber one on the right).
+        assertEquals("Demande de validation", Pending.Approval.TITLE)
+        assertEquals(listOf("Refuser" to false, "Valider" to true), Pending.Approval.choices)
+    }
 }

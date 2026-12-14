@@ -12,9 +12,17 @@ import org.junit.Test
 class OutboxTriggersTest {
     @Test
     fun aCaptureLeavesOnlyWithAClientAndNoTurnRunning() {
-        assertTrue(OutboxTriggers.canFlush(connected = true, streaming = false))
-        assertFalse("one turn at a time: it leaves after this one", OutboxTriggers.canFlush(connected = true, streaming = true))
-        assertFalse("not set up yet", OutboxTriggers.canFlush(connected = false, streaming = false))
+        assertTrue(OutboxTriggers.canFlush(connected = true, streaming = false, startedUp = true))
+        assertFalse("one turn at a time: it leaves after this one",
+            OutboxTriggers.canFlush(connected = true, streaming = true, startedUp = true))
+        assertFalse("not set up yet", OutboxTriggers.canFlush(connected = false, streaming = false, startedUp = true))
+    }
+
+    @Test
+    fun aCaptureWaitsUntilTheStartUpReadsAreDone() {
+        // PR #96 review: a drop sent before the launch set aside the earlier changes got its own change set aside
+        // (toast « rien changé »), and the history loaded afterwards replaced its line. App start flushes it next.
+        assertFalse(OutboxTriggers.canFlush(connected = true, streaming = false, startedUp = false))
     }
 
     @Test

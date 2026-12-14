@@ -39,12 +39,13 @@ class NowToastsTest {
 
     @Test
     fun aTurnWithoutChangeSaysSoWithoutUndo() {
-        assertEquals(Toast(NowToasts.NOTHING_CHANGED), NowToasts.afterTurn(emptyList()))
+        // Plain sentences, as the mock-up toasts (« Marquée comme faite »), saying where the agent's answer is.
+        assertEquals(Toast("Rien n’a changé. La réponse de l’agent est dans Agent."), NowToasts.afterTurn(emptyList()))
     }
 
     @Test
     fun aTurnThatFailedSaysSo() {
-        assertEquals(Toast(NowToasts.NOT_FINISHED), NowToasts.afterTurn(emptyList(), failed = true))
+        assertEquals(Toast("L’agent n’a pas fini. Le détail est dans Agent."), NowToasts.afterTurn(emptyList(), failed = true))
     }
 
     @Test

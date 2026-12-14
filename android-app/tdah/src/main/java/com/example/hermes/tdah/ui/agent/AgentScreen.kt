@@ -288,13 +288,15 @@ private fun QuestionCard(question: Pending.Question, onAnswer: (String) -> Unit)
 @Composable
 private fun ApprovalCard(approval: Pending.Approval, onApprove: (String, Boolean) -> Unit) {
     Card {
-        Text("L’agent demande une autorisation", style = TdahType.BodyStrong)
+        Text(Pending.Approval.TITLE, style = TdahType.BodyStrong)
         Text(approval.description, style = TdahType.Secondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onApprove(approval.id, true) }, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent)) { Text("Autoriser") }
-            OutlinedButton(onClick = { onApprove(approval.id, false) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Refuser", color = TdahColors.Text)
+            Pending.Approval.choices.forEach { (label, approves) ->
+                if (approves) Button(onClick = { onApprove(approval.id, approves) }, modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent)) { Text(label) }
+                else OutlinedButton(onClick = { onApprove(approval.id, approves) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(label, color = TdahColors.Text)
+                }
             }
         }
     }

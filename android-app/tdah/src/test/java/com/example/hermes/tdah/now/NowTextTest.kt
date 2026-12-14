@@ -38,7 +38,8 @@ class NowTextTest {
     fun delegatingNeedsSomeoneNamed() {
         assertEquals(null, NowText.delegatee("   "))
         assertEquals("Léa", NowText.delegatee("  Léa "))
-        assertEquals("Déléguée à Léa", NowText.delegated("Léa"))
+        // Mock-up « Maintenant »: « Confiée à l’agent… »; same verb as the Overview row (#65 W4).
+        assertEquals("Confiée à Léa", NowText.delegated("Léa"))
     }
 
     @Test
