@@ -51,6 +51,14 @@ def test_tdah_writes_and_gets_a_json_receipt(client, tmp_path):
     assert (tmp_path / "tdah.db").exists()
 
 
+def test_only_tdah_may_store_a_drop_in_one_call(client):
+    arguments = {"source": "text", "raw_text": "x", "items": [{"kind": "task", "title": "Garage"}]}
+    result = rpc(client, "tools/call", {"name": "tdah_add_capture_with_items", "arguments": arguments})
+    assert not result.get("isError") and len(json.loads(result["content"][0]["text"])["item_ids"]) == 1
+    denied = rpc(client, "tools/call", {"name": "tdah_add_capture_with_items", "arguments": arguments}, token="john-test")
+    assert denied["isError"] and denied["content"][0]["text"].startswith("PROFILE_DENIED:")
+
+
 @pytest.mark.parametrize("tool", ["mobile_control_status", "aether_get_status", "budget_list_categories"])
 def test_tdah_may_not_call_any_other_relay_tool(client, tool):
     result = rpc(client, "tools/call", {"name": tool, "arguments": {}})

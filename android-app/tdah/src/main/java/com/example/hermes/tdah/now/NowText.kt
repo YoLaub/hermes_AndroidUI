@@ -27,6 +27,12 @@ object NowText {
 
     val SnoozeReasons = listOf("Pas le moment", "Il me manque une info", "Trop long pour l’instant")
     val DropReasons = listOf("Plus utile", "Déjà fait", "Pas pour moi")
+    val DelegateReasons = listOf("Pas le temps", "Quelqu’un de mieux placé", "C’est son rôle")
+
+    /** Who takes a delegated item, as typed; nobody when nothing but spaces was typed. */
+    fun delegatee(typed: String): String? = typed.trim().ifEmpty { null }
+
+    fun delegated(to: String): String = "Déléguée à $to"
 
     fun today(today: LocalDate): String =
         "${days[today.dayOfWeek.value - 1]} ${today.dayOfMonth} ${months[today.monthValue - 1]}"
@@ -54,6 +60,9 @@ object NowText {
         return if (date.monthValue == today.monthValue && date.year == today.year) base
         else "$base ${shortMonths[date.monthValue - 1]}"
     }
+
+    /** The "group" gesture (spec §4): the agent picks or creates the group, so the app only asks it, naming the item. */
+    fun groupRequest(item: Item): String = "Regroupe « ${item.title} » avec ce qui va ensemble."
 
     /** Without a next action, whether something is still to do (an open item that is not an idea). */
     fun stillToDo(items: List<Item>): Boolean = items.any { it.state == "open" && it.kind != "idea" }

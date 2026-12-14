@@ -35,6 +35,13 @@ class NowTextTest {
     }
 
     @Test
+    fun delegatingNeedsSomeoneNamed() {
+        assertEquals(null, NowText.delegatee("   "))
+        assertEquals("Léa", NowText.delegatee("  Léa "))
+        assertEquals("Déléguée à Léa", NowText.delegated("Léa"))
+    }
+
+    @Test
     fun postponeChoicesBecomeADay() {
         assertEquals("2026-12-13", Postpone.Tonight.date(sunday))
         assertEquals("2026-12-14", Postpone.Tomorrow.date(sunday))
@@ -55,5 +62,11 @@ class NowTextTest {
         assertEquals(false, NowText.stillToDo(emptyList()))
         assertEquals(false, NowText.stillToDo(listOf(open("idea"), open("task", "done"))))
         assertEquals(true, NowText.stillToDo(listOf(open("idea"), open("task"))))
+    }
+
+    @Test
+    fun theGroupGestureAsksTheAgentNamingTheItem() {
+        assertEquals("Regroupe « Changer les pneus » avec ce qui va ensemble.",
+            NowText.groupRequest(item().copy(title = "Changer les pneus")))
     }
 }

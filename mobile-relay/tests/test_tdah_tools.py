@@ -36,7 +36,7 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
     names = {tool["name"] for tool in TOOLS}
     assert names == {"tdah_add_capture", "tdah_update_capture", "tdah_create_item", "tdah_update_item",
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
-                     "tdah_get_next_action", "tdah_undo"}
+                     "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -72,6 +72,64 @@ def test_only_a_photo_capture_has_a_file(tools):
         == "INVALID_ARGUMENTS"
 
 
+# ── One drop, one change group ───────────────────────────────────────────────
+
+def drop(tools, items, **kw):
+    return call(tools, "tdah_add_capture_with_items",
+                **{"source": "text", "raw_text": "garage jeudi, et une app de jardinage", "items": items, **kw})
+
+
+def test_a_drop_stores_the_capture_its_items_and_its_status_in_one_change_group(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage", "due_at": "2026-12-17"},
+                           {"kind": "idea", "title": "App de jardinage"}])
+    [capture] = call(tools, "tdah_list_captures")["captures"]
+    items = call(tools, "tdah_list_items")["items"]
+    assert capture["id"] == receipt["id"] and capture["status"] == "processed"
+    assert {i["capture_id"] for i in items} == {capture["id"]} and {i["kind"] for i in items} == {"task", "idea"}
+    assert sorted(receipt["item_ids"]) == sorted(i["id"] for i in items) and receipt["rows"] == 4
+    [group] = tools.store.change_groups()
+    assert group["change_group_id"] == receipt["change_group_id"] and group["titles"] == ["Garage", "App de jardinage"]
+    assert group["counts"] == {"capture": {"insert": 1, "update": 1}, "item": {"insert": 2}}
+
+
+def test_a_drop_without_items_is_kept(tools):
+    receipt = drop(tools, [])
+    assert call(tools, "tdah_list_captures")["captures"][0]["status"] == "kept" and receipt["item_ids"] == []
+    assert call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_drop_follows_the_item_rules_and_writes_nothing_when_one_item_breaks_them(tools):
+    drop(tools, [{"kind": "deadline", "title": "Dossier", "due_uncertain": True, "due_hint": "début de semaine ?"}])
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["due_uncertain"] == 1 and item["due_at"] is None and item["due_hint"] == "début de semaine ?"
+    bad = [{"kind": "task", "title": "ok"}, {"kind": "task", "title": "x", "due_uncertain": True, "due_at": "2026-12-14"}]
+    error = error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="y", items=bad)
+    assert error.code == "INVALID_ARGUMENTS" and "due_hint" in error.message
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", items=[{"kind": "task", "title": "x",
+                                                                                  "capture_id": "c"}]).code \
+        == "INVALID_ARGUMENTS"
+    assert len(call(tools, "tdah_list_captures")["captures"]) == 1 and len(call(tools, "tdah_list_items")["items"]) == 1
+
+
+def test_the_drop_tool_schema_has_no_reference_to_resolve(tools):
+    [tool] = [t for t in TOOLS if t["name"] == "tdah_add_capture_with_items"]
+    assert "$ref" not in str(tool["inputSchema"]) and "$defs" not in tool["inputSchema"]
+    assert tool["inputSchema"]["properties"]["items"]["items"]["properties"]["kind"]["enum"]
+
+
+def test_undoing_a_drop_removes_the_capture_and_its_items_together(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage"}, {"kind": "idea", "title": "App"}])
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert call(tools, "tdah_list_captures")["captures"] == [] and call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_drop_whose_item_changed_since_cannot_be_undone(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Garage"}])
+    call(tools, "tdah_update_item", id=receipt["item_ids"][0], state="done")
+    assert error_of(tools, "tdah_undo", change_group_id=receipt["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert len(call(tools, "tdah_list_captures")["captures"]) == 1 and len(call(tools, "tdah_list_items")["items"]) == 1
+
+
 # ── Items ────────────────────────────────────────────────────────────────────
 
 def test_a_task_and_an_idea_from_one_capture_stay_distinct(tools):
@@ -105,6 +163,14 @@ def test_the_agent_gives_a_reason_when_it_postpones_or_abandons(tools):
     assert call(tools, "tdah_list_items", state="postponed")["items"][0]["state_reason"] == "Il manque le devis"
 
 
+def test_delegating_names_who_takes_it(tools):
+    item_id = new_item(tools)
+    for missing in ({}, {"delegated_to": "  "}):
+        assert error_of(tools, "tdah_update_item", id=item_id, state="delegated", **missing).code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_update_item", id=item_id, state="delegated", delegated_to="Léa")
+    assert call(tools, "tdah_list_items", state="delegated")["items"][0]["delegated_to"] == "Léa"
+
+
 def test_unknown_rows_are_not_found(tools):
     assert error_of(tools, "tdah_update_item", id="missing", title="x").code == "TDAH_NOT_FOUND"
     assert error_of(tools, "tdah_create_item", kind="task", title="x", capture_id="missing").code == "TDAH_NOT_FOUND"
@@ -121,8 +187,35 @@ def test_grouping_creates_the_group_once_and_can_be_undone(tools):
     items = call(tools, "tdah_list_items")["items"]
     assert len({i["group_id"] for i in items}) == 1 and receipt["rows"] == 3
     c = new_item(tools, title="Mutuelle")
-    call(tools, "tdah_group_items", item_ids=[c], group_id=items[0]["group_id"])
+    reuse = call(tools, "tdah_group_items", item_ids=[c], group_id=items[0]["group_id"])
     assert len({i["group_id"] for i in call(tools, "tdah_list_items")["items"]}) == 1
+    assert len(call(tools, "tdah_list_groups")["groups"]) == 1 and reuse["rows"] == 1
+    call(tools, "tdah_undo", change_group_id=reuse["change_group_id"])
+    assert tools.store.get("item", c)["group_id"] is None
+    assert len(call(tools, "tdah_list_groups")["groups"]) == 1
+    assert error_of(tools, "tdah_group_items", item_ids=[c], group_id="missing").code == "TDAH_NOT_FOUND"
+
+
+def test_the_agent_lists_the_groups_to_pick_an_existing_one(tools):
+    assert call(tools, "tdah_list_groups") == {"groups": []}
+    a = new_item(tools)
+    call(tools, "tdah_group_items", item_ids=[a], group_name="Paperasse santé")
+    [group] = call(tools, "tdah_list_groups")["groups"]
+    assert group["name"] == "Paperasse santé" and group["id"] == call(tools, "tdah_list_items")["items"][0]["group_id"]
+    assert error_of(tools, "tdah_list_groups", profile="john").code == "PROFILE_DENIED"
+
+
+def test_a_grouping_receipt_names_the_group_new_or_existing_even_once_undone(tools):
+    a, b = new_item(tools), new_item(tools, title="Mutuelle")
+    first = call(tools, "tdah_group_items", item_ids=[a], group_name="Paperasse santé")
+    group_id = call(tools, "tdah_list_items")["items"][0]["group_id"]
+    second = call(tools, "tdah_group_items", item_ids=[b], group_id=group_id)
+    call(tools, "tdah_undo", change_group_id=second["change_group_id"])
+    by_id = {g["change_group_id"]: g for g in tools.store.change_groups()}
+    assert by_id[first["change_group_id"]]["groups"] == ["Paperasse santé"]
+    assert by_id[second["change_group_id"]]["groups"] == ["Paperasse santé"]
+    created = [g for g in by_id.values() if g["counts"].get("item") == {"insert": 1}]
+    assert all(g["groups"] == [] for g in created)
 
 
 def test_grouping_needs_exactly_one_of_name_or_group(tools):
@@ -169,3 +262,4 @@ def test_undoing_a_grouping_restores_every_item(tools):
     receipt = call(tools, "tdah_group_items", item_ids=[a, b], group_name="Paperasse santé")
     call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
     assert {i["group_id"] for i in call(tools, "tdah_list_items")["items"]} == {None}
+    assert call(tools, "tdah_list_groups") == {"groups": []}

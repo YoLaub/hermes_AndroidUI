@@ -89,6 +89,9 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - `source` (`user` | `agent`), `review_hint` (the agent's doubt, as in Budget)
 - `abandoned` is a state, never a deletion: the item stays visible in history.
 
+**item_group** (a named set of items; table name avoids the SQL keyword `group`)
+- `name`. Built 2026-12-13. A group is created only by grouping items, in the same change group as the items it receives, so undoing that grouping removes it again; reusing an existing group only sets the items' `group_id`.
+
 **next_action** (what the home screen shows)
 - `item_id`, `reason` (one short sentence), `chosen_by` (`agent` | `user`), `chosen_at`
 - One current row. Changing it is a logged write.
@@ -121,7 +124,10 @@ Prefix `tdah_`, listed and usable for the TDAH profile only.
 | Tool | Effect |
 |---|---|
 | `add_capture` | stores a drop (text, transcription, photo ref) |
+| `add_capture_with_items` | stores a drop, the items made from it and its status (`processed`, or `kept` without items) in one change group: one receipt, one undo for the whole drop |
 | `create_item`, `update_item` | create or change an item; the agent always gives a `state_reason` when it postpones or abandons (optional only for the person) |
+| `group_items` | puts items in a group: an existing one (`group_id`) or a new one it names (`group_name`), in one change group with a receipt (built 2026-12-13) |
+| `list_groups` | read: the existing groups, so the agent reuses one before creating another (built 2026-12-13) |
 | `set_next_action` | sets the next action with its reason |
 | `upsert_project` | creates or changes a project |
 | `create_mission` | creates a mission in `needs_decision`: it starts only when the person grants its authorisations in the app |
@@ -169,11 +175,12 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 - `GET /home`: current next action with its item and reason, `to_triage` (captures still `new`), `deadlines` (the 5 nearest open dated items, late ones first), `uncertain_deadlines` (open items with `due_hint`). Built 2026-12-13. Missions needing a decision are added with missions (step 6).
 - `POST /app-token` (relay admin only): issues the app token; a new one revokes the old.
 - `GET /captures?status=`, `GET /items?kind=&state=&project=`, `GET /deadlines?days=`
+- `GET /groups` (built 2026-12-13): every `item_group` (`id`, `name`); the app joins it to the items' `group_id` to show the group name.
 - `POST /items/:id/state` (`{state, reason?, postponed_until?}`, built 2026-12-13): direct triage by the person (`actor = user`, undoable). Exception to read-only, like classifying an operation in Budget.
 - `GET /projects`, `GET /projects/:id`, `GET /missions/:id`
 - `POST /missions/:id/authorisations`, `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only).
 - `POST /missions/:id/verify` (`{verified: bool, note?}`): the person checks a result.
-- `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions.
+- `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched, and since 2026-12-14 the `groups` names the items were moved into, for the grouping receipt). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions.
 - `GET /export`, `POST /delete-all`: Open (format, what is covered, backups and providers).
 
 Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHORISED`) / 409.
@@ -191,7 +198,9 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13)
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
 
-Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action only, Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
+Design (Decided 2026-12-13): **its own identity**, designed for ADHD (calmer, less dense), not Budget's: dark warm palette without bright red, Fraunces for the current action, sheet titles and empty-state headings, as on the concept board (Decided 2026-12-13: the board wins over "current action only"), Atkinson Hyperlegible elsewhere (never under 14), 48 dp targets, every state = icon + word + tint.
+
+Fonts: Fraunces (variable font) and Atkinson Hyperlegible (Regular, Bold) are bundled in `android-app/tdah/src/main/res/font/`, taken from the google/fonts repository (`ofl/fraunces`, `ofl/atkinsonhyperlegible`) under the SIL Open Font License 1.1; licence text in `android-app/tdah/fonts-LICENSE-OFL.txt`.
 
 Offline (mock-ups): gestures that need the agent (ex. Delegate) are disabled, not faked.
 

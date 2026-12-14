@@ -53,7 +53,10 @@ data class Home(
     @SerialName("uncertain_deadlines") val uncertainDeadlines: List<Item> = emptyList(),
 )
 
-/** One group of changes, for a receipt. counts: entity -> insert/update/delete -> rows; titles: items touched. */
+/**
+ * One group of changes, for a receipt. counts: entity -> insert/update/delete -> rows; titles: items touched;
+ * groups: names of the groups items were moved into.
+ */
 @Serializable
 data class Change(
     @SerialName("change_group_id") val changeGroupId: String,
@@ -62,7 +65,12 @@ data class Change(
     val undone: Boolean,
     val counts: Map<String, Map<String, Int>> = emptyMap(),
     val titles: List<String> = emptyList(),
+    val groups: List<String> = emptyList(),
 )
+
+/** A named group of items (spec §4); items point to it by group_id. */
+@Serializable
+data class Group(val id: String, val name: String)
 
 /** The relay's TDAH app API, with the TDAH token. It never sees the WebUI cookie. */
 class TdahApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
@@ -76,6 +84,9 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
 
     @Serializable
     private data class ItemList(val items: List<Item> = emptyList())
+
+    @Serializable
+    private data class GroupList(val groups: List<Group> = emptyList())
 
     @Serializable
     private data class ChangeList(val changes: List<Change> = emptyList())
@@ -99,12 +110,18 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
         return json.decodeFromString(ItemList.serializer(), get(url.toString())).items
     }
 
-    /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional. */
-    suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null): WriteReceipt {
+    suspend fun groups(): List<Group> =
+        json.decodeFromString(GroupList.serializer(), get("$relayUrl/api/tdah/groups")).groups
+
+    /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
+     *  names who takes it. */
+    suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null,
+                         delegatedTo: String? = null): WriteReceipt {
         val fields = buildMap {
             put("state", JsonPrimitive(state))
             reason?.let { put("reason", JsonPrimitive(it)) }
             postponedUntil?.let { put("postponed_until", JsonPrimitive(it)) }
+            delegatedTo?.let { put("delegated_to", JsonPrimitive(it)) }
         }
         val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/state").auth()
             .post(JsonObject(fields).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
