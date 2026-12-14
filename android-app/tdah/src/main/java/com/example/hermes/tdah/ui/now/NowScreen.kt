@@ -92,6 +92,7 @@ import com.example.hermes.tdah.capture.DictationText
 import com.example.hermes.tdah.capture.VoiceRecognizer
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
+import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
@@ -163,7 +164,7 @@ fun NowScreen(
                             onDelegate = { sheet = Sheet.Delegate(item) },
                             onGroup = { onGroup(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
-                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent("Choisis ma prochaine action.") }
+                        state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent(NextActionAsk.REQUEST) }
                         home.toTriage == 0 -> Empty(emptyHeight)
                     }
                 }

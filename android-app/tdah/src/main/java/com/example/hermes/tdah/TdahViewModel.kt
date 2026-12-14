@@ -14,6 +14,7 @@ import com.example.hermes.tdah.data.Home
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
+import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
@@ -28,6 +29,7 @@ import com.example.hermes.tdah.offline.PendingCapture
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
 import com.example.hermes.tdah.offline.Unreachable
+import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.failed
 import com.example.hermes.tdah.offline.loaded
 import java.time.LocalDate
@@ -211,7 +213,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         _now.update { it.copy(busy = true) }
         viewModelScope.launch {
             runCatching { relay.setState(item.id, state, reason, until, delegatedTo) }
-                .onSuccess { receipt -> _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) } }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) }
+                    // Issue #56: the stored reason must stay true, so the agent chooses again (the person stays on Now).
+                    if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) {
+                        send(NextActionAsk.REQUEST)
+                    }
+                }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()
         }
