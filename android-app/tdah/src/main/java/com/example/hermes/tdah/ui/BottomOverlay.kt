@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -26,10 +28,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.now.NowLayout
 import com.example.hermes.tdah.offline.OfflineText
@@ -66,18 +73,25 @@ fun BoxScope.BottomOverlay(
     }
 }
 
+/**
+ * Mock-up "Maintenant": a dark toast, a green check when the change is recorded, and an amber Annuler with its icon.
+ * Without a change to undo (a refusal, a pending request) it is dismissed with OK.
+ */
 @Composable
 private fun ToastBar(toast: Toast, onUndo: () -> Unit, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(TdahColors.Text, RoundedCornerShape(16.dp)).padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(18.dp)).background(TdahColors.Surface, RoundedCornerShape(18.dp))
+            .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(toast.text, style = TdahType.Body.copy(color = TdahColors.Deep), modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+        if (toast.changeGroupId != null) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(22.dp), tint = TdahColors.Green)
+        Text(toast.text, style = TdahType.Body.copy(fontSize = 16.sp, lineHeight = 22.sp),
+            modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+        val action = TdahType.Label.copy(color = TdahColors.Accent, fontSize = 16.sp)
         if (toast.changeGroupId != null) TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Annuler", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        } else TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("OK", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        }
+            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp), tint = TdahColors.Accent)
+            Text("  Annuler", style = action)
+        } else TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK", style = action) }
     }
 }
 

@@ -15,6 +15,7 @@ import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
+import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.AfterTurn
 import com.example.hermes.tdah.offline.CaptureOutbox
@@ -217,8 +218,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         viewModelScope.launch {
             runCatching { relay.undo(group) }
-                .onSuccess { _now.update { it.copy(toast = Toast("Annulé")) } }
-                .onFailure { e -> _now.update { it.copy(toast = Toast(refusal(e, "Annulation impossible"))) } }
+                .onSuccess { _now.update { it.copy(toast = NowToasts.afterUndo(failure = null)) } }
+                .onFailure { e -> _now.update { it.copy(toast = NowToasts.afterUndo(refusal(e, "Annulation impossible"))) } }
             refreshNow()
         }
     }
