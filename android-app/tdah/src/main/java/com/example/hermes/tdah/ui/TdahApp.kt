@@ -65,6 +65,7 @@ private fun Tabs(vm: TdahViewModel) {
     val overview by vm.overview.collectAsStateWithLifecycle()
     val relayDown by vm.relayDown.collectAsStateWithLifecycle()
     val agentDown by vm.agentDown.collectAsStateWithLifecycle()
+    val waiting by vm.waitingCaptures.collectAsStateWithLifecycle()
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {
         when (tab) {
@@ -98,19 +99,22 @@ private fun Tabs(vm: TdahViewModel) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
                     onDelegate = vm::delegate,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
-                    onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection)
+                    onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size)
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
-                    vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry)
+                    vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
+                    waiting = waiting.map { it.text })
             }
         }
     }
     if (capturing) {
-        CaptureSheet(onDismiss = { capturing = false }, onSend = { text ->
-            vm.send(text)
+        // Spec §9: the drop is kept on the phone and leaves when the agent answers; out of reach, stay on this tab.
+        val later = OfflineText.captureNote(relayDown, agentDown)
+        CaptureSheet(note = later, onDismiss = { capturing = false }, onSend = { text ->
+            vm.capture(text)
             capturing = false
-            tab = Tab.Agent
+            if (later == null) tab = Tab.Agent
         })
     }
 }

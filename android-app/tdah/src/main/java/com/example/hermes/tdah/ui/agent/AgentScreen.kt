@@ -67,6 +67,7 @@ import com.example.hermes.tdah.agent.Role
 import com.example.hermes.tdah.agent.ToolLine
 import com.example.hermes.tdah.offline.Banner
 import com.example.hermes.tdah.ui.OfflineBanner
+import com.example.hermes.tdah.ui.WaitingChip
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 
@@ -84,6 +85,7 @@ fun AgentScreen(
     onUnqueue: (Int) -> Unit,
     banner: Banner? = null,
     onRetry: () -> Unit = {},
+    waiting: List<String> = emptyList(),
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -118,6 +120,7 @@ fun AgentScreen(
                 }
             }
             itemsIndexed(state.queued) { index, text -> Queued(text) { onUnqueue(index) } }
+            items(waiting.size) { index -> Waiting(waiting[index]) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (val pending = state.pending) {
@@ -206,6 +209,16 @@ private fun ReceiptRow(receipt: Receipt, onUndo: (String) -> Unit) {
         else TextButton(onClick = { onUndo(receipt.change.changeGroupId) }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Annuler", color = TdahColors.Accent)
         }
+    }
+}
+
+/** A capture kept on the phone until the agent takes it (spec §9): it cannot be lost, so it has no Remove. */
+@Composable
+private fun Waiting(text: String) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text, style = TdahType.Body, modifier = Modifier.widthIn(max = 320.dp)
+            .border(1.dp, TdahColors.Outline, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp))
+        WaitingChip()
     }
 }
 

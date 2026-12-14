@@ -79,8 +79,10 @@ import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
+import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.OfflineReason
+import com.example.hermes.tdah.ui.WaitingChip
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -99,6 +101,7 @@ fun NowScreen(
     onAskAgent: (String) -> Unit,
     onRetry: () -> Unit,
     onSettings: () -> Unit,
+    waiting: Int = 0,
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -142,6 +145,7 @@ fun NowScreen(
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.toast?.let { ToastBar(it, onUndo, onDismissToast) }
+            OfflineText.waitingCount(waiting)?.let { WaitingChip(it) }
             CaptureButton(onCapture)
         }
     }
@@ -462,7 +466,7 @@ private fun Reasons(options: List<String>, selected: String?, onSelect: (String?
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
+fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? = null) {
     val context = LocalContext.current
     var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(CaptureDraft()) }
     val voice = remember {
@@ -515,6 +519,7 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
                 }
             }
             Text("Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit.", style = TdahType.Secondary)
+            note?.let { Row(verticalAlignment = Alignment.CenterVertically) { WaitingChip() }; Text(it, style = TdahType.Body) }
             Text(DictationText.promise(voice.onDevice), style = TdahType.Secondary)
             Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
                 shape = RoundedCornerShape(18.dp),
