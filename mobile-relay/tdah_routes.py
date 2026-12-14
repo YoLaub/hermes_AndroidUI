@@ -2,10 +2,12 @@
 
 Every route but /app-token needs the dedicated TDAH token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. The app reads; its only writes are the person's own triage of an item and undo (actor `user`).
+blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), and storing the file of
+a photo drop, which the agent then records as a capture (issue #61).
 """
 from typing import Annotated, Optional
 
+import tdah_photos
 import tdah_tools
 import tdah_views
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -15,6 +17,7 @@ APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
 _STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_UNDO_REFUSED": 409}
 _TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to"}
+ORPHAN_PHOTO_SECONDS = 24 * 3600
 
 
 def _error(error: tdah_tools.TdahError) -> JSONResponse:
@@ -85,6 +88,25 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         if not 1 <= limit <= 200:
             raise HTTPException(400, "limit must be between 1 and 200")
         return {"changes": tools.store.change_groups(since=since, limit=limit)}
+
+    @router.post("/photos", status_code=201)
+    async def store_photo(request: Request):
+        """Stores the raw image body (Content-Type image/jpeg, image/png or image/webp) and returns its file_ref.
+        Photos left without a drop for a day are deleted at the next upload."""
+        tools = authorize(request)
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > tdah_photos.MAX_PHOTO_BYTES:
+                return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": "photo larger than 10 MB"},
+                                    status_code=413)
+        try:
+            ref = tools.photos.save(bytes(data), request.headers.get("content-type", ""))
+        except tdah_photos.PhotoRejected as error:
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": str(error)}, status_code=400)
+        referenced = {c["file_ref"] for c in tools.store.rows("capture", source="photo") if c["file_ref"]}
+        tools.photos.purge_orphans(referenced | {ref}, ORPHAN_PHOTO_SECONDS)
+        return {"file_ref": ref}
 
     @router.post("/undo/{change_group_id}")
     def undo(request: Request, change_group_id: str):
