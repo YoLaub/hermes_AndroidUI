@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
 _STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_UNDO_REFUSED": 409}
-_TRIAGE_FIELDS = {"state", "reason", "postponed_until"}
+_TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to"}
 
 
 def _error(error: tdah_tools.TdahError) -> JSONResponse:
@@ -69,12 +69,14 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         tools = authorize(request)
         if "state" not in body or not set(body) <= _TRIAGE_FIELDS:
             return JSONResponse({"error_code": "INVALID_ARGUMENTS",
-                                 "message": "only state, reason and postponed_until can be set"}, status_code=400)
+                                 "message": "only state, reason, postponed_until and delegated_to can be set"}, status_code=400)
         arguments = {"id": item_id, "state": body["state"]}
         if body.get("reason") is not None:
             arguments["state_reason"] = body["reason"]
         if body.get("postponed_until") is not None:
             arguments["postponed_until"] = body["postponed_until"]
+        if body.get("delegated_to") is not None:
+            arguments["delegated_to"] = body["delegated_to"]
         return run(tools, "tdah_update_item", arguments)
 
     @router.get("/changes")

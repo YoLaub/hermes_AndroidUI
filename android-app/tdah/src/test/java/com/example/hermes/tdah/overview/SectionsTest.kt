@@ -62,6 +62,13 @@ class SectionsTest {
     }
 
     @Test
+    fun onlineADelegatedItemSaysWhoTakesIt() {
+        val section = Sections.of(listOf(item("garage", "delegated").copy(delegatedTo = "Léa")), sunday).single()
+        assertEquals("Délégué", section.title)
+        assertEquals(listOf("Léa"), section.rows.map { it.detail })
+    }
+
+    @Test
     fun offlineADelegatedItemIsOnlyItsLastKnownState() {
         val items = listOf(
             Item(id = "a", kind = "task", title = "Comparer", state = "delegated", delegatedTo = "l’agent"),

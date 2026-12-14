@@ -99,7 +99,7 @@ class AddCaptureWithItems(AddCapture):
 
 class UpdateItem(Args):
     """Change the given fields of one item. To postpone or abandon, give a short state_reason: nothing is ever
-    deleted, an abandoned item stays visible in the history."""
+    deleted, an abandoned item stays visible in the history. To delegate, say who takes it in delegated_to."""
     id: str = Field(**ID)
     kind: Optional[ItemKind] = None
     title: Optional[str] = Field(None, **TITLE)
@@ -300,6 +300,8 @@ class TdahTools:
         # The agent always explains a postpone or an abandon; for the person the reason is optional (decided 2026-12-12).
         if self.actor == ACTOR and args.state in ("postponed", "abandoned") and not (args.state_reason or "").strip():
             raise TdahError("INVALID_ARGUMENTS", f"give a short state_reason when the item is {args.state}")
+        if args.state == "delegated" and not (args.delegated_to or "").strip():
+            raise TdahError("INVALID_ARGUMENTS", "say who takes it in delegated_to when the item is delegated")
         self._require("item", args.id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
         return self._write([Op.update("item", args.id, values)], "item updated")

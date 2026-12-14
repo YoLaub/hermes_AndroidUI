@@ -27,6 +27,12 @@ object NowText {
 
     val SnoozeReasons = listOf("Pas le moment", "Il me manque une info", "Trop long pour l’instant")
     val DropReasons = listOf("Plus utile", "Déjà fait", "Pas pour moi")
+    val DelegateReasons = listOf("Pas le temps", "Quelqu’un de mieux placé", "C’est son rôle")
+
+    /** Who takes a delegated item, as typed; nobody when nothing but spaces was typed. */
+    fun delegatee(typed: String): String? = typed.trim().ifEmpty { null }
+
+    fun delegated(to: String): String = "Déléguée à $to"
 
     fun today(today: LocalDate): String =
         "${days[today.dayOfWeek.value - 1]} ${today.dayOfMonth} ${months[today.monthValue - 1]}"
