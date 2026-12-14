@@ -157,4 +157,18 @@ class OfflineTest {
         assertFalse(Unreachable.of(java.io.IOException("no stream id")))
         assertFalse(Unreachable.of(IllegalStateException("bug")))
     }
+
+    @Test
+    fun theCaptureSheetSaysTheDropWillLeaveLaterWhenTheAgentIsOutOfReach() {
+        assertNull(OfflineText.captureNote(relayDown = false, agentDown = false))
+        assertEquals(OfflineText.CAPTURE_LATER, OfflineText.captureNote(relayDown = true, agentDown = false))
+        assertEquals(OfflineText.CAPTURE_LATER, OfflineText.captureNote(relayDown = false, agentDown = true))
+    }
+
+    @Test
+    fun theNowScreenCountsTheDropsWaitingToBeSent() {
+        assertNull(OfflineText.waitingCount(0))
+        assertEquals("1 dépôt en attente d’envoi", OfflineText.waitingCount(1))
+        assertEquals("3 dépôts en attente d’envoi", OfflineText.waitingCount(3))
+    }
 }
