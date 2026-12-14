@@ -355,7 +355,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _now.update { it.copy(toast = Toast(PhotoDrop.SENDING)) }
+        // The photo's line takes the conversation now (streaming): while the file uploads, a message waits in the
+        // queue, the outbox waits, and a second photo is told the agent is busy.
+        val shown = PhotoDrop.shown(PhotoDrop.message(note, ""))
+        _chat.update { it.send(shown) }
         viewModelScope.launch {
+            var started = false
             try {
                 val photo = withContext(Dispatchers.IO) { readPhoto(uri) }
                 PhotoDrop.refusal(photo?.mime, photo?.size ?: 0)?.let { refusal ->
@@ -367,7 +372,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 val attachment = agent.upload(session(agent), name, bytes, mime).toChatAttachment()
                 val message = PhotoDrop.message(note, ref)
                 receiptAsked += message
-                _chat.update { it.send(PhotoDrop.shown(message)) }
+                started = true
                 startTurn(message, attachments = listOf(attachment))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -376,6 +381,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 _now.update { it.copy(toast = Toast(PhotoDrop.NOT_SENT)) }
             } finally {
                 withContext(Dispatchers.IO) { runCatching { photoDir().listFiles()?.forEach { it.delete() } } }
+                if (!started) {
+                    _chat.update { it.withdrawn(shown) }
+                    _chat.value.flushQueue()?.let { (next, outgoing) -> _chat.value = next; startTurn(outgoing) } ?: flushOutbox()
+                }
             }
         }
     }
@@ -494,10 +503,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A drop that could not leave waits on the phone: its chip says so, the "Déposé" toast would not be true. */
-    private fun clearPendingToast() = _now.update {
-        if (it.toast?.text == NowToasts.DROPPED || it.toast?.text == NowToasts.GROUPING) it.copy(toast = null) else it
-    }
+    /** A turn asked from Now did not reach the agent: its toast must not say otherwise (see [NowToasts.afterUnsent]). */
+    private fun clearPendingToast() = _now.update { it.copy(toast = NowToasts.afterUnsent(it.toast)) }
 
     fun undoReceipt(changeGroupId: String) {
         val relay = api ?: return
