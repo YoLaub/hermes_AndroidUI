@@ -1,0 +1,36 @@
+package com.example.hermes.tdah.offline
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Spec §9, issue #91: when the waiting captures leave. Triggers: app start, Réessayer, a new capture and the network
+ * coming back all try a flush; the end of a turn the agent accepted sends the queued messages first, then a capture.
+ */
+class OutboxTriggersTest {
+    @Test
+    fun aCaptureLeavesOnlyWithAClientAndNoTurnRunning() {
+        assertTrue(OutboxTriggers.canFlush(connected = true, streaming = false))
+        assertFalse("one turn at a time: it leaves after this one", OutboxTriggers.canFlush(connected = true, streaming = true))
+        assertFalse("not set up yet", OutboxTriggers.canFlush(connected = false, streaming = false))
+    }
+
+    @Test
+    fun anAcceptedTurnSendsTheQueuedMessagesBeforeTheNextCapture() {
+        assertEquals(AfterTurn.Queued, OutboxTriggers.afterTurn(accepted = true, failed = false, queued = true))
+        assertEquals(AfterTurn.Capture, OutboxTriggers.afterTurn(accepted = true, failed = false, queued = false))
+    }
+
+    @Test
+    fun anAcceptedTurnThatEndedInErrorKeepsTheQueueButStillSendsACapture() {
+        assertEquals(AfterTurn.Capture, OutboxTriggers.afterTurn(accepted = true, failed = true, queued = true))
+    }
+
+    @Test
+    fun aTurnTheAgentNeverTookSendsNothingMore() {
+        assertEquals(AfterTurn.Nothing, OutboxTriggers.afterTurn(accepted = false, failed = true, queued = true))
+        assertEquals(AfterTurn.Nothing, OutboxTriggers.afterTurn(accepted = false, failed = false, queued = false))
+    }
+}

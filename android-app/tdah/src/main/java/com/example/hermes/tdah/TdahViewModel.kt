@@ -16,10 +16,12 @@ import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.offline.AfterTurn
 import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.CaptureTurn
 import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.OutboxStore
+import com.example.hermes.tdah.offline.OutboxTriggers
 import com.example.hermes.tdah.offline.PendingCapture
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
@@ -291,7 +293,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends the oldest waiting capture as a turn of its own, if the agent is free; one at a time. */
     private fun flushOutbox() {
-        if (client == null || _chat.value.streaming) return
+        if (!OutboxTriggers.canFlush(client != null, _chat.value.streaming)) return
         val capture = outbox.claim() ?: return
         _chat.update { it.send(capture.text) }
         startTurn(capture.text, capture)
@@ -331,13 +333,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 refreshReceipts()
                 refreshNow()
             }
-            var outgoing: String? = null
-            if (reached && _chat.value.error == null) {
-                _chat.update { state -> state.flushQueue()?.let { (next, out) -> outgoing = out; next } ?: state }
-            }
-            when {
-                outgoing != null -> startTurn(outgoing!!)
-                reached -> flushOutbox()
+            val chat = _chat.value
+            when (OutboxTriggers.afterTurn(reached, chat.error != null, chat.queued.isNotEmpty())) {
+                AfterTurn.Queued -> chat.flushQueue()?.let { (next, outgoing) -> _chat.value = next; startTurn(outgoing) }
+                AfterTurn.Capture -> flushOutbox()
+                AfterTurn.Nothing -> Unit
             }
         }
     }
