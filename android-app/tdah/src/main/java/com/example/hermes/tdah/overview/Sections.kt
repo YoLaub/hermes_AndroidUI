@@ -2,6 +2,7 @@ package com.example.hermes.tdah.overview
 
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.now.NowText
+import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.offline.PendingCapture
 import java.time.LocalDate
 
@@ -44,11 +45,10 @@ object Sections {
                 Row(it.id, it.title, withGroup(it, today, offline, groups, dated = it.id !in nearIds))
             }, collapsed = key == "done")
         }
-        val sent = if (offline) "le réseau revient" else "l’agent répond"
         return listOfNotNull(
             waiting.takeIf { it.isNotEmpty() }?.let { captures ->
                 Section(WAITING, "En attente d’envoi",
-                    captures.map { Row(it.id, it.text, "Gardé sur ce téléphone, il part dès que $sent.") })
+                    captures.map { Row(it.id, it.text, OfflineText.kept(relayDown = offline)) })
             },
             near.takeIf { it.isNotEmpty() }?.let { dated ->
                 Section(DEADLINES, "Échéances proches",

@@ -160,9 +160,29 @@ class OfflineTest {
 
     @Test
     fun theCaptureSheetSaysTheDropWillLeaveLaterWhenTheAgentIsOutOfReach() {
+        // #65 C1: the words of the mock-up « Vue d’ensemble, hors ligne », and what it waits for.
         assertNull(OfflineText.captureNote(relayDown = false, agentDown = false))
-        assertEquals(OfflineText.CAPTURE_LATER, OfflineText.captureNote(relayDown = true, agentDown = false))
-        assertEquals(OfflineText.CAPTURE_LATER, OfflineText.captureNote(relayDown = false, agentDown = true))
+        assertEquals("Gardé sur ce téléphone, il part dès que le réseau revient.",
+            OfflineText.captureNote(relayDown = true, agentDown = false))
+        assertEquals("Gardé sur ce téléphone, il part dès que le réseau revient.",
+            OfflineText.captureNote(relayDown = true, agentDown = true))
+        assertEquals("Gardé sur ce téléphone, il part dès que l’agent répond.",
+            OfflineText.captureNote(relayDown = false, agentDown = true))
+    }
+
+    @Test
+    fun theChatBannerSaysDropsWaitOnThePhoneNotThatTheTextStaysHere() {
+        // #65 C1 (defect 4): drops are kept and leave later; the composer is off, so no "ton texte reste ici".
+        assertEquals(Banner("Pas de réseau", "Tes dépôts restent sur ce téléphone et partent dès que le réseau revient.", null),
+            OfflineText.chatBanner(relayDown = true, agentDown = false))
+        assertEquals(Banner("L’agent est injoignable", "Tes dépôts restent sur ce téléphone et partent dès qu’il répond.", null),
+            OfflineText.chatBanner(relayDown = false, agentDown = true))
+    }
+
+    @Test
+    fun theAgentDownBannerTitleIsTheBoardsSentence() {
+        // #65 A12: mock-up « Main », bandeau d’indisponibilité.
+        assertEquals("L’agent est injoignable", NowState().loaded(fresh, at = 1).copy(agentDown = true).banner?.title)
     }
 
     @Test
