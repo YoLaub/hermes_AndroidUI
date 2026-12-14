@@ -53,6 +53,28 @@ class ChatStateTest {
         assertNull(state.answered().pending)
     }
 
+    /** Gap A5 (issue #65): the question stays in the conversation and the chosen reply shows as the person's own. */
+    @Test
+    fun aQuickReplyShowsAsThePersonsAnswer() {
+        val asked = sent.on(HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi", "Mardi"))))
+        val answered = asked.answered("Lundi")
+        assertNull(answered.pending)
+        assertTrue(answered.streaming)
+        assertEquals(listOf(Line(Role.User, "Appeler le garage avant jeudi"), Line(Role.Agent, "Quel jour ?"),
+            Line(Role.User, "Lundi"), Line(Role.Agent, "")), answered.lines)
+        val ack = answered.on(HermesSseEvent.Token("D'accord, lundi."))
+        assertEquals(Line(Role.Agent, "D'accord, lundi."), ack.lines.last())
+        assertEquals(4, ack.lines.size)
+    }
+
+    @Test
+    fun aQuickReplyKeepsWhatTheAgentAlreadyDidInTheTurn() {
+        val asked = sent.after(HermesSseEvent.Token("Je regarde."),
+            HermesSseEvent.ClarifyRequested(ClarifyPayload("Quel jour ?", listOf("Lundi"))))
+        assertEquals(listOf("Appeler le garage avant jeudi", "Je regarde.", "Quel jour ?", "Lundi", ""),
+            asked.answered("Lundi").lines.map { it.text })
+    }
+
     @Test
     fun theTurnEndsOnDoneAndTokensAfterAreIgnored() {
         val state = sent.after(HermesSseEvent.Token("Ok"), HermesSseEvent.Done(null), HermesSseEvent.Token(" titre"))
@@ -72,6 +94,55 @@ class ChatStateTest {
     fun anUndoneReceiptIsMarked() {
         val state = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1"))).undone("g1")
         assertTrue(state.lines.last().receipts.single().undone)
+    }
+
+    /**
+     * Defect 3 (issue #65, recu2.png): each turn asks the relay for its changes since « start − 2 min » (clock skew
+     * margin), so the first turn of a new conversation also gets the last changes of the previous one.
+     */
+    @Test
+    fun aNewConversationDoesNotShowTheReceiptsOfThePreviousOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("old2"), change("old1")))
+        val firstTurn = previous.newConversation().send("Réparer le vélo")
+            .after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("old2"), change("old1")))
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
+    /** The turn cancelled by « nouvelle conversation » still reads its changes; they belong to the old one. */
+    @Test
+    fun receiptsReadForThePreviousConversationNeverLandInTheNewOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"))
+        val fresh = previous.newConversation()
+        val late = fresh.withReceipts(listOf(change("cancelled")), conversation = previous.conversation)
+        assertEquals(fresh.lines, late.lines)
+        val firstTurn = late.send("Réparer le vélo").after(HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("cancelled")), conversation = late.conversation)
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
+    /** Decision D4 (issue #65): tool progress rows show while the agent works, not once its turn is done. */
+    @Test
+    fun toolRowsShowOnlyWhileTheTurnRuns() {
+        val working = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(working.showsTools(working.lines.lastIndex))
+        val done = working.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Token("Noté"),
+            HermesSseEvent.Done(null))
+        assertFalse(done.showsTools(done.lines.lastIndex))
+        val next = done.send("Et le plombier").on(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertFalse(next.showsTools(1))
+        assertTrue(next.showsTools(next.lines.lastIndex))
+    }
+
+    /** Without its tool rows, a finished reply with no words has nothing to show in a bubble. */
+    @Test
+    fun aFinishedReplyMadeOfToolsOnlyHasNoBubble() {
+        val toolsOnly = sent.after(HermesSseEvent.ToolStarted("mcp_tdah_tdah_list_items", null, null))
+        assertTrue(toolsOnly.showsBubble(toolsOnly.lines.lastIndex))
+        val done = toolsOnly.after(HermesSseEvent.ToolCompleted(null, null, null, false), HermesSseEvent.Done(null))
+        assertFalse(done.showsBubble(done.lines.lastIndex))
+        assertTrue(done.showsBubble(0))
     }
 
     @Test

@@ -14,7 +14,10 @@ data class ToolLine(val name: String, val preview: String?, val status: Status) 
 data class Receipt(val change: Change, val undone: Boolean = change.undone)
 
 data class Line(val role: Role, val text: String, val tools: List<ToolLine> = emptyList(),
-                val receipts: List<Receipt> = emptyList())
+                val receipts: List<Receipt> = emptyList()) {
+    /** The agent's reply placeholder, still with nothing in it. */
+    val isEmptyReply: Boolean get() = role == Role.Agent && text.isEmpty() && tools.isEmpty() && receipts.isEmpty()
+}
 
 /** The agent is waiting for the person: a question with quick replies (clarify) or a tool approval. */
 sealed interface Pending {
@@ -33,6 +36,10 @@ data class ChatState(
     val error: String? = null,
     /** Messages typed while the agent answers; they leave together as the next turn. */
     val queued: List<String> = emptyList(),
+    /** Which conversation this is: receipts read for an earlier one (a turn cancelled by a reset) are not its own. */
+    val conversation: Int = 0,
+    /** Change groups of earlier conversations: each turn reads « since start − 2 min », which can reach back into them. */
+    val earlier: Set<String> = emptySet(),
 ) {
     fun send(text: String): ChatState = copy(lines = lines + Line(Role.User, text) + Line(Role.Agent, ""),
         streaming = true, pending = null, error = null)
@@ -51,20 +58,37 @@ data class ChatState(
 
     fun answered(): ChatState = copy(pending = null)
 
+    /** A quick reply chosen: the question stays in the conversation, the reply shows as the person's own (gap A5). */
+    fun answered(reply: String): ChatState {
+        val question = (pending as? Pending.Question)?.question ?: return answered()
+        val kept = if (lines.lastOrNull()?.isEmptyReply == true) lines.dropLast(1) else lines
+        return copy(lines = kept + Line(Role.Agent, question) + Line(Role.User, reply) + Line(Role.Agent, ""), pending = null)
+    }
+
+    /** « Nouvelle conversation »: an empty conversation that remembers the receipts the previous one owns. */
+    fun newConversation(): ChatState = ChatState(conversation = conversation + 1, earlier = earlier + shownReceipts())
+
+    private fun shownReceipts(): Set<String> = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()
+
     /** A capture sent from the outbox did not reach the agent: its line and the empty reply go; it waits elsewhere. */
     fun withdrawn(text: String): ChatState {
         var kept = lines
         val last = kept.lastOrNull()
-        if (last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()) kept = kept.dropLast(1)
+        if (last?.isEmptyReply == true) kept = kept.dropLast(1)
         val mine = kept.lastOrNull()
         if (mine?.role != Role.User || mine.text != text) return copy(streaming = false, pending = null)
         return copy(lines = kept.dropLast(1), streaming = false, pending = null, error = null)
     }
 
-    /** Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first). */
-    fun withReceipts(changes: List<Change>): ChatState {
-        val shown = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()
-        val fresh = changes.filter { it.actor == "agent" && it.changeGroupId !in shown }.reversed()
+    /**
+     * Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first).
+     * [conversation]: the one the changes were read for; if it is an earlier one, they are only set aside.
+     */
+    fun withReceipts(changes: List<Change>, conversation: Int = this.conversation): ChatState {
+        val agents = changes.filter { it.actor == "agent" }
+        if (conversation != this.conversation) return copy(earlier = earlier + agents.map { it.changeGroupId })
+        val shown = shownReceipts() + earlier
+        val fresh = agents.filter { it.changeGroupId !in shown }.reversed()
         if (fresh.isEmpty()) return this
         val index = lines.indexOfLast { it.role == Role.Agent }
         val receipts = fresh.map { Receipt(it) }
@@ -73,6 +97,12 @@ data class ChatState(
             this[index] = this[index].copy(receipts = this[index].receipts + receipts)
         })
     }
+
+    /** Tool progress rows (decision D4): only on the reply being streamed; once the turn is done the receipts say it. */
+    fun showsTools(index: Int): Boolean = streaming && index == lines.lastIndex
+
+    /** A bubble for words, or for the reply being streamed (its tool rows or the typing mark). */
+    fun showsBubble(index: Int): Boolean = lines.getOrNull(index)?.text?.isNotEmpty() == true || showsTools(index)
 
     fun undone(changeGroupId: String): ChatState = copy(lines = lines.map { line ->
         line.copy(receipts = line.receipts.map { if (it.change.changeGroupId == changeGroupId) it.copy(undone = true) else it })
@@ -103,8 +133,7 @@ data class ChatState(
     }
 
     private fun finished(): ChatState {
-        val last = lines.lastOrNull()
-        val emptyReply = last?.role == Role.Agent && last.text.isEmpty() && last.tools.isEmpty() && last.receipts.isEmpty()
+        val emptyReply = lines.lastOrNull()?.isEmptyReply == true
         return copy(lines = if (emptyReply) lines.dropLast(1) else lines, streaming = false, pending = null)
     }
 
