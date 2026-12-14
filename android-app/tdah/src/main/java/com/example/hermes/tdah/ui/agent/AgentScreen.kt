@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.agent.ChatState
 import com.example.hermes.tdah.agent.InlineMarkdown
 import com.example.hermes.tdah.agent.Line
@@ -192,20 +194,25 @@ private fun ToolRow(tool: ToolLine) {
     }
 }
 
+/** A receipt as in the Agent mock-up: the outcome in bold, the items below, and Annuler. */
 @Composable
 private fun ReceiptRow(receipt: Receipt, onUndo: (String) -> Unit) {
+    val text = Receipts.describe(receipt.change)
+    val struck = if (receipt.undone) TextDecoration.LineThrough else null
     Row(
-        Modifier.widthIn(max = 340.dp).background(TdahColors.Deep, RoundedCornerShape(14.dp))
-            .border(1.dp, TdahColors.Rule, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(18.dp)).padding(start = 16.dp, end = 6.dp)
+            .heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(18.dp), tint = if (receipt.undone) TdahColors.TextSecondary else TdahColors.Green)
-        Text(Receipts.describe(receipt.change),
-            style = TdahType.Secondary.copy(color = TdahColors.Text, textDecoration = if (receipt.undone) TextDecoration.LineThrough else null),
-            modifier = Modifier.weight(1f, fill = false).padding(horizontal = 8.dp, vertical = 12.dp))
+        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), tint = if (receipt.undone) TdahColors.TextSecondary else TdahColors.Green)
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(text.title, style = TdahType.BodyStrong.copy(fontSize = 16.sp, lineHeight = 22.sp, textDecoration = struck))
+            text.detail?.let { Text(it, style = TdahType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp, textDecoration = struck)) }
+        }
         if (receipt.undone) Text("Annulé", style = TdahType.Secondary, modifier = Modifier.padding(end = 10.dp))
         else TextButton(onClick = { onUndo(receipt.change.changeGroupId) }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Annuler", color = TdahColors.Accent)
+            Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp), tint = TdahColors.Accent)
+            Text("Annuler", color = TdahColors.Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
