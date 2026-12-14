@@ -22,7 +22,13 @@ data class Line(val role: Role, val text: String, val tools: List<ToolLine> = em
 /** The agent is waiting for the person: a question with quick replies (clarify) or a tool approval. */
 sealed interface Pending {
     data class Question(val question: String, val options: List<String>) : Pending
-    data class Approval(val id: String, val description: String) : Pending
+    data class Approval(val id: String, val description: String) : Pending {
+        companion object {
+            /** Mock-up « Agent »: the card's title, then its answers in order, each with whether it approves. */
+            const val TITLE = "Demande de validation"
+            val choices = listOf("Refuser" to false, "Valider" to true)
+        }
+    }
 }
 
 /**
