@@ -82,6 +82,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private var streamJob: Job? = null
     /** Regrouper requests whose turn's receipt shows as the Now toast (decision D3); each belongs to its own turn. */
     private val receiptAsked = mutableSetOf<String>()
+    /** The launch reads (history, earlier changes set aside) are done: until then, no capture leaves. */
+    private var startedUp = false
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -114,6 +116,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 sessionId = settings.sessionId()
                 loadHistory()
                 setAsideRecentChanges()
+                startedUp = true
                 flushOutbox()
             }
         }
@@ -149,6 +152,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             _agentDown.value = false
             sessionId = null
             _chat.value = ChatState()
+            startedUp = true
             open(connection, candidate)
         }
     }
@@ -326,7 +330,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends the oldest waiting capture as a turn of its own, if the agent is free; one at a time. */
     private fun flushOutbox() {
-        if (!OutboxTriggers.canFlush(client != null, _chat.value.streaming)) return
+        if (!OutboxTriggers.canFlush(client != null, _chat.value.streaming, startedUp)) return
         val capture = outbox.claim() ?: return
         _chat.update { it.send(capture.text) }
         startTurn(capture.text, capture)

@@ -9,8 +9,13 @@ enum class AfterTurn { Queued, Capture, Nothing }
  * coming back while the app is open, with [onNetworkBack].
  */
 object OutboxTriggers {
-    /** One turn at a time: a capture leaves only once set up and when no turn is running. */
-    fun canFlush(connected: Boolean, streaming: Boolean): Boolean = connected && !streaming
+    /**
+     * One turn at a time: a capture leaves only once set up and when no turn is running. [startedUp]: at launch, the
+     * history is loaded and the earlier changes set aside first, so a drop's own change is never taken for an earlier
+     * one (its toast would say nothing changed) and its line is not replaced by the history. App start flushes next.
+     */
+    fun canFlush(connected: Boolean, streaming: Boolean, startedUp: Boolean): Boolean =
+        connected && !streaming && startedUp
 
     /**
      * A turn the agent accepted is followed by the person's queued messages (unless it ended in error, which keeps
