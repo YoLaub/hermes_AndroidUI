@@ -37,7 +37,8 @@ import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.overview.Sections
 import com.example.hermes.tdah.ui.OfflineBanner
-import com.example.hermes.tdah.ui.now.CaptureButton
+import com.example.hermes.tdah.ui.BottomOverlay
+import com.example.hermes.tdah.ui.rememberOverlayTail
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -57,13 +58,14 @@ private val looks = mapOf(
 @Composable
 fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> Unit, onSettings: () -> Unit) {
     val today = remember { LocalDate.now() }
+    val tail = rememberOverlayTail()
     val sections = remember(state.items, state.offline, state.groups) {
         Sections.of(state.items, today, state.offline, state.groups)
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = tail.tail),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Text("Vue d’ensemble", style = TdahType.PageTitle) }
@@ -107,6 +109,6 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).padding(16.dp)) { CaptureButton(onCapture) }
+        BottomOverlay(toast = null, waiting = 0, tail, onUndo = {}, onDismissToast = {}, onCapture = onCapture)
     }
 }

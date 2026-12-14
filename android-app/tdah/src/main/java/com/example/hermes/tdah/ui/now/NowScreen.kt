@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
@@ -67,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.Problem
-import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.capture.CaptureDraft
 import com.example.hermes.tdah.capture.Dictation
 import com.example.hermes.tdah.capture.DictationText
@@ -80,9 +78,11 @@ import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
 import com.example.hermes.tdah.offline.OfflineText
+import com.example.hermes.tdah.ui.BottomOverlay
 import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.OfflineReason
 import com.example.hermes.tdah.ui.WaitingChip
+import com.example.hermes.tdah.ui.rememberOverlayTail
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
@@ -105,6 +105,7 @@ fun NowScreen(
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    val tail = rememberOverlayTail()
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -141,13 +142,9 @@ fun NowScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(88.dp))
+            Spacer(Modifier.height(tail.tail))
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            state.toast?.let { ToastBar(it, onUndo, onDismissToast) }
-            OfflineText.waitingCount(waiting)?.let { WaitingChip(it) }
-            CaptureButton(onCapture)
-        }
+        BottomOverlay(state.toast, waiting, tail, onUndo, onDismissToast, onCapture)
     }
     when (val open = sheet) {
         is Sheet.Postpone -> PostponeSheet(onDismiss = { sheet = null }) { choice, reason ->
@@ -339,33 +336,6 @@ private fun ProblemCard(problem: Problem, onRetry: () -> Unit, onSettings: () ->
             if (problem == Problem.Network) TextButton(onClick = onRetry) { Text("Réessayer") }
             TextButton(onClick = onSettings) { Text("Connexion") }
         }
-    }
-}
-
-@Composable
-private fun ToastBar(toast: Toast, onUndo: () -> Unit, onDismiss: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(TdahColors.Text, RoundedCornerShape(16.dp)).padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(toast.text, style = TdahType.Body.copy(color = TdahColors.Deep), modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-        if (toast.changeGroupId != null) TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Annuler", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        } else TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("OK", style = TdahType.Label.copy(color = TdahColors.Deep, fontSize = TdahType.Body.fontSize))
-        }
-    }
-}
-
-@Composable
-fun CaptureButton(onCapture: () -> Unit) {
-    Button(
-        onClick = onCapture, shape = RoundedCornerShape(20.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Surface, contentColor = TdahColors.Text),
-        border = BorderStroke(1.dp, TdahColors.Outline), modifier = Modifier.fillMaxWidth().height(56.dp),
-    ) {
-        Icon(Icons.Outlined.Add, null, tint = TdahColors.Accent)
-        Text("  Déposer", style = TdahType.BodyStrong)
     }
 }
 
