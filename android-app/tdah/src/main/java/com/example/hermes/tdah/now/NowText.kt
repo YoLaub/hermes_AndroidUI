@@ -61,6 +61,9 @@ object NowText {
         else "$base ${shortMonths[date.monthValue - 1]}"
     }
 
+    /** The "group" gesture (spec §4): the agent picks or creates the group, so the app only asks it, naming the item. */
+    fun groupRequest(item: Item): String = "Regroupe « ${item.title} » avec ce qui va ensemble."
+
     /** Without a next action, whether something is still to do (an open item that is not an idea). */
     fun stillToDo(items: List<Item>): Boolean = items.any { it.state == "open" && it.kind != "idea" }
 

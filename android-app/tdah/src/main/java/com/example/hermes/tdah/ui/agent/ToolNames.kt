@@ -13,6 +13,7 @@ object ToolNames {
         "tdah_list_captures" to "Lecture des dépôts",
         "tdah_list_items" to "Lecture des éléments",
         "tdah_get_next_action" to "Lecture de la prochaine action",
+        "tdah_list_groups" to "Lecture des groupes",
         "tdah_undo" to "Annulation",
     )
 

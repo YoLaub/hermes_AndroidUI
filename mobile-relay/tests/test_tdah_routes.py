@@ -176,6 +176,7 @@ def test_the_person_delegates_to_someone_named_and_can_undo_it(client, auth, age
     assert client.get("/api/tdah/home", headers=auth).json()["next_action"] is None
     assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
     assert agent("tdah_list_items", state="open")["items"][0]["delegated_to"] is None
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["title"] == "Appeler le garage"
 
 
 def test_delegating_without_saying_to_whom_is_refused(client, auth, agent):

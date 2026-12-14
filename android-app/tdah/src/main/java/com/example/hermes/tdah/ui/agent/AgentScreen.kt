@@ -65,6 +65,8 @@ import com.example.hermes.tdah.agent.Receipt
 import com.example.hermes.tdah.agent.Receipts
 import com.example.hermes.tdah.agent.Role
 import com.example.hermes.tdah.agent.ToolLine
+import com.example.hermes.tdah.offline.Banner
+import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 
@@ -80,6 +82,8 @@ fun AgentScreen(
     onSettings: () -> Unit,
     onUndo: (String) -> Unit,
     onUnqueue: (Int) -> Unit,
+    banner: Banner? = null,
+    onRetry: () -> Unit = {},
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -128,6 +132,7 @@ fun AgentScreen(
                 }
             }
         }
+        banner?.let { Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) } }
         Row(
             Modifier.fillMaxWidth().background(TdahColors.Deep).padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -146,7 +151,7 @@ fun AgentScreen(
                     Icon(Icons.Filled.Stop, "Arrêter")
                 }
             } else {
-                FilledIconButton(onClick = { onSend(draft); draft = "" }, enabled = draft.isNotBlank(),
+                FilledIconButton(onClick = { onSend(draft); draft = "" }, enabled = draft.isNotBlank() && banner == null,
                     modifier = Modifier.size(48.dp), shape = CircleShape, colors = colors) {
                     Icon(Icons.AutoMirrored.Filled.Send, "Envoyer")
                 }
