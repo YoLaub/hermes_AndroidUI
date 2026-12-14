@@ -34,6 +34,9 @@ object TdahColors {
     val GreenTint = Color(0xFF333D39)
     val Lavender = Color(0xFFB9B7F0)
     val LavenderTint = Color(0xFF353846)
+    /** State pills without a colour of their own (Vue d’ensemble mock-up): « À faire », then muted ones. */
+    val NeutralTint = Color(0xFF3E4145)
+    val MutedTint = Color(0xFF33383F)
 }
 
 /** The bundled fonts (res/font, SIL Open Font License: see fonts-LICENSE-OFL.txt). */
