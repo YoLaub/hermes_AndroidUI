@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -344,7 +346,7 @@ private fun ProblemCard(problem: Problem, onRetry: () -> Unit, onSettings: () ->
 @Composable
 private fun PostponeSheet(onDismiss: () -> Unit, onPick: (Postpone, String?) -> Unit) {
     var reason by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Reporter", style = TdahType.Heading)
             Text("Elle reste dans la vue d’ensemble, rien ne disparaît.", style = TdahType.Secondary)
@@ -368,7 +370,7 @@ private fun PostponeSheet(onDismiss: () -> Unit, onPick: (Postpone, String?) -> 
 @Composable
 private fun AbandonSheet(onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     var reason by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Abandonner cette action ?", style = TdahType.Heading)
             Text("Elle reste visible dans l’historique : Vue d’ensemble, Abandonnés.", style = TdahType.Secondary)
@@ -388,7 +390,7 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
     var typed by rememberSaveable { mutableStateOf("") }
     var reason by remember { mutableStateOf<String?>(null) }
     val to = NowText.delegatee(typed)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("À qui ?", style = TdahType.Heading)
             Text("Elle reste visible dans la vue d’ensemble, sous Délégué.", style = TdahType.Secondary)
@@ -409,6 +411,18 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
         }
     }
+}
+
+/**
+ * Every sheet opens fully expanded. Half-open is the default: a sheet taller than half the screen (Déléguer, with its
+ * field and two rows of reasons) then rests at mid-height with its last row, « Finalement non », pushed under the
+ * gesture bar (#65 X6, `deleg1.png`: the sheet's top sits exactly at half the screen height).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TdahSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = TdahColors.Background, content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -460,7 +474,7 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? 
         }
     }
     val listening = draft.dictation as? Dictation.Listening
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
+    TdahSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Déposer", style = TdahType.Heading)
             TextField(
