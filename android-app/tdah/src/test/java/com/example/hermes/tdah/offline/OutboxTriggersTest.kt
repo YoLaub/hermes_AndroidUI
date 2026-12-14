@@ -33,4 +33,18 @@ class OutboxTriggersTest {
         assertEquals(AfterTurn.Nothing, OutboxTriggers.afterTurn(accepted = false, failed = true, queued = true))
         assertEquals(AfterTurn.Nothing, OutboxTriggers.afterTurn(accepted = false, failed = false, queued = false))
     }
+
+    @Test
+    fun theNetworkComingBackRetriesWhenSomethingWaitsOrWasDown() {
+        assertTrue(OutboxTriggers.onNetworkBack(ready = true, waiting = 1, relayDown = false, agentDown = false))
+        assertTrue(OutboxTriggers.onNetworkBack(ready = true, waiting = 0, relayDown = true, agentDown = false))
+        assertTrue(OutboxTriggers.onNetworkBack(ready = true, waiting = 0, relayDown = false, agentDown = true))
+    }
+
+    @Test
+    fun theNetworkComingBackDoesNothingWhenAllIsFineOrTheAppIsNotSetUp() {
+        assertFalse("a flapping network costs no call once all is sent",
+            OutboxTriggers.onNetworkBack(ready = true, waiting = 0, relayDown = false, agentDown = false))
+        assertFalse(OutboxTriggers.onNetworkBack(ready = false, waiting = 2, relayDown = true, agentDown = true))
+    }
 }

@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The network coming back sends the captures waiting on the phone (spec §9). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Dictation in the capture sheet: transcribed by SpeechRecognizer, the audio is never written anywhere. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

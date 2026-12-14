@@ -19,6 +19,7 @@ import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.AfterTurn
 import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.CaptureTurn
+import com.example.hermes.tdah.offline.NetworkBack
 import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.OutboxStore
 import com.example.hermes.tdah.offline.OutboxTriggers
@@ -97,6 +98,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     val agentDown: StateFlow<Boolean> = _agentDown
     /** Captures kept on the phone, shown "En attente d’envoi" until the agent takes them. */
     val waitingCaptures: StateFlow<List<PendingCapture>> = outbox.waiting
+    /** The network back while the app is open: retries, so the waiting captures leave on their own (spec §9). */
+    private val networkBack = NetworkBack(app) { viewModelScope.launch { onNetworkBack() } }
 
     init {
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
@@ -112,6 +115,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 flushOutbox()
             }
         }
+        runCatching { networkBack.start() }
+            .onFailure { Log.w(TAG, "event=network_watch_failed reason=${it.javaClass.simpleName}") }
+    }
+
+    override fun onCleared() {
+        networkBack.stop()
     }
 
     // ── Connection ───────────────────────────────────────────────────────────
@@ -225,6 +234,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun onNetworkBack() {
+        val ready = _app.value is AppState.Ready
+        if (OutboxTriggers.onNetworkBack(ready, outbox.waiting.value.size, _relayDown.value, _agentDown.value)) retry()
+    }
+
     // ── Overview ─────────────────────────────────────────────────────────────
 
     fun refreshOverview() {
@@ -274,7 +288,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A drop from the capture sheet: on disk first, then sent if the agent can take it now. Otherwise it waits, shown
-     * as waiting, and leaves on the next trigger: app start, Réessayer, or the end of a turn the agent accepted.
+     * as waiting, and leaves on the next trigger: app start, Réessayer, the network coming back,
+     * or the end of a turn the agent accepted.
      */
     fun capture(text: String) {
         val trimmed = text.trim()
