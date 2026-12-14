@@ -12,6 +12,10 @@ object PhotoDrop {
     const val WRONG_TYPE = "Format non pris en charge : JPEG, PNG ou WebP."
     const val TOO_BIG = "Photo trop lourde (10 Mo au plus)."
     const val UNREADABLE = "Photo illisible."
+    const val SENDING = "Photo envoyée à l’agent. Il la lit."
+    const val BUSY = "L’agent répond encore. Renvoie la photo dans un instant."
+    const val NOT_SENT = "Photo pas envoyée. Réessaie quand la connexion revient."
+    const val NEEDS_NETWORK = "La photo demande une connexion : elle n’est pas gardée sur le téléphone."
     const val MAX_BYTES: Long = 10L * 1024 * 1024
     private val ACCEPTED = setOf("image/jpeg", "image/png", "image/webp")
     private val MARKER = Regex("""\n\n\[Photo TDAH : file_ref=[^\]]*]\s*$""")

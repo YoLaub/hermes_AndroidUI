@@ -1,12 +1,18 @@
 package com.example.hermes.tdah
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hermes.core.model.HermesSseEvent
 import com.example.hermes.core.network.AuthInterceptor
+import com.example.hermes.core.model.ChatAttachment
+import com.example.hermes.features.chat.toChatAttachment
 import com.example.hermes.tdah.agent.ChatState
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.agent.TdahClient
 import com.example.hermes.tdah.data.Connection
 import com.example.hermes.tdah.data.ConnectionForm
@@ -336,6 +342,72 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A photo drop (issue #61): the relay stores the file and gives its file_ref, the same image goes with the turn
+     * for the agent to look at, and the agent records the capture. Not kept on the phone when out of reach: the sheet
+     * offers no photo then, and a failure says the photo did not leave.
+     */
+    fun capturePhoto(uri: Uri, note: String) {
+        val relay = api ?: return
+        val agent = client ?: return
+        if (_chat.value.streaming) {
+            _now.update { it.copy(toast = Toast(PhotoDrop.BUSY)) }
+            return
+        }
+        _now.update { it.copy(toast = Toast(PhotoDrop.SENDING)) }
+        viewModelScope.launch {
+            try {
+                val photo = withContext(Dispatchers.IO) { readPhoto(uri) }
+                PhotoDrop.refusal(photo?.mime, photo?.size ?: 0)?.let { refusal ->
+                    _now.update { it.copy(toast = Toast(refusal)) }
+                    return@launch
+                }
+                val (name, mime, bytes) = photo!!
+                val ref = relay.storePhoto(bytes, mime)
+                val attachment = agent.upload(session(agent), name, bytes, mime).toChatAttachment()
+                val message = PhotoDrop.message(note, ref)
+                receiptAsked += message
+                _chat.update { it.send(PhotoDrop.shown(message)) }
+                startTurn(message, attachments = listOf(attachment))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=photo_failed reason=${e.javaClass.simpleName}")
+                if (Unreachable.of(e)) agentReached(false)
+                _now.update { it.copy(toast = Toast(PhotoDrop.NOT_SENT)) }
+            } finally {
+                withContext(Dispatchers.IO) { runCatching { photoDir().listFiles()?.forEach { it.delete() } } }
+            }
+        }
+    }
+
+    /** Where the camera writes a photo drop before it is sent (shared through the FileProvider); none is kept. */
+    fun newPhotoUri(): Uri {
+        val dir = photoDir().apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val photo = java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        return FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.files", photo)
+    }
+
+    private fun photoDir() = java.io.File(getApplication<Application>().cacheDir, "photos")
+
+    private data class Photo(val name: String, val mime: String, val bytes: ByteArray, val size: Long = bytes.size.toLong())
+
+    private fun readPhoto(uri: Uri): Photo? {
+        val resolver = getApplication<Application>().contentResolver
+        var name = "photo.jpg"
+        var size = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val mime = resolver.getType(uri) ?: "image/jpeg"
+        if (size > PhotoDrop.MAX_BYTES) return Photo(name, mime, ByteArray(0), size)
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        return Photo(name, mime, bytes)
+    }
+
     /** Sends the oldest waiting capture as a turn of its own, if the agent is free; one at a time. */
     private fun flushOutbox() {
         if (!OutboxTriggers.canFlush(client != null, _chat.value.streaming, startedUp)) return
@@ -349,7 +421,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
      * (a stream id came back), even if the turn is cancelled then; if the turn could not start, it stays there and
      * its line leaves the conversation (see [CaptureTurn]).
      */
-    private fun startTurn(text: String, capture: PendingCapture? = null) {
+    private fun startTurn(text: String, capture: PendingCapture? = null, attachments: List<ChatAttachment> = emptyList()) {
         val agent = client ?: return
         // Changes the relay made from this time on belong to this turn (2 minutes of margin for clock skew). Both are
         // read now: « nouvelle conversation » cancels the turn, and its receipts must not go to the new one.
@@ -362,7 +434,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob = viewModelScope.launch {
             var reached = false
             try {
-                val stream = if (capture == null) agent.start(session(agent), text)
+                val stream = if (capture == null) agent.start(session(agent), text, attachments)
                     else captureTurn.send(capture) { agent.start(session(agent), text) }
                 reached = true
                 agentReached(true)
