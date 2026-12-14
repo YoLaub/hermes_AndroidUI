@@ -1,5 +1,12 @@
 package com.example.hermes.tdah.ui.now
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +37,8 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,19 +51,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.Toast
+import com.example.hermes.tdah.capture.CaptureDraft
+import com.example.hermes.tdah.capture.Dictation
+import com.example.hermes.tdah.capture.DictationText
+import com.example.hermes.tdah.capture.VoiceRecognizer
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
 import com.example.hermes.tdah.now.NowText
@@ -439,16 +456,40 @@ private fun Reasons(options: List<String>, selected: String?, onSelect: (String?
     }
 }
 
-/** Screen 2 of spec §7: drop anything, without sorting. Text only in this version. */
+/**
+ * Screen 2 of spec §7: drop anything, without sorting. Typed or dictated: dictation fills the same field, so the
+ * words are read and corrected before sending. Only the text is sent; no audio is kept (spec §4).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(CaptureDraft()) }
+    val voice = remember {
+        VoiceRecognizer(context, onPartial = { draft = draft.heard(it) }, onResult = { draft = draft.finished(it) },
+            onError = { draft = draft.failed(it) })
+    }
+    DisposableEffect(voice) { onDispose { voice.destroy() } }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) voice.start() else draft = draft.refused()
+    }
+    val dictate = {
+        when {
+            !voice.available -> draft = draft.unavailable()
+            else -> {
+                draft = draft.listen()
+                val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (allowed) voice.start() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+    val listening = draft.dictation as? Dictation.Listening
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TdahColors.Background) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Déposer", style = TdahType.Heading)
             TextField(
-                value = text, onValueChange = { text = it }, minLines = 4, textStyle = TdahType.Body,
+                value = draft.text, onValueChange = { draft = draft.edit(it) }, minLines = 4, textStyle = TdahType.Body,
                 placeholder = { Text("Ce que tu as en tête", style = TdahType.Body.copy(color = TdahColors.TextSecondary)) },
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = TdahColors.Surface,
@@ -456,10 +497,54 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
                     unfocusedIndicatorColor = Color.Transparent, cursorColor = TdahColors.Accent),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (listening != null) Listening(listening.heard, onStop = voice::stop)
+            else OutlinedButton(
+                onClick = dictate, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Icon(Icons.Outlined.Mic, null, tint = TdahColors.Text)
+                Text("  Dicter", style = TdahType.BodyStrong)
+            }
+            (draft.dictation as? Dictation.Failed)?.let { failed ->
+                Column(Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(14.dp)).padding(12.dp)) {
+                    Text(failed.message, style = TdahType.Body)
+                    if (failed.message == DictationText.MicRefused) TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)))
+                    }) { Text("Ouvrir les réglages") }
+                }
+            }
             Text("Écris sans trier. L’agent décide s’il faut en faire quelque chose, et te le dit.", style = TdahType.Secondary)
-            Button(onClick = { onSend(text) }, enabled = text.isNotBlank(), shape = RoundedCornerShape(18.dp),
+            Text(DictationText.promise(voice.onDevice), style = TdahType.Secondary)
+            Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
+                shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Envoyer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
+        }
+    }
+}
+
+private val DraftSaver = Saver<CaptureDraft, String>(save = { it.text }, restore = { CaptureDraft(it) })
+
+/** Mock-up "Déposer", Dicter: what is heard shows live; it reaches the field when dictation ends. */
+@Composable
+private fun Listening(heard: String, onStop: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(16.dp))
+            .border(1.5.dp, TdahColors.Accent, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.Mic, null, Modifier.size(20.dp), tint = TdahColors.Accent)
+            Text("Écoute en cours", style = TdahType.BodyStrong)
+        }
+        if (heard.isNotBlank()) Text(heard, style = TdahType.Body)
+        OutlinedButton(
+            onClick = onStop, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Icon(Icons.Outlined.Stop, null, tint = TdahColors.Text)
+            Text("  Terminer la dictée", style = TdahType.BodyStrong)
         }
     }
 }

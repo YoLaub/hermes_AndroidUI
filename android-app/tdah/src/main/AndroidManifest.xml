@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Dictation in the capture sheet: transcribed by SpeechRecognizer, the audio is never written anywhere. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Android 11+ package visibility: lets SpeechRecognizer find the phone's recognition service. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- HTTPS only: the WebUI and the relay are public TLS endpoints. No backup: secrets stay on the device. -->
     <application
