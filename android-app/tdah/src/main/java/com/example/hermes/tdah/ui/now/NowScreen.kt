@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
@@ -62,6 +65,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -114,8 +125,10 @@ fun NowScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column {
-                Text("Maintenant", style = TdahType.PageTitle)
+            // Mock-up "Maintenant": the app's mark and the date only; the tab bar already says where you are.
+            Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Mark()
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
             state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
@@ -176,23 +189,21 @@ private fun ActionCard(
     onDelegate: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NextLabel()
         Column(
-            Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
-            Chip(NowText.due(item, today), if (item.dueUncertain) TdahColors.Lavender else TdahColors.Accent,
-                if (item.dueUncertain) TdahColors.LavenderTint else TdahColors.AccentTint, Icons.Outlined.Schedule)
-            Text(item.title, style = TdahType.Action)
-            if (item.dueUncertain && !item.dueHint.isNullOrBlank()) {
-                Column(Modifier.fillMaxWidth().background(TdahColors.Deep, RoundedCornerShape(14.dp)).padding(12.dp)) {
-                    Text("Tes mots", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
-                    Text("« ${item.dueHint} »", style = TdahType.Body)
-                    Text("Je n’ai pas choisi de jour à ta place.", style = TdahType.Secondary)
-                }
+            // A date is not a state: plain icon and words, no pill (board rule, mock-up "Maintenant").
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(if (item.dueUncertain) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Outlined.CalendarToday, null,
+                    Modifier.size(18.dp), tint = TdahColors.TextSecondary)
+                Text(NowText.due(item, today), style = TdahType.Secondary)
             }
+            Text(item.title, style = TdahType.Action)
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))
             Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
+            if (item.dueUncertain && !item.dueHint.isNullOrBlank()) YourWords(item.dueHint)
             Button(
                 onClick = onDone, enabled = canTriage, shape = RoundedCornerShape(20.dp),
                 colors = accentColors(),
@@ -243,14 +254,43 @@ private fun Gesture(label: String, icon: androidx.compose.ui.graphics.vector.Ima
     }
 }
 
+/** Mock-up "Maintenant", above the card. */
 @Composable
-private fun Chip(text: String, color: Color, tint: Color, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(
-        Modifier.background(tint, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun NextLabel() {
+    Text("Prochaine action", style = TdahType.Secondary.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+private val CardShape = RoundedCornerShape(28.dp)
+
+/** Mock-up "Maintenant-date-floue": the person's own words for an uncertain date, in a dashed frame. */
+@Composable
+private fun YourWords(hint: String) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            val stroke = 1.5.dp.toPx()
+            drawRoundRect(TdahColors.TextSecondary, topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(size.width - stroke, size.height - stroke), cornerRadius = CornerRadius(18.dp.toPx()),
+                style = Stroke(width = stroke, pathEffect = dash))
+        }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = color)
-        Text(text, style = TdahType.Label.copy(color = TdahColors.Text))
+        Text("Tes mots", style = TdahType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, Modifier.size(22.dp), tint = TdahColors.TextSecondary)
+            Text("« $hint »", style = TdahType.BodyStrong.copy(fontSize = 19.sp))
+        }
+        Text("Je n’ai pas choisi de jour à ta place.", style = TdahType.Secondary)
+    }
+}
+
+/** The app's mark of the mock-up header: a dark disc and the amber dot. */
+@Composable
+private fun Mark() {
+    Canvas(Modifier.size(28.dp)) {
+        val u = size.width / 28f
+        drawCircle(TdahColors.Surface, radius = 11 * u, center = Offset(13 * u, 14 * u))
+        drawCircle(TdahColors.Accent, radius = 4 * u, center = Offset(19.5f * u, 19.5f * u))
     }
 }
 
@@ -274,11 +314,11 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 @Composable
 private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
     val enabled = off == null
+    NextLabel()
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
         Text("Trier avec l’agent", style = TdahType.Action)
         Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
         Text("Rien n’est perdu : tu peux annuler, et refuser laisse tout comme avant.", style = TdahType.Secondary)
@@ -295,11 +335,11 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
 @Composable
 private fun NotChosen(off: String?, onAsk: () -> Unit) {
     val enabled = off == null
+    NextLabel()
     Column(
-        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().background(TdahColors.Card, CardShape).padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Prochaine action", style = TdahType.Label.copy(color = TdahColors.TextSecondary))
         Text("L’agent n’a pas encore choisi la suite.", style = TdahType.Heading)
         Text("Tu as encore des choses ouvertes. Il t’en propose une seule.", style = TdahType.Secondary)
         Button(onClick = onAsk, enabled = enabled, shape = RoundedCornerShape(20.dp),
