@@ -99,7 +99,8 @@ private fun Tabs(vm: TdahViewModel) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
                     onDelegate = vm::delegate,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
-                    onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size)
+                    onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
+                    onSeeAll = { tab = Tab.Overview })
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection, waiting = waiting)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,6 +103,7 @@ fun NowScreen(
     onRetry: () -> Unit,
     onSettings: () -> Unit,
     waiting: Int = 0,
+    onSeeAll: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -126,7 +128,7 @@ fun NowScreen(
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason) {
+                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason, onSeeAll) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
                         next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
@@ -272,7 +274,7 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 }
 
 @Composable
-private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onTriage: () -> Unit) {
     val enabled = off == null
     Column(
         Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(24.dp)).padding(20.dp),
@@ -288,6 +290,12 @@ private fun TriageAction(next: NextAction, off: String?, onTriage: () -> Unit) {
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
+        // Mock-up « Voir les N éléments »: the relay gives no count of what weighs, so no number (T-03 decides it).
+        TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
+            Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
+                tint = TdahColors.Accent)
+        }
     }
 }
 
