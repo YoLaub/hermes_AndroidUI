@@ -282,7 +282,7 @@ Steps for stage 2, each in TDD:
 
 Issue #61.
 
-- **Retention.** The photo file is kept as long as its capture exists, and deleted with it: undoing the drop deletes the file. The items made from it stay as usual. A photo stored but never recorded as a capture is deleted after a day.
+- **Retention.** The photo file is kept as long as its capture exists, and deleted with it: undoing the drop deletes the file. The items made from it stay as usual. A photo stored but never recorded as a capture is deleted by the next photo upload once it is a day old. One photo belongs to one capture only. HEIC is refused (JPEG, PNG, WebP only); converting it on the phone is left for later.
 - **Where.** The relay stores the file next to the TDAH database (`tdah-photos/`, same volume), under an opaque `file_ref` it makes. The copy attached to the agent's conversation is only a passing one: the WebUI deletes attachments with their conversation.
 - **Flow.** The app stores the photo (`POST /api/tdah/photos`), attaches the same image to the chat turn with a line `[Photo TDAH : file_ref=…]`, and the agent records one capture (`source` photo, that `file_ref`, a short transcription in `raw_text`) with its items, in one change group. A photo capture whose `file_ref` the relay did not store is refused (`INVALID_ARGUMENTS`).
 - **Later.** Showing the photo again in the app is not built yet.
