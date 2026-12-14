@@ -61,10 +61,15 @@ data class ChatState(
         return copy(lines = kept.dropLast(1), streaming = false, pending = null, error = null)
     }
 
-    /** Attaches the agent's change groups not shown yet to its latest reply, oldest first (the relay sends newest first). */
-    fun withReceipts(changes: List<Change>): ChatState {
+    /** The agent's change groups not shown yet, oldest first (the relay sends newest first). */
+    fun fresh(changes: List<Change>): List<Change> {
         val shown = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()
-        val fresh = changes.filter { it.actor == "agent" && it.changeGroupId !in shown }.reversed()
+        return changes.filter { it.actor == "agent" && it.changeGroupId !in shown }.reversed()
+    }
+
+    /** Attaches the [fresh] change groups to the agent's latest reply. */
+    fun withReceipts(changes: List<Change>): ChatState {
+        val fresh = fresh(changes)
         if (fresh.isEmpty()) return this
         val index = lines.indexOfLast { it.role == Role.Agent }
         val receipts = fresh.map { Receipt(it) }

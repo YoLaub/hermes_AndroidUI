@@ -69,6 +69,13 @@ class ChatStateTest {
     }
 
     @Test
+    fun theFreshChangesAreTheAgentsOnesNotShownYetOldestFirst() {
+        val replied = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1")))
+        val fresh = replied.fresh(listOf(change("g3"), change("g2"), change("g1"), change("g0", actor = "user")))
+        assertEquals(listOf("g2", "g3"), fresh.map { it.changeGroupId })
+    }
+
+    @Test
     fun anUndoneReceiptIsMarked() {
         val state = sent.after(HermesSseEvent.Done(null)).withReceipts(listOf(change("g1"))).undone("g1")
         assertTrue(state.lines.last().receipts.single().undone)
