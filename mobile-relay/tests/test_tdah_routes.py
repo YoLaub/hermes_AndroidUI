@@ -207,3 +207,37 @@ def test_recent_change_groups_for_receipts_newest_first(client, auth, agent):
     assert [c["change_group_id"] for c in client.get(f"/api/tdah/changes?since={since}", headers=auth)
             .json()["changes"]] == [changes[0]["change_group_id"]]
     assert client.get("/api/tdah/changes?limit=0", headers=auth).status_code == 400
+
+
+# ── Photos (issue #61) ───────────────────────────────────────────────────────
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def post_photo(client, headers, data=JPEG, mime="image/jpeg"):
+    return client.post("/api/tdah/photos", content=data, headers={**headers, "Content-Type": mime})
+
+
+def test_the_app_stores_a_photo_and_gets_a_ref_the_agent_can_use(client, auth, agent):
+    response = post_photo(client, auth)
+    assert response.status_code == 201
+    ref = response.json()["file_ref"]
+    receipt = agent("tdah_add_capture_with_items", source="photo", file_ref=ref,
+                    items=[{"kind": "task", "title": "Renouveler la carte d'identité"}])
+    assert client.get("/api/tdah/captures", headers=auth).json()["captures"][0]["file_ref"] == ref
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    assert not tdah_tools.default_tools().photos.exists(ref)
+
+
+def test_storing_a_photo_needs_the_app_token(client, auth):
+    assert post_photo(client, {}).status_code == 401
+    assert post_photo(client, ADMIN).status_code == 401
+    assert post_photo(client, {"Authorization": "Bearer tdah-test"}).status_code == 401
+
+
+def test_only_an_image_within_the_limit_is_stored(client, auth):
+    for data, mime in ((b"%PDF-1.7", "application/pdf"), (b"<html>", "image/jpeg"), (b"", "image/jpeg")):
+        response = post_photo(client, auth, data, mime)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    too_big = post_photo(client, auth, JPEG + b"\x00" * (10 * 1024 * 1024))
+    assert too_big.status_code == 413 and too_big.json()["error_code"] == "INVALID_ARGUMENTS"

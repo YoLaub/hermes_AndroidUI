@@ -2,6 +2,7 @@ package com.example.hermes.tdah.now
 
 import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.agent.Receipts
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.data.Change
 
 /** The toast after the person's own action on Now or Vue d’ensemble (mock-up "Maintenant", decision D3). */
@@ -28,6 +29,16 @@ object NowToasts {
             ?: return Toast(NOTHING_CHANGED)
         val text = Receipts.describe(change)
         return Toast(text.detail?.let { "${text.title} : $it" } ?: text.title, change.changeGroupId)
+    }
+
+    /**
+     * A turn asked from Now that never reached the agent: a waiting drop's chip says so, so « Déposé » would not be
+     * true and goes; a photo is not kept on the phone, so its toast says it did not leave. Any other toast stays.
+     */
+    fun afterUnsent(toast: Toast?): Toast? = when (toast?.text) {
+        DROPPED, GROUPING -> null
+        PhotoDrop.SENDING -> Toast(PhotoDrop.NOT_SENT)
+        else -> toast
     }
 
     /** A receipt undone from the Agent tab: the Now toast of the same change goes, so its Annuler is not offered twice. */

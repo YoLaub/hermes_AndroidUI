@@ -111,4 +111,30 @@ class TdahApiTest {
         val refused = assertThrows(TdahApi.Refused::class.java) { kotlinx.coroutines.runBlocking { api.undo("g1") } }
         assertEquals("TDAH_UNDO_REFUSED", refused.code)
     }
+
+    @Test
+    fun aPhotoIsStoredAsItsRawBytesAndGivesItsFileRef() = runTest {
+        var type: String? = null
+        val relay = Interceptor { chain ->
+            val request = chain.request()
+            type = request.body?.contentType()?.toString()
+            assertEquals("POST /api/tdah/photos", "${request.method} ${request.url.encodedPath}")
+            assertEquals("Bearer tok", request.header("Authorization"))
+            assertEquals(4L, request.body?.contentLength())
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(201).message("x")
+                .body("""{"file_ref":"abc.jpg"}""".toResponseBody("application/json".toMediaType())).build()
+        }
+        val ref = TdahApi("https://relay.test", "tok", transport = relay).storePhoto(byteArrayOf(-1, -40, -1, 0), "image/jpeg")
+        assertEquals("abc.jpg", ref)
+        assertTrue(type!!.startsWith("image/jpeg"))
+    }
+
+    @Test
+    fun aRefusedPhotoIsTold() = runTest {
+        relay.reply = 400 to """{"error_code":"INVALID_ARGUMENTS","message":"only JPEG, PNG or WebP photos are accepted"}"""
+        val refused = assertThrows(TdahApi.Refused::class.java) {
+            kotlinx.coroutines.runBlocking { api.storePhoto(byteArrayOf(1), "image/jpeg") }
+        }
+        assertEquals("INVALID_ARGUMENTS", refused.code)
+    }
 }
