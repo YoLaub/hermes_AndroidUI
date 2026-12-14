@@ -40,7 +40,7 @@ class NowToastsTest {
     @Test
     fun aTurnWithoutChangeSaysSoWithoutUndo() {
         // Plain sentences, as the mock-up toasts (« Marquée comme faite »), saying where the agent's answer is.
-        assertEquals(Toast("Rien n’a changé. Sa réponse est dans Agent."), NowToasts.afterTurn(emptyList()))
+        assertEquals(Toast("Rien n’a changé. La réponse de l’agent est dans Agent."), NowToasts.afterTurn(emptyList()))
     }
 
     @Test
