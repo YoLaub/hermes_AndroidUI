@@ -241,7 +241,7 @@ Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), 
 
 Still open:
 
-1. The agent's rules for choosing the next action (inputs, priorities).
+1. ~~The agent's rules for choosing the next action (inputs, priorities).~~ Decided 2026-12-14, see §12.1.
 2. Read-only web access for the `tdah` profile, yes or no.
 3. Capability list for authorisations.
 4. Moving `CalendarWriter` to `:hermes-core`.
@@ -250,6 +250,15 @@ Still open:
 7. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
 8. Design and mock-ups.
 9. How to test scenario 5 (several users).
+
+### 12.1 Next-action rules (Decided 2026-12-14)
+
+Found by the scenario 1 run (#66): a stored reason (« C'est la seule tâche ouverte… ») stayed while four tasks were open. Issue #56.
+
+- **When.** The agent chooses again with `tdah_set_next_action` at the end of every turn that changed items (drop, triage, group). The app asks it by itself (« Choisis ma prochaine action. ») after Faire, Déléguer, Reporter or Abandonner succeed, unless the agent is unreachable or the same request is already running. The stored reason must always be true; a reason said only in the chat does not count.
+- **How.** Among open tasks (an idea is never the next action): (1) late, else the nearest firm `due_at`; (2) else an uncertain but near `due_hint` (« bientôt »); (3) else the simplest task. Over 7 open tasks, the next action is a triage together (`kind: triage`, no item).
+- **Dates.** A weekday is firm and means the next such day: « avant vendredi » said on Monday 14 gives `due_at` Friday 18, the words kept in `due_hint`. `due_uncertain` stays for truly vague words (« bientôt », « début de semaine prochaine », « un de ces jours »). No precise date is ever invented.
+- Déléguer was added to the gestures that ask again: it also takes the item off the person's plate, so its reason stops being true.
 
 Accepted risk (Decided 2026-12-13): the WebUI's per-session toolset override (`POST /api/session/toolsets`) can widen the `tdah` profile's tools for anyone holding the WebUI password (stage-1 checks §3). Kept while Yoann is the only user; to be closed in the private WebUI-less version before any other user.
 
