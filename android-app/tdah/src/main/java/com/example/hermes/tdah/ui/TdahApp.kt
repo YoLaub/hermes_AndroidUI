@@ -101,7 +101,7 @@ private fun Tabs(vm: TdahViewModel) {
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size)
                 Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
-                    onSettings = vm::editConnection)
+                    onSettings = vm::editConnection, waiting = waiting)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
                     waiting = waiting.map { it.text })
