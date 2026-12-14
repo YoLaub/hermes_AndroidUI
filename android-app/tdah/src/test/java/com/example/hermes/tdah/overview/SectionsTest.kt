@@ -71,7 +71,8 @@ class SectionsTest {
     fun onlineADelegatedItemSaysWhoTakesIt() {
         val section = Sections.of(listOf(item("garage", "delegated").copy(delegatedTo = "Léa")), sunday).single()
         assertEquals("Délégué", section.title)
-        assertEquals(listOf("Léa"), section.rows.map { it.detail })
+        // #65 W4, mock-up « Vue d’ensemble »: a sentence (« Confié hier »), not a bare name.
+        assertEquals(listOf("Confié à Léa"), section.rows.map { it.detail })
     }
 
     @Test
@@ -80,7 +81,7 @@ class SectionsTest {
             Item(id = "a", kind = "task", title = "Comparer", state = "delegated", delegatedTo = "l’agent"),
             Item(id = "b", kind = "task", title = "Photos", state = "delegated"),
         )
-        assertEquals(listOf("l’agent", null), Sections.of(items, sunday).single().rows.map { it.detail })
+        assertEquals(listOf("Confié à l’agent", null), Sections.of(items, sunday).single().rows.map { it.detail })
         assertEquals(listOf("Dernier état connu : confié à l’agent", "Dernier état connu : délégué"),
             Sections.of(items, sunday, offline = true).single().rows.map { it.detail })
     }

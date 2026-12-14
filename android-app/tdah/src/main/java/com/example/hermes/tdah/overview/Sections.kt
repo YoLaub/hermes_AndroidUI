@@ -82,7 +82,7 @@ object Sections {
                 listOfNotNull(day?.let { "Reporté à $it" } ?: "Reporté", reason).joinToString(" · ")
             }
             "abandoned" -> reason?.let { "Raison : $it" }
-            "delegated" -> if (!offline) item.delegatedTo
+            "delegated" -> if (!offline) item.delegatedTo?.let { "Confié à $it" }
                 else "Dernier état connu : " + (item.delegatedTo?.let { "confié à $it" } ?: "délégué")
             else -> null
         }
