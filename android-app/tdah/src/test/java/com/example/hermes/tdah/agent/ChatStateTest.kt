@@ -74,6 +74,32 @@ class ChatStateTest {
         assertTrue(state.lines.last().receipts.single().undone)
     }
 
+    /**
+     * Defect 3 (issue #65, recu2.png): each turn asks the relay for its changes since « start − 2 min » (clock skew
+     * margin), so the first turn of a new conversation also gets the last changes of the previous one.
+     */
+    @Test
+    fun aNewConversationDoesNotShowTheReceiptsOfThePreviousOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("old2"), change("old1")))
+        val firstTurn = previous.newConversation().send("Réparer le vélo")
+            .after(HermesSseEvent.Token("Noté"), HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("old2"), change("old1")))
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
+    /** The turn cancelled by « nouvelle conversation » still reads its changes; they belong to the old one. */
+    @Test
+    fun receiptsReadForThePreviousConversationNeverLandInTheNewOne() {
+        val previous = sent.after(HermesSseEvent.Token("Noté"))
+        val fresh = previous.newConversation()
+        val late = fresh.withReceipts(listOf(change("cancelled")), conversation = previous.conversation)
+        assertEquals(fresh.lines, late.lines)
+        val firstTurn = late.send("Réparer le vélo").after(HermesSseEvent.Done(null))
+            .withReceipts(listOf(change("new"), change("cancelled")), conversation = late.conversation)
+        assertEquals(listOf("new"), firstTurn.lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } })
+    }
+
     @Test
     fun messagesTypedWhileTheAgentAnswersLeaveTogetherAfter() {
         val queued = sent.enqueue("Et le plombier").enqueue("lundi")

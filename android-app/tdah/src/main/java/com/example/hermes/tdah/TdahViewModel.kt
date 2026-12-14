@@ -79,8 +79,6 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
-    /** Changes the relay made from this time on belong to the current turn (2 minutes of margin for clock skew). */
-    private var turnSince: String? = null
 
     private val _app = MutableStateFlow<AppState>(AppState.Loading)
     val app: StateFlow<AppState> = _app
@@ -321,7 +319,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun startTurn(text: String, capture: PendingCapture? = null) {
         val agent = client ?: return
-        turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        // Changes the relay made from this time on belong to this turn (2 minutes of margin for clock skew). Both are
+        // read now: « nouvelle conversation » cancels the turn, and its receipts must not go to the new one.
+        val since = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
+        val conversation = _chat.value.conversation
         streamJob = viewModelScope.launch {
             var reached = false
             try {
@@ -345,7 +346,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streamId = null
                 if (_chat.value.streaming) _chat.update { it.on(HermesSseEvent.StreamEnd(null)) }
-                refreshReceipts()
+                refreshReceipts(since, conversation)
                 refreshNow()
             }
             val chat = _chat.value
@@ -357,12 +358,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun refreshReceipts() {
+    private fun refreshReceipts(since: String, conversation: Int) {
         val relay = api ?: return
-        val since = turnSince ?: return
         viewModelScope.launch {
             runCatching { relay.changes(since) }
-                .onSuccess { changes -> _chat.update { it.withReceipts(changes) } }
+                .onSuccess { changes -> _chat.update { it.withReceipts(changes, conversation) } }
                 .onFailure { Log.w(TAG, "event=receipts_failed reason=${it.javaClass.simpleName}") }
         }
     }
@@ -398,7 +398,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         streamJob?.cancel()
         stop()
         sessionId = null
-        _chat.value = ChatState()
+        _chat.update { it.newConversation() }
         viewModelScope.launch { settings.saveSessionId(null) }
     }
 
