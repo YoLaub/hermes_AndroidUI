@@ -2,7 +2,7 @@ package com.example.hermes.tdah.agent
 
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.HermesSseEvent
-import com.example.hermes.features.chat.stripAttachmentSuffix
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.data.Change
 
 enum class Role { User, Agent }
@@ -174,7 +174,7 @@ data class ChatState(
                     "assistant" -> Role.Agent
                     else -> return@mapNotNull null
                 }
-                val text = if (role == Role.User) stripAttachmentSuffix(message.content) else message.content.trimStart()
+                val text = if (role == Role.User) PhotoDrop.shown(message.content) else message.content.trimStart()
                 if (text.isBlank()) null else Line(role, text)
             }
         )
