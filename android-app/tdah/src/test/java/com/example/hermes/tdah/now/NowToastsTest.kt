@@ -1,6 +1,7 @@
 package com.example.hermes.tdah.now
 
 import com.example.hermes.tdah.Toast
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.data.Change
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -63,5 +64,14 @@ class NowToastsTest {
         assertEquals(emptySet<String>(), NowToasts.carried("Appeler le garage", asked))
         // Queued messages leave together, joined: the Regrouper request is in that turn.
         assertEquals(asked, NowToasts.carried("Et le plombier\n\nRegroupe « Mutuelle » avec ce qui va ensemble.", asked))
+    }
+
+    @Test
+    fun aDropThatDidNotLeaveLosesItsToastAndAPhotoSaysItWasNotSent() {
+        assertEquals(null, NowToasts.afterUnsent(Toast(NowToasts.DROPPED)))
+        assertEquals(null, NowToasts.afterUnsent(Toast(NowToasts.GROUPING)))
+        assertEquals(Toast(PhotoDrop.NOT_SENT), NowToasts.afterUnsent(Toast(PhotoDrop.SENDING)))
+        assertEquals(Toast("Fait", "g1"), NowToasts.afterUnsent(Toast("Fait", "g1")))
+        assertEquals(null, NowToasts.afterUnsent(null))
     }
 }

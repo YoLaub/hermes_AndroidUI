@@ -71,4 +71,16 @@ class TdahClientTest {
         assertEquals("/api/chat/cancel", fake.seen.single().first)
         assertEquals("", fake.seen.single().third)
     }
+
+    @Test
+    fun aPhotoIsUploadedToTheTdahSessionForTheAgentToSee() = runTest {
+        fake.replies += 200 to """{"filename":"photo.jpg","path":"/att/s1/photo.jpg","mime":"image/jpeg","size":4,"is_image":true}"""
+        val upload = client.upload("s1", "photo.jpg", byteArrayOf(-1, -40, -1, 0), "image/jpeg")
+        assertEquals("photo.jpg", upload.filename)
+        assertTrue(upload.isImage)
+        val (path, cookie, body) = fake.seen.single()
+        assertEquals("/api/upload", path)
+        assertTrue(body.contains("name=\"session_id\"") && body.contains("s1") && body.contains("filename=\"photo.jpg\""))
+        assertTrue(cookie!!.contains("hermes_profile=tdah"))
+    }
 }

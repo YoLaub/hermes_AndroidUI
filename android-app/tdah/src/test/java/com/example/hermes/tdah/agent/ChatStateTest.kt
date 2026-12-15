@@ -189,6 +189,13 @@ class ChatStateTest {
     }
 
     @Test
+    fun aPhotoDropInTheHistoryShowsAsAPhotoNeverItsRef() {
+        val state = ChatState.fromHistory(listOf(ChatMessage(role = "user",
+            content = "Courrier\n\n[Photo TDAH : file_ref=0123456789abcdef0123456789abcdef.jpg]\n\n[Attached files: photo.jpg]")))
+        assertEquals("Photo déposée · Courrier", state.lines.single().text)
+    }
+
+    @Test
     fun historyDropsLineBreaksBeforeTheAgentsFirstWords() {
         val state = ChatState.fromHistory(listOf(ChatMessage(role = "assistant", content = "\n\nAjouté.")))
         assertEquals("Ajouté.", state.lines.single().text)

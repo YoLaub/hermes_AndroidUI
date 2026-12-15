@@ -11,6 +11,7 @@ import com.example.hermes.core.model.LoginRequest
 import com.example.hermes.core.model.NewSessionRequest
 import com.example.hermes.core.model.NewSessionResponse
 import com.example.hermes.core.model.SessionDetail
+import com.example.hermes.core.model.UploadResponse
 import com.example.hermes.core.network.AuthInterceptor
 import com.example.hermes.core.network.HermesSseClient
 import com.example.hermes.core.network.RequestProfile
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,6 +81,16 @@ class TdahClient(
         val element = json.parseToJsonElement(text)
         val session = (element as? JsonObject)?.get("session") ?: element
         return json.decodeFromJsonElement<SessionDetail>(session).messages
+    }
+
+    /** Sends a file to the session's attachment folder on the WebUI, as Budget does; pass the result to [start]. */
+    suspend fun upload(sessionId: String, filename: String, bytes: ByteArray, mime: String): UploadResponse {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session_id", sessionId)
+            .addFormDataPart("file", filename, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val text = call { Request.Builder().url("$webuiUrl/api/upload").tag(RequestProfile::class.java, TDAH).post(form).build() }
+        return json.decodeFromString(UploadResponse.serializer(), text)
     }
 
     /**

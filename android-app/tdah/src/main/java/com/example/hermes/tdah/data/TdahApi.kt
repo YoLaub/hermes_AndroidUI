@@ -138,6 +138,16 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
             .post(ByteArray(0).toRequestBody(null)).build())
     }
 
+    @Serializable
+    private data class StoredPhoto(@SerialName("file_ref") val fileRef: String)
+
+    /** Stores a photo drop's file on the relay (raw bytes) and returns its file_ref for the agent (issue #61). */
+    suspend fun storePhoto(bytes: ByteArray, mime: String): String {
+        val request = Request.Builder().url("$relayUrl/api/tdah/photos").auth()
+            .post(bytes.toRequestBody(mime.toMediaType())).build()
+        return json.decodeFromString(StoredPhoto.serializer(), send(request)).fileRef
+    }
+
     private fun Request.Builder.auth(): Request.Builder = header("Authorization", "Bearer $token")
 
     private suspend fun get(url: String): String = send(Request.Builder().url(url).auth().get().build())

@@ -114,6 +114,7 @@ private fun Tabs(vm: TdahViewModel) {
         // Spec §9: the drop is kept on the phone and leaves when the agent answers. Decision D3 (#65): the person
         // stays on this tab; the toast, then the agent's receipt, says what became of it.
         CaptureSheet(note = OfflineText.captureNote(relayDown, agentDown), onDismiss = { capturing = false },
-            onSend = { text -> vm.capture(text); capturing = false })
+            onSend = { text -> vm.capture(text); capturing = false },
+            onPhoto = { uri, text -> vm.capturePhoto(uri, text); capturing = false }, newPhotoUri = vm::newPhotoUri)
     }
 }

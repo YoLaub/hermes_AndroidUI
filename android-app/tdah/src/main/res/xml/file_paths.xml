@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photo drops only: the camera app writes here, then the photo is sent and the file deleted. -->
+<paths>
+    <cache-path name="photos" path="photos/" />
+</paths>

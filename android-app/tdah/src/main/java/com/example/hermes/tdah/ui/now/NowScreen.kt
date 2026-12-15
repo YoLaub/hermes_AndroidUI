@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -42,7 +43,9 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
@@ -89,6 +92,7 @@ import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.capture.CaptureDraft
 import com.example.hermes.tdah.capture.Dictation
 import com.example.hermes.tdah.capture.DictationText
+import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.capture.VoiceRecognizer
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
@@ -516,9 +520,24 @@ private fun Reasons(options: List<String>, selected: String?, onSelect: (String?
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? = null) {
+fun CaptureSheet(
+    onDismiss: () -> Unit,
+    onSend: (String) -> Unit,
+    note: String? = null,
+    onPhoto: (Uri, String) -> Unit = { _, _ -> },
+    newPhotoUri: (() -> Uri)? = null,
+) {
     val context = LocalContext.current
     var draft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(CaptureDraft()) }
+    // Issue #61: one photo per drop, sent with the words of the field. Only when the agent and the relay are reachable.
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var shooting by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) photo = shooting
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null) photo = picked
+    }
     val voice = remember {
         VoiceRecognizer(context, onPartial = { draft = draft.heard(it) }, onResult = { draft = draft.finished(it) },
             onError = { draft = draft.failed(it) })
@@ -576,13 +595,49 @@ fun CaptureSheet(onDismiss: () -> Unit, onSend: (String) -> Unit, note: String? 
                     }) { Text("Ouvrir les réglages") }
                 }
             }
+            if (newPhotoUri != null) PhotoRow(
+                photo = photo, enabled = note == null && listening == null,
+                onCamera = { shooting = newPhotoUri().also { camera.launch(it) } },
+                onGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemove = { photo = null },
+            )
             Text(draft.note(voice.onDevice), style = TdahType.Secondary)
             note?.let { Row(verticalAlignment = Alignment.CenterVertically) { WaitingChip() }; Text(it, style = TdahType.Body) }
-            Button(onClick = { onSend(draft.text) }, enabled = draft.text.isNotBlank() && listening == null,
+            val chosen = photo?.takeIf { note == null }
+            Button(onClick = { if (chosen != null) onPhoto(chosen, draft.text) else onSend(draft.text) },
+                enabled = (draft.text.isNotBlank() || chosen != null) && listening == null,
                 shape = RoundedCornerShape(18.dp),
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Envoyer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
         }
+    }
+}
+
+/** Issue #61: take a photo or pick one; once chosen it is named, with Retirer. Out of reach, it says why not. */
+@Composable
+private fun PhotoRow(photo: Uri?, enabled: Boolean, onCamera: () -> Unit, onGallery: () -> Unit, onRemove: () -> Unit) {
+    when {
+        photo != null && enabled -> Row(
+            Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(14.dp)).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Image, null, Modifier.size(20.dp), tint = TdahColors.Accent)
+            Text("  Photo prête, envoyée avec tes mots", style = TdahType.Body, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRemove, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retirer") }
+        }
+        enabled -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCamera, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(56.dp)) {
+                Icon(Icons.Outlined.PhotoCamera, null, tint = TdahColors.Text)
+                Text("  Photo", style = TdahType.BodyStrong)
+            }
+            OutlinedButton(onClick = onGallery, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(56.dp)) {
+                Icon(Icons.Outlined.Image, null, tint = TdahColors.Text)
+                Text("  Galerie", style = TdahType.BodyStrong)
+            }
+        }
+        else -> Text(PhotoDrop.NEEDS_NETWORK, style = TdahType.Secondary)
     }
 }
 

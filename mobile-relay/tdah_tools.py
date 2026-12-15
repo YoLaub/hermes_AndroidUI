@@ -11,6 +11,7 @@ import sqlite3
 from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from tdah_photos import PhotoStore
 from tdah_store import Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
@@ -57,7 +58,9 @@ class AddCapture(Args):
     capture is not a task: decide afterwards whether to keep it as is or to make items from it."""
     source: Literal["text", "voice", "photo"]
     raw_text: str = Field("", **TEXT)
-    file_ref: Optional[str] = Field(None, max_length=300, description="Photo only: where the picture is stored.")
+    file_ref: Optional[str] = Field(None, max_length=300, description=(
+        "Photo only, and required for a photo: the file_ref of the picture the relay stored, as given in the "
+        "message that brought the photo. Never made up."))
 
 
 class UpdateCapture(Args):
@@ -216,9 +219,10 @@ def _bools_as_ints(values: dict) -> dict:
 
 
 class TdahTools:
-    def __init__(self, store: TdahStore, actor: str = ACTOR):
+    def __init__(self, store: TdahStore, actor: str = ACTOR, photos: Optional[PhotoStore] = None):
         self.store = store
         self.actor = actor
+        self.photos = photos or PhotoStore(photo_dir(store.path))
         self._handlers: dict[str, Callable] = {
             "tdah_add_capture": self._add_capture,
             "tdah_update_capture": self._update_capture,
@@ -264,6 +268,14 @@ class TdahTools:
         if entity_id is not None and self.store.get(entity, entity_id) is None:
             raise LookupError(f"{entity} {entity_id} not found")
 
+    def _require_photo(self, args: AddCapture) -> None:
+        """A photo drop points to a photo the relay stored and no other capture uses, so undoing it may delete the file;
+        any other drop has no file (the schema checks that)."""
+        if args.source == "photo" and not self.photos.exists(args.file_ref or ""):
+            raise TdahError("INVALID_ARGUMENTS", "a photo capture needs the file_ref of a photo stored by the relay")
+        if args.source == "photo" and self.store.rows("capture", file_ref=args.file_ref):
+            raise TdahError("INVALID_ARGUMENTS", "this photo is already recorded as a capture: one photo, one drop")
+
     def _write(self, ops: list, summary: str) -> dict:
         group = self.store.apply(self.actor, ops)
         changes = self.store.changes(group)
@@ -272,10 +284,12 @@ class TdahTools:
     # ── Writes ───────────────────────────────────────────────────────────────
 
     def _add_capture(self, args: AddCapture) -> dict:
+        self._require_photo(args)
         values = {**args.model_dump(exclude_none=True), "received_at": self.store._now()}
         return self._write([Op.insert("capture", values)], f"{args.source} capture stored")
 
     def _add_capture_with_items(self, args: AddCaptureWithItems) -> dict:
+        self._require_photo(args)
         capture = {**args.model_dump(exclude_none=True, exclude={"items"}), "received_at": self.store._now()}
         ops = [Op.insert("capture", capture, ref="capture")]
         ops += [Op.insert("item", {**_bools_as_ints(item.model_dump(exclude_none=True)), "capture_id": Op.ref("capture"),
@@ -325,7 +339,11 @@ class TdahTools:
                 "id": changes[0]["entity_id"]}
 
     def _undo(self, args: Undo) -> dict:
+        changes = self.store.changes(args.change_group_id)
         self.store.undo(args.change_group_id, self.actor)
+        for change in changes:  # a photo goes with its drop (decided 2026-12-14)
+            if change["entity"] == "capture" and change["before"] is None and (change["after"] or {}).get("file_ref"):
+                self.photos.delete(change["after"]["file_ref"])
         return {"change_group_id": args.change_group_id, "undone": True}
 
     # ── Reads ────────────────────────────────────────────────────────────────
@@ -348,6 +366,11 @@ class TdahTools:
 
 
 _instances: dict[str, TdahTools] = {}
+
+
+def photo_dir(db_path: str) -> str:
+    """Photo files live next to the TDAH database, so they share its volume and its backups."""
+    return os.path.join(os.path.dirname(os.path.abspath(db_path)), "tdah-photos")
 
 
 def tools_for(actor: str) -> TdahTools:
