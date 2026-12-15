@@ -64,4 +64,11 @@ class TdahClientTest {
         // The new login voids the signed profile cookie: it is asked again before the retry.
         assertEquals(listOf("/api/chat/start", "/api/auth/login", "/api/profile/switch", "/api/chat/start"), fake.seen.map { it.first })
     }
+
+    @Test
+    fun stoppingAReplyIsAGetWithTheStreamIdInTheQuery() = runTest {
+        client.cancel("st1")
+        assertEquals("/api/chat/cancel", fake.seen.single().first)
+        assertEquals("", fake.seen.single().third)
+    }
 }

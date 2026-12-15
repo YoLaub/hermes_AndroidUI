@@ -419,11 +419,6 @@ data class ChatStartResponse(
 )
 
 @Serializable
-data class CancelStreamRequest(
-    @SerialName("stream_id") val streamId: String
-)
-
-@Serializable
 data class SteerStreamRequest(
     @SerialName("stream_id") val streamId: String,
     val message: String

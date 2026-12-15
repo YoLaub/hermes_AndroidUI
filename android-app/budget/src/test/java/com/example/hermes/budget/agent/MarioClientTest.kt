@@ -133,4 +133,11 @@ class MarioClientTest {
         assertTrue(fake.seen[0].third.contains("Santé"))
         assertTrue(fake.seen[1].third.contains("\"approved\":false"))
     }
+
+    @Test
+    fun stoppingAReplyIsAGetWithTheStreamIdInTheQuery() = runTest {
+        client.cancel("st1")
+        assertEquals("/api/chat/cancel", fake.seen.single().first)
+        assertEquals("", fake.seen.single().third)
+    }
 }

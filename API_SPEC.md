@@ -494,7 +494,7 @@ data: {
 ### 5.4 Commandes d'Intervention en cours de Stream
 
 - **Annuler une génération en cours :**
-  - `POST /api/chat/cancel` avec `{"stream_id": "..."}`
+  - `GET /api/chat/cancel?stream_id=...` (la WebUI ne sert que GET : un `POST` répond 404)
 - **Intervenir / Guider l'agent en direct (Steering) :**
   - `POST /api/chat/steer` avec `{"stream_id": "...", "message": "Arrête cette recherche et concentre-toi sur le fichier database.py"}`
 - **Répondre à une demande d'approbation :**
