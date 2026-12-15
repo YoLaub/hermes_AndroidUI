@@ -1,6 +1,5 @@
 """REST clients without a cookie jar name the profile in X-Hermes-Profile (fork)."""
 import pytest
-
 from api import helpers
 from api.helpers import get_profile_cookie
 

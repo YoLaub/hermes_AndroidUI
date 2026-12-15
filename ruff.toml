@@ -7,6 +7,9 @@ extend-exclude = [
   "webui-backend/api/[!m]*.py",       # every upstream api module except those starting with "m" ...
   "webui-backend/api/metering.py",    # ... and the two upstream ones that do start with "m"
   "webui-backend/api/models.py",
+  "webui-backend/api/media_snapshots.py",
+  "webui-backend/api/memory_profile_scope.py",
+  "webui-backend/managed_agent_startup.py",
   "webui-backend/server.py",
   "webui-backend/bootstrap.py",
   "webui-backend/mcp_server.py",

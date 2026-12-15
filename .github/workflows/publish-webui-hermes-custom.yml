@@ -38,8 +38,9 @@ jobs:
       - name: Extract Hermes Version
         id: version
         run: |
-          # Upstream Hermes WebUI version from baked version file
-          VERSION=$(grep -oE "v[0-9]+\.[0-9]+\.[0-9]+" webui-backend/api/_version.py 2>/dev/null || echo "v0.51.92")
+          # Upstream Hermes WebUI version the fork is based on. Upstream no longer commits
+          # api/_version.py (the Dockerfile writes it from this build-arg): bump on each sync.
+          VERSION="v0.52.797"
           echo "hermes_version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Compute image tags
