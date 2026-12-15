@@ -31,7 +31,7 @@ Same split as Budget (Proposal): **the agent writes through relay tools, the app
 
 - Daily: capture, next action, deadlines, triage.
 - Projects: explore ideas, plan real-world projects, frame then delegate digital projects.
-- End-to-end execution of a delegated project is tried on **one first project type**, chosen during trials, before widening (Open: which type).
+- End-to-end execution of a delegated project is tried on **one first project type**, before widening. Decided 2026-12-15: a written document (§12.3).
 - First user: Yoann, alone.
 
 **Out of v1** (Decided): smart glasses, capture of conversations (both are leads to explore, not commitments); distribution to other people (stage 4, §11).
@@ -111,7 +111,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - When blocked, the agent may go on with independent parts (CDC §3.4) and says which.
 
 **authorisation**
-- `mission_id`, `capability` (ex. `calendar.write`, `reminder.create`; list Open), `scope` (JSON), `granted_at`, `revoked_at`
+- `mission_id`, `capability` (list decided in §12.3), `scope` (JSON), `granted_at`, `revoked_at`
 
 **change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention **90 days**, purged like Budget's (Decided 2026-12-13); past that, a change can no longer be undone, the current state stays.
 
@@ -155,7 +155,7 @@ Limit crossed, unplanned major decision, uncontrolled risk, missing access, or b
 ### 5.4 Calendar (Decided)
 
 `CalendarWriter` currently requires a confirmation on the phone. It stays so until the independent authorisation check is designed and verified. Calendar security and autonomy are not demonstrated.
-Note: `CalendarWriter` lives in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` means moving it first (Open, touches the Hermes app).
+Note: `CalendarWriter` lives in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` means moving it first. Decided 2026-12-15: it moves in milestone 2 (§12.3).
 
 ### 5.5 Error codes (Proposal)
 
@@ -238,14 +238,14 @@ Scenario 5 needs several users; the Budget-style single-relay setup does not tes
 
 ## 12. Open decisions
 
-Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history; chat reuses the Budget pattern, no change to this repo's architecture (`AgentChannel` deferred to the private repo). First project type: confirmed as chosen during trials.
+Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history; chat reuses the Budget pattern, no change to this repo's architecture (`AgentChannel` deferred to the private repo). First project type: decided 2026-12-15, a written document (§12.3).
 
 Still open:
 
 1. ~~The agent's rules for choosing the next action (inputs, priorities).~~ Decided 2026-12-14, see §12.1.
-2. Read-only web access for the `tdah` profile, yes or no.
-3. Capability list for authorisations.
-4. Moving `CalendarWriter` to `:hermes-core`.
+2. ~~Read-only web access for the `tdah` profile, yes or no.~~ Decided 2026-12-15, see §12.3.
+3. ~~Capability list for authorisations.~~ Decided 2026-12-15, see §12.3.
+4. ~~Moving `CalendarWriter` to `:hermes-core`.~~ Decided 2026-12-15, see §12.3.
 5. ~~Photo retention and deletion.~~ Decided 2026-12-14, see §12.2.
 6. Export format and deletion scope (copies, backups, AI providers, delays).
 7. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
@@ -286,3 +286,18 @@ Issue #61.
 - **Where.** The relay stores the file next to the TDAH database (`tdah-photos/`, same volume), under an opaque `file_ref` it makes. The copy attached to the agent's conversation is only a passing one: the WebUI deletes attachments with their conversation.
 - **Flow.** The app stores the photo (`POST /api/tdah/photos`), attaches the same image to the chat turn with a line `[Photo TDAH : file_ref=…]`, and the agent records one capture (`source` photo, that `file_ref`, a short transcription in `raw_text`) with its items, in one change group. A photo capture whose `file_ref` the relay did not store is refused (`INVALID_ARGUMENTS`).
 - **Later.** Showing the photo again in the app is not built yet.
+
+### 12.3 Projects and missions (Decided 2026-12-15)
+
+Decisions taken before milestone 2 ("Projects and missions").
+
+- **First digital project type.** A written document: the agent produces a document (letter, plan, comparison, checklist) stored on the relay, and the mission is done when the person marks it verified against the agreed result.
+- **Capabilities.** An authorisation row grants one of:
+  - `document.write`: write and change the mission's document;
+  - `items.write`: create or change the person's items on behalf of the mission;
+  - `calendar.read`: read calendar slots to propose a date;
+  - `calendar.write`: create or move an event. The relay checks the authorisation, then the phone writes through `CalendarWriter`.
+  Any other action for a mission is refused (`TDAH_NOT_AUTHORISED`).
+- **Read-only web access: yes.** Hermes's web tools reach the internet without going through the relay, so the relay cannot check them per mission: reading the web is allowed for the whole `tdah` profile, never per mission. T-25 proves it can only read (no posting, no sending). A page may carry text written to steer the agent; the safeguard is that every write still goes through the relay's authorisation check.
+- **Calendar in this milestone.** `CalendarWriter` moves to `:hermes-core` (touches the Hermes app), `calendar.write` goes through the check (T-26), and scenario 2 joins the milestone exit.
+- **Mind map: a drawn graph.** Nodes and links drawn on screen, in its own issue, apart from the idea sheet (T-27).
