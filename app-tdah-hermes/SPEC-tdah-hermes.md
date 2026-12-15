@@ -101,7 +101,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 **project**
 - `title`, `kind` (`idea` | `real_world` | `digital`), `state` (`exploring` | `planned` | `delegated` | `done` | `abandoned`), `outcome` (expected result), `limits` (text)
 - Idea exploration (CDC §3.4): a concise sheet `interest`, `benefits`, `constraints`, `unknowns`, `first_action`, plus a mind map (format Open). Exploring never creates a commitment by itself.
-- Real-world project (CDC §3.4): an ordered list of `steps` (title, state), shown as "2 steps out of 5"; a plan, not an automatic execution.
+- Real-world project (CDC §3.4): an ordered list of `steps` (title, state), shown as "2 steps out of 5"; a plan, not an automatic execution. Built 2026-12-16 (#67): table `project_step` (`project_id`, `position`, `title`, `state` `todo` | `done`); only a `real_world` project has steps; a project is never deleted, `abandoned` is its state.
 - Framing (CDC §3.4): the person can start it, leave it waiting, or ask for a time slot.
 
 **mission** (delegated work on a project)
