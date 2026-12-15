@@ -98,6 +98,31 @@ CREATE TABLE IF NOT EXISTS project_step (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_project_step_project ON project_step (project_id, position);
+CREATE TABLE IF NOT EXISTS mission (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    goal TEXT NOT NULL CHECK (length(goal) > 0),
+    limits TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'needs_decision'
+        CHECK (status IN ('todo', 'running', 'needs_decision', 'blocked', 'done', 'failed')),
+    status_reason TEXT,
+    result TEXT,
+    result_verified INTEGER NOT NULL DEFAULT 0 CHECK (result_verified IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS authorisation (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES mission(id),
+    capability TEXT NOT NULL
+        CHECK (capability IN ('document.write', 'items.write', 'calendar.read', 'calendar.write')),
+    scope TEXT NOT NULL DEFAULT '{}',
+    granted_at TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_authorisation_mission ON authorisation (mission_id);
 CREATE TABLE IF NOT EXISTS change_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     change_group_id TEXT NOT NULL,
@@ -121,8 +146,9 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step")
-_NEVER_DELETED = ("capture", "item", "project")
+ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step", "mission", "authorisation")
+_NEVER_DELETED = ("capture", "item", "project", "mission", "authorisation")
+PERSON = "user"
 _MANAGED_COLUMNS = {"id", "created_at", "updated_at"}
 
 
@@ -322,6 +348,7 @@ class TdahStore:
         self._check_actor(actor)
         for op in ops:
             self._check_op(op)
+            self._check_person_only(actor, op)
         group = uuid.uuid4().hex
         refs: dict = {}
         now = self._now()  # one timestamp per group, so retention never splits a group
@@ -363,6 +390,8 @@ class TdahStore:
                 raise UndoRefused("unknown or expired change group")
             if any(entry["undone_at"] for entry in entries):
                 raise UndoRefused("change group already undone")
+            if actor != PERSON and any(_person_only(entry) for entry in entries):
+                raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
             for entry in entries:
                 later = conn.execute(
                     "SELECT 1 FROM change_log WHERE entity = ? AND entity_id = ? AND id > ?"
@@ -440,11 +469,31 @@ class TdahStore:
             raise ValueError(f"{op.kind} needs an entity_id")
 
     @staticmethod
+    def _check_person_only(actor: str, op: Op) -> None:
+        """Granting or revoking an authorisation and marking a result verified are the person's alone (spec §5.1): the
+        agent can never widen its own rights nor declare its work checked."""
+        if actor == PERSON:
+            return
+        if op.entity == "authorisation":
+            raise PermissionError("only the person grants or revokes an authorisation")
+        if op.entity == "mission" and "result_verified" in op.values:
+            raise PermissionError("only the person marks a mission's result verified")
+
+    @staticmethod
     def _decode_change(row: sqlite3.Row) -> dict:
         entry = dict(row)
         entry["before"] = _load(entry["before"])
         entry["after"] = _load(entry["after"])
         return entry
+
+
+def _person_only(entry) -> bool:
+    if entry["entity"] == "authorisation":
+        return True
+    if entry["entity"] != "mission":
+        return False
+    before, after = _load(entry["before"]) or {}, _load(entry["after"]) or {}
+    return before.get("result_verified", 0) != after.get("result_verified", 0)
 
 
 def _dump(row: Optional[dict]) -> Optional[str]:
