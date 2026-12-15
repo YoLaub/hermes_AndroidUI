@@ -43,10 +43,15 @@ class MediaApi(client: OkHttpClient) {
 
     /** Has the server speak [text] with the active profile's voice; returns the audio file's server path. */
     suspend fun speak(base: String, text: String): String = withContext(Dispatchers.IO) {
-        val body = buildJsonObject { put("text", JsonPrimitive(text)) }.toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder().url("${base.trimEnd('/')}/api/tts").post(body).build()
-        client.newCall(request).execute().use { response ->
+        val json = buildJsonObject { put("text", JsonPrimitive(text)) }.toString()
+        fun post(path: String) = client.newCall(
+            Request.Builder().url("${base.trimEnd('/')}$path")
+                .post(json.toRequestBody("application/json; charset=utf-8".toMediaType())).build(),
+        ).execute()
+        // Servers before the upstream merge only know the former route, which upstream now uses for another TTS.
+        val first = post(VOICE_ROUTE)
+        val response = if (first.code == 404) first.use { post(FORMER_VOICE_ROUTE) } else first
+        response.use { response ->
             val raw = response.body?.string().orEmpty()
             val payload = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful) {
@@ -59,5 +64,7 @@ class MediaApi(client: OkHttpClient) {
 
     private companion object {
         const val MAX_BYTES = 25L * 1024 * 1024
+        const val VOICE_ROUTE = "/api/voice/speak"
+        const val FORMER_VOICE_ROUTE = "/api/tts"
     }
 }

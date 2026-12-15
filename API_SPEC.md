@@ -502,7 +502,7 @@ data: {
 - **Répondre à une clarification :**
   - `POST /api/clarify/respond` avec `{"session_id": "...", "answer": "Option sélectionnée"}`
 - **Lire une réponse à voix haute (mode vocal de l'app) :**
-  - `POST /api/tts` avec `{"text": "..."}` : synthèse avec les réglages `tts:` et le `.env` du profil actif (cookie `hermes_profile`), dans un processus séparé. Texte coupé à 4000 caractères.
+  - `POST /api/voice/speak` avec `{"text": "..."}` (anciennement `POST /api/tts`, route reprise par la WebUI amont ; l'app retombe sur l'ancienne route si la nouvelle répond 404) : synthèse avec les réglages `tts:` et le `.env` du profil actif (cookie `hermes_profile`), dans un processus séparé. Texte coupé à 4000 caractères.
   - Réponse `200` : `{"path": "<chemin absolu du fichier audio>"}`, à récupérer par `GET /api/media?path=...`.
   - Erreurs : `400` texte vide, `502` échec du fournisseur TTS (`{"error": "..."}`).
 
