@@ -36,7 +36,8 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
     names = {tool["name"] for tool in TOOLS}
     assert names == {"tdah_add_capture", "tdah_update_capture", "tdah_create_item", "tdah_update_item",
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
-                     "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups"}
+                     "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
+                     "tdah_upsert_project", "tdah_list_projects"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -303,3 +304,95 @@ def test_undoing_a_grouping_restores_every_item(tools):
     call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
     assert {i["group_id"] for i in call(tools, "tdah_list_items")["items"]} == {None}
     assert call(tools, "tdah_list_groups") == {"groups": []}
+
+
+# ── Projects (T-20) ──────────────────────────────────────────────────────────
+
+def projects(tools, **filters):
+    return call(tools, "tdah_list_projects", **filters)["projects"]
+
+
+def test_an_idea_is_explored_with_its_sheet_and_no_commitment(tools):
+    receipt = call(tools, "tdah_upsert_project", title="Jardiner sur le balcon", kind="idea",
+                   interest="Manger ses tomates", unknowns="Exposition du balcon")
+    assert receipt["change_group_id"] and receipt["summary"] == "project created"
+    [project] = projects(tools)
+    assert project["id"] == receipt["id"] and project["state"] == "exploring"
+    assert project["interest"] == "Manger ses tomates" and project["steps"] == []
+    assert call(tools, "tdah_list_items")["items"] == []
+
+
+def test_creating_needs_a_title_and_a_kind(tools):
+    assert error_of(tools, "tdah_upsert_project", title="Bureau").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_upsert_project", kind="idea").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_upsert_project", title="Bureau", kind="hobby").code == "INVALID_ARGUMENTS"
+
+
+def test_a_real_world_project_has_ordered_steps_counted_done(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Ranger le bureau", kind="real_world", state="planned",
+                      steps=[{"title": "Vider"}, {"title": "Trier", "state": "done"}, {"title": "Ranger"}])["id"]
+    [project] = projects(tools)
+    assert [s["title"] for s in project["steps"]] == ["Vider", "Trier", "Ranger"]
+    assert project["steps_done"] == 1 and project["steps_total"] == 3 and project["state"] == "planned"
+    assert project["id"] == project_id
+
+
+def test_given_steps_become_the_whole_ordered_list(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world",
+                      steps=[{"title": "Vider"}, {"title": "Trier"}])["id"]
+    vider, trier = projects(tools)[0]["steps"]
+    call(tools, "tdah_upsert_project", id=project_id,
+         steps=[{"id": trier["id"], "title": "Trier", "state": "done"}, {"title": "Ranger"}])
+    steps = projects(tools)[0]["steps"]
+    assert [(s["title"], s["state"]) for s in steps] == [("Trier", "done"), ("Ranger", "todo")]
+    assert steps[0]["id"] == trier["id"]
+
+
+def test_an_update_changes_only_the_given_fields_and_keeps_the_steps(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world", outcome="Un bureau vide",
+                      steps=[{"title": "Vider"}])["id"]
+    receipt = call(tools, "tdah_upsert_project", id=project_id, limits="Pas de nouveaux meubles")
+    assert receipt["summary"] == "project updated" and receipt["id"] == project_id
+    [project] = projects(tools)
+    assert project["outcome"] == "Un bureau vide" and project["limits"] == "Pas de nouveaux meubles"
+    assert [s["title"] for s in project["steps"]] == ["Vider"]
+
+
+def test_only_a_real_world_project_has_steps(tools):
+    assert error_of(tools, "tdah_upsert_project", title="Balcon", kind="idea",
+                    steps=[{"title": "Acheter"}]).code == "INVALID_ARGUMENTS"
+    project_id = call(tools, "tdah_upsert_project", title="Balcon", kind="idea")["id"]
+    assert error_of(tools, "tdah_upsert_project", id=project_id, steps=[{"title": "x"}]).code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_upsert_project", id=project_id, kind="real_world", state="planned", steps=[{"title": "Acheter"}])
+    assert projects(tools)[0]["steps_total"] == 1
+
+
+def test_a_step_id_must_be_one_of_this_project(tools):
+    first = call(tools, "tdah_upsert_project", title="A", kind="real_world", steps=[{"title": "a"}])["id"]
+    second = call(tools, "tdah_upsert_project", title="B", kind="real_world")["id"]
+    step_of_first = projects(tools)[0]["steps"][0]["id"]
+    assert error_of(tools, "tdah_upsert_project", id=second,
+                    steps=[{"id": step_of_first, "title": "a"}]).code == "INVALID_ARGUMENTS"
+    assert projects(tools)[0]["steps"][0]["id"] == step_of_first and first
+
+
+def test_an_unknown_project_or_an_empty_update_is_refused(tools):
+    assert error_of(tools, "tdah_upsert_project", id="nope", title="x").code == "TDAH_NOT_FOUND"
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="idea")["id"]
+    assert error_of(tools, "tdah_upsert_project", id=project_id).code == "INVALID_ARGUMENTS"
+
+
+def test_a_project_change_is_undone_whole(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world",
+                      steps=[{"title": "Vider"}])["id"]
+    receipt = call(tools, "tdah_upsert_project", id=project_id, state="abandoned", steps=[{"title": "Autre"}])
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    [project] = projects(tools)
+    assert project["state"] == "exploring" and [s["title"] for s in project["steps"]] == ["Vider"]
+
+
+def test_projects_can_be_listed_by_state_and_kind(tools):
+    call(tools, "tdah_upsert_project", title="Balcon", kind="idea")
+    call(tools, "tdah_upsert_project", title="Bureau", kind="real_world", state="planned")
+    assert [p["title"] for p in projects(tools, kind="idea")] == ["Balcon"]
+    assert [p["title"] for p in projects(tools, state="planned")] == ["Bureau"]
