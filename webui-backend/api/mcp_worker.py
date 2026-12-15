@@ -44,19 +44,10 @@ def _expand_env_vars(val: Any) -> Any:
 
 
 def _load_profile_config(home_path: Path) -> dict:
-    """Load config.yaml from profile home and expand environment variables."""
-    cfg_file = home_path / "config.yaml"
-    if not cfg_file.exists():
-        return {}
-    try:
-        import yaml
-        with open(cfg_file, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-        if isinstance(data, dict):
-            return _expand_env_vars(data)
-    except Exception as e:
-        logger.warning("Failed to parse %s: %s", cfg_file, e)
-    return {}
+    """Load config.yaml from profile home with ${VAR} expanded under the profile's env binding."""
+    from api.profiles import load_profile_config
+
+    return load_profile_config(home_path)
 
 
 def _normalize_hermes_tool_name(server_name: str, raw_tool_name: str) -> str:

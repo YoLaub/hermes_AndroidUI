@@ -1,5 +1,26 @@
 /* Documents belong to the selected profile, independently of the current chat. */
 (() => {
+  // Asks above the documents dialog, which is modal: a nested modal <dialog> stays on top,
+  // where the page-level app dialog would sit inert behind it. With a value, asks for text;
+  // without, asks for confirmation (resolves true or false).
+  const ask = (message, value) => new Promise(resolve => {
+    const d = document.createElement('dialog');
+    const form = document.createElement('form'); form.method = 'dialog';
+    const label = document.createElement('label'); label.textContent = message;
+    const input = document.createElement('input'); input.value = value ?? '';
+    const ok = document.createElement('button'); ok.value = 'ok'; ok.textContent = 'Valider'; ok.className = 'btn';
+    const no = document.createElement('button'); no.value = 'cancel'; no.textContent = 'Annuler'; no.className = 'btn secondary';
+    form.append(label);
+    if (value !== undefined) form.append(input);
+    form.append(ok, no); d.append(form); document.body.append(d);
+    d.addEventListener('close', () => {
+      const accepted = d.returnValue === 'ok';
+      d.remove();
+      resolve(value === undefined ? accepted : (accepted ? input.value.trim() : null));
+    });
+    d.showModal();
+    if (value !== undefined) input.select();
+  });
   let state = null;
   const el = id => document.getElementById(id);
   const active = () => S.activeProfile || 'default';
@@ -44,12 +65,12 @@
         }));
         row.append(button('Renommer', async () => {
           const {revision} = await api(query('revision', path)); checkProfile();
-          const name = prompt('Nouveau nom du fichier', entry.name); if (!name) return;
+          const name = await ask('Nouveau nom du fichier', entry.name); if (!name) return;
           checkProfile(); await mutate('rename', path, {name, revision});
         }));
         row.append(button('Supprimer', async () => {
           const {revision} = await api(query('revision', path)); checkProfile();
-          if (!confirm(`Supprimer définitivement ${entry.name} ?`)) return;
+          if (!(await ask(`Supprimer définitivement ${entry.name} ?`))) return;
           checkProfile(); await mutate('delete', path, {revision});
         }));
       }
@@ -88,7 +109,7 @@
     el('documentsRefresh').onclick = () => guarded(load);
     el('documentsCreate').onclick = () => guarded(async () => {
       if (!state.space) return;
-      const name = prompt('Nom du fichier texte'); if (!name) return;
+      const name = await ask('Nom du fichier texte', ''); if (!name) return;
       if (name.includes('/') || name.includes('\\') || name === '.' || name === '..') throw new Error('Nom de fichier invalide');
       await mutate('create', child(name), {content: ''});
     });
