@@ -286,3 +286,57 @@ def test_the_app_token_is_stored_as_a_hash_and_a_new_one_revokes_the_old(store):
         assert first not in {row[0] for row in conn.execute("SELECT token_hash FROM app_token")}
     second = store.issue_app_token()
     assert store.verify_app_token(second) and not store.verify_app_token(first)
+
+
+# ── Projects (T-20, spec §4 project) ─────────────────────────────────────────
+
+def _project(store, **kw):
+    group = store.apply("agent", [Op.insert("project", {"title": "Bureau", "kind": "real_world", **kw})])
+    return store.changes(group)[0]["entity_id"]
+
+
+def test_project_and_its_steps_are_tables(store):
+    assert {"project", "project_step"} <= store.tables()
+
+
+def test_project_defaults_to_exploring_with_an_empty_sheet(store):
+    project = store.get("project", _project(store, kind="idea"))
+    assert project["state"] == "exploring"
+    assert all(project[f] == "" for f in ("outcome", "limits", "interest", "benefits", "constraints", "unknowns",
+                                          "first_action"))
+
+
+def test_project_kind_and_state_are_closed_lists(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _project(store, kind="hobby")
+    with pytest.raises(sqlite3.IntegrityError):
+        _project(store, state="paused")
+    for state in ("exploring", "planned", "delegated", "done", "abandoned"):
+        _project(store, state=state)
+
+
+def test_steps_belong_to_an_existing_project_in_order(store):
+    project_id = _project(store)
+    store.apply("agent", [Op.insert("project_step", {"project_id": project_id, "position": 1, "title": "Vider"}),
+                          Op.insert("project_step", {"project_id": project_id, "position": 0, "title": "Mesurer"})])
+    assert [s["title"] for s in store.steps(project_id)] == ["Mesurer", "Vider"]
+    assert store.steps(project_id)[0]["state"] == "todo"
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("project_step", {"project_id": "nope", "position": 0, "title": "x"})])
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("project_step", {"project_id": project_id, "position": 2, "title": "x",
+                                                         "state": "running"})])
+
+
+def test_a_project_is_never_deleted_by_a_write(store):
+    project_id = _project(store)
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("project", project_id)])
+
+
+def test_a_project_with_its_steps_is_undone_as_one_group(store):
+    group = store.apply("agent", [Op.insert("project", {"title": "Bureau", "kind": "real_world"}, ref="p"),
+                                  Op.insert("project_step", {"project_id": Op.ref("p"), "position": 0,
+                                                             "title": "Mesurer"})])
+    store.undo(group, "user")
+    assert store.count("project") == 0 and store.count("project_step") == 0

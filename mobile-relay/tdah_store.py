@@ -2,7 +2,7 @@
 
 Its own SQLite file, separate from the relay and budget databases. Every write goes through `apply`, which records
 each row's before/after in change_log under one change_group_id, so the whole group can be undone; change_log is
-kept 90 days. Captures and items are never deleted by a write: abandoning is a state (CDC §1.3).
+kept 90 days. Captures, items and projects are never deleted by a write: abandoning is a state (CDC §1.3).
 
 The write/undo engine follows budget_store.py; it is copied rather than shared so the Budget module stays untouched
 (decided 2026-12-13: no architecture change in this repo).
@@ -72,6 +72,32 @@ CREATE TABLE IF NOT EXISTS next_action (
     updated_at TEXT NOT NULL,
     CHECK ((kind = 'item' AND item_id IS NOT NULL) OR (kind = 'triage' AND item_id IS NULL))
 );
+CREATE TABLE IF NOT EXISTS project (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL CHECK (length(title) > 0),
+    kind TEXT NOT NULL CHECK (kind IN ('idea', 'real_world', 'digital')),
+    state TEXT NOT NULL DEFAULT 'exploring'
+        CHECK (state IN ('exploring', 'planned', 'delegated', 'done', 'abandoned')),
+    outcome TEXT NOT NULL DEFAULT '',
+    limits TEXT NOT NULL DEFAULT '',
+    interest TEXT NOT NULL DEFAULT '',
+    benefits TEXT NOT NULL DEFAULT '',
+    constraints TEXT NOT NULL DEFAULT '',
+    unknowns TEXT NOT NULL DEFAULT '',
+    first_action TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_step (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL CHECK (length(title) > 0),
+    state TEXT NOT NULL DEFAULT 'todo' CHECK (state IN ('todo', 'done')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_step_project ON project_step (project_id, position);
 CREATE TABLE IF NOT EXISTS change_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     change_group_id TEXT NOT NULL,
@@ -95,8 +121,8 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("capture", "item_group", "item", "next_action")
-_NEVER_DELETED = ("capture", "item")
+ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step")
+_NEVER_DELETED = ("capture", "item", "project")
 _MANAGED_COLUMNS = {"id", "created_at", "updated_at"}
 
 
@@ -200,6 +226,12 @@ class TdahStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
         return dict(row) if row else None
+
+    def steps(self, project_id: str) -> list:
+        """A project's steps in their order."""
+        with self._connect() as conn:
+            found = conn.execute("SELECT * FROM project_step WHERE project_id = ? ORDER BY position, id", (project_id,))
+            return [dict(row) for row in found]
 
     def issue_app_token(self) -> str:
         """A new token for the TDAH app; every previous one is revoked. Only its SHA-256 is stored."""
