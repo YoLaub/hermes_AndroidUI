@@ -24,6 +24,7 @@ class TdahClientTest {
             val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() } ?: ""
             seen += Triple(request.url.encodedPath, request.header("Cookie"), body)
             val (code, json) = if (request.url.encodedPath == "/api/auth/login") 200 to """{"ok":true}"""
+            else if (request.url.encodedPath == "/api/profile/switch") 200 to "{}"
             else replies.removeFirstOrNull() ?: (200 to "{}")
             val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("x")
                 .body(json.toResponseBody("application/json".toMediaType()))
@@ -60,7 +61,15 @@ class TdahClientTest {
         fake.replies += 401 to "{}"
         fake.replies += 200 to """{"stream_id":"st2"}"""
         assertEquals("st2", client.start("s1", "x"))
-        assertEquals(listOf("/api/chat/start", "/api/auth/login", "/api/chat/start"), fake.seen.map { it.first })
+        // The new login voids the signed profile cookie: it is asked again before the retry.
+        assertEquals(listOf("/api/chat/start", "/api/auth/login", "/api/profile/switch", "/api/chat/start"), fake.seen.map { it.first })
+    }
+
+    @Test
+    fun stoppingAReplyIsAGetWithTheStreamIdInTheQuery() = runTest {
+        client.cancel("st1")
+        assertEquals("/api/chat/cancel", fake.seen.single().first)
+        assertEquals("", fake.seen.single().third)
     }
 
     @Test

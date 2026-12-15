@@ -9,6 +9,7 @@ Skipped when hermes-agent (`run_agent`) is not importable by this interpreter.
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -80,7 +81,8 @@ def _chat(base: str, profile: str, workspace: Path, message: str) -> list:
     return events
 
 
-def _run_stack(tmp_path, tool="mcp_relay_echo", vision=False):
+# Agent v1.0 names MCP tools "mcp__<server>__<tool>" (it was "mcp_<server>_<tool>" before).
+def _run_stack(tmp_path, tool="mcp__relay__echo", vision=False):
     procs = []
     home, state, ws = tmp_path / "home", tmp_path / "state", tmp_path / "ws"
     for d in (home, state, ws):
@@ -126,7 +128,7 @@ def stack(tmp_path):
 
 @pytest.fixture
 def stack_snap_vision(tmp_path):
-    yield from _run_stack(tmp_path, tool="mcp_relay_snap", vision=True)
+    yield from _run_stack(tmp_path, tool="mcp__relay__snap", vision=True)
 
 
 def test_real_agent_calls_mcp_tool_of_its_own_profile(stack):
@@ -137,21 +139,28 @@ def test_real_agent_calls_mcp_tool_of_its_own_profile(stack):
         assert "apperror" not in kinds and "error" not in kinds, events
         started = [d for e, d in events if e == "tool" and d.get("event_type") == "tool.started"]
         completed = [d for e, d in events if e == "tool_complete"]
-        assert started and started[0]["name"] == "mcp_relay_echo"
+        assert started and started[0]["name"] == "mcp__relay__echo"
         assert completed and completed[0]["is_error"] is False
         results[profile] = "".join(d.get("text", "") for e, d in events if e == "token")
 
     # Same server name and tool name in both profiles, each answered by its own server.
-    assert "RESULT=[JOHN-MCP] from-agent" in results["john"]
-    assert "RESULT=[ALICE-MCP] from-agent" in results["alice"]
+    # Agent v1.0 wraps a tool result in an <untrusted_tool_result> block: look inside it.
+    assert "[JOHN-MCP] from-agent" in results["john"]
+    assert "[ALICE-MCP] from-agent" in results["alice"]
+    assert "[ALICE-MCP]" not in results["john"] and "[JOHN-MCP]" not in results["alice"]
 
 
-def test_real_agent_hands_a_screenshot_to_a_vision_model_as_an_image(stack_snap_vision):
+def test_real_agent_saves_a_screenshot_in_the_profile_and_hands_the_model_its_path(stack_snap_vision):
     s = stack_snap_vision
     events = _chat(s["base"], "john", s["ws"], "take a screenshot")
     kinds = [e for e, _ in events]
     assert "apperror" not in kinds and "error" not in kinds, events
     answer = "".join(d.get("text", "") for e, d in events if e == "token")
-    # The fake model reports what the tool message it received contained.
-    assert "IMAGE_PARTS=1" in answer, answer
+    # Agent v1.0 no longer inlines an MCP image in the tool message: it saves it under the
+    # profile and gives the model a "MEDIA:<path>" line to open with vision_analyze.
     assert "[JOHN-MCP] caption" in answer, answer
+    match = re.search(r"MEDIA:(\S+?\.(?:jpg|png))", answer)
+    assert match, answer
+    saved = Path(match.group(1))
+    assert "/profiles/john/" in str(saved), saved
+    assert saved.is_file() and saved.stat().st_size > 0, saved

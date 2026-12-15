@@ -9,25 +9,41 @@ Supported operations:
 - Task dependency links (create, delete)
 - SSE live event stream for real-time updates
 - Comments and worker dispatch integration
+
+Status transitions are routed through the Agent's own verbs (``complete_task``,
+``block_task``, ``archive_task``, ``schedule_task``, ``request_review``,
+``unblock_task``). The full column/status flow — including how tasks enter and
+leave ``scheduled``, how they enter ``review``, and the parent re-gating on the
+way back to ``ready`` — is documented in ``docs/kanban.md``.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
+from api.sse_chunked import end_sse_headers
 import time
 from dataclasses import asdict, is_dataclass
 from urllib.parse import parse_qs, unquote
 
+from api.agent_compat import agent_attr
 from api.helpers import bad, j
+from api.workspace import resolve_trusted_workspace
 
-BOARD_COLUMNS = ["triage", "todo", "ready", "running", "blocked", "done"]
+BOARD_COLUMNS = ["triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done"]
 _TASK_PREFIX = "/api/kanban/tasks/"
 
 
 def _kb():
+    """Lazily import hermes_cli.kanban_db to avoid circular imports at module load."""
     from hermes_cli import kanban_db as kb
 
     return kb
+
+
+def _kb_connect(kb, board=None):
+    """Raw ``kb.connect`` (moved to ``hermes_cli.kanban_db_connect`` by the Agent split)."""
+    return agent_attr(kb, "connect", "hermes_cli.kanban_db_connect")(board=board)
 
 
 def _resolve_board(parsed):
@@ -78,12 +94,29 @@ def _normalise_board_or_raise(raw):
 
 
 def _conn(board=None):
+    """Initialize the kanban DB for the given board slug and return a context manager
+    that yields a sqlite connection and CLOSES it on exit.
+
+    Must be ``kb.connect_closing`` — a raw ``kb.connect()`` connection used as
+    ``with _conn(...) as conn:`` only gets sqlite3's transaction-scope context
+    manager, which never closes the file descriptor. In this long-lived server
+    that leaks one FD per request and pins stale WAL snapshots (FDs to deleted
+    ``-wal``/``-shm`` files), which starves SQLite checkpoints on the shared
+    kanban DB and aggravates probe⇄checkpoint contention for every process.
+    """
     kb = _kb()
     kb.init_db(board=board)
-    return kb.connect(board=board)
+    closing = agent_attr(kb, "connect_closing", "hermes_cli.kanban_db_connect", None)
+    if closing is not None:
+        return closing(board=board)
+    # Older kanban_db builds (and lightweight test doubles) without
+    # connect_closing: fall back to the raw connection; sqlite3's own
+    # context manager at least scopes the transaction.
+    return _kb_connect(kb, board=board)
 
 
 def _obj_dict(value):
+    """Coerce a dataclass or arbitrary object to a plain dict; returns None unchanged."""
     if value is None:
         return None
     if is_dataclass(value):
@@ -94,6 +127,7 @@ def _obj_dict(value):
 
 
 def _task_dict(task):
+    """Convert a task to a JSON-serialisable dict, annotating it with computed age_seconds and progress fields."""
     data = _obj_dict(task)
     if not data:
         return data
@@ -108,6 +142,7 @@ def _task_dict(task):
 
 
 def _latest_event_id(conn) -> int:
+    """Return the highest event id in task_events, falling back to 0 when the table is empty."""
     try:
         row = conn.execute("SELECT COALESCE(MAX(id), 0) AS latest FROM task_events").fetchone()
         return int(row["latest"] or 0)
@@ -116,6 +151,7 @@ def _latest_event_id(conn) -> int:
 
 
 def _bool_query(parsed, name: str, default: bool = False) -> bool:
+    """Extract a boolean query param, treating 1/true/yes/on (case-insensitive) as True."""
     raw = (parse_qs(parsed.query or "").get(name) or [None])[0]
     if raw is None:
         return default
@@ -123,11 +159,13 @@ def _bool_query(parsed, name: str, default: bool = False) -> bool:
 
 
 def _str_query(parsed, name: str):
+    """Extract a string query param, returning None when the param is absent or blank."""
     raw = (parse_qs(parsed.query or "").get(name) or [None])[0]
     return str(raw).strip() or None if raw is not None else None
 
 
 def _int_query(parsed, name: str, default=None, *, minimum=None, maximum=None):
+    """Extract an integer query param, clamped to [minimum, maximum] when those bounds are provided."""
     raw = _str_query(parsed, name)
     if raw is None:
         return default
@@ -143,6 +181,7 @@ def _int_query(parsed, name: str, default=None, *, minimum=None, maximum=None):
 
 
 def _task_link_counts(conn, tasks):
+    """Return a dict mapping each task id to its {parents, children} dependency link counts."""
     counts = {task.id: {"parents": 0, "children": 0} for task in tasks}
     try:
         rows = conn.execute("SELECT parent_id, child_id FROM task_links").fetchall()
@@ -155,6 +194,7 @@ def _task_link_counts(conn, tasks):
 
 
 def _comment_counts(conn):
+    """Return a dict mapping each task id to its total comment count across the board."""
     try:
         rows = conn.execute(
             "SELECT task_id, COUNT(*) AS n FROM task_comments GROUP BY task_id"
@@ -165,6 +205,7 @@ def _comment_counts(conn):
 
 
 def _board_payload(parsed):
+    """Build the full board JSON payload: kanban columns with tasks, filter state, and latest_event_id."""
     board = _resolve_board(parsed)
     kb = _kb()
     tenant = _str_query(parsed, "tenant")
@@ -230,6 +271,7 @@ def _board_payload(parsed):
 
 
 def _validate_status(status: str) -> str:
+    """Validate a status string against BOARD_COLUMNS, raising ValueError for unrecognised values."""
     value = str(status or "").strip().lower()
     allowed = set(BOARD_COLUMNS) | {"archived"}
     if value not in allowed:
@@ -304,6 +346,7 @@ def _set_status_direct(conn, task_id: str, new_status: str) -> bool:
 
 
 def _create_task_payload(body: dict, *, board=None):
+    """Create a new task from a parsed request body and return the task dict in a read_only envelope."""
     title = str(body.get("title") or "").strip()
     if not title:
         raise ValueError("title is required")
@@ -335,11 +378,25 @@ def _create_task_payload(body: dict, *, board=None):
         return {"task": _task_dict(kb.get_task(conn, task_id)), "read_only": False}
 
 
+_REVIEW_RAW_EXITS = ("ready", "todo", "triage")
+
+
 def _patch_task(conn, task_id: str, body: dict):
+    """Apply a partial update to a task, routing status transitions through structured verbs (complete, block, archive)."""
     kb = _kb()
     task = kb.get_task(conn, task_id)
     if not task:
         raise LookupError("task not found")
+    # A card in Review leaves it through the review verbs: Done approves it here,
+    # and changes are requested from the reviewer's flow. Ready/Todo/Triage would be
+    # a raw status write that keeps the reviewer as assignee, so the requested work
+    # would run in the reviewer's lane. Refuse those before any write (title, body,
+    # assignee included), so the edit dialog's combined save changes nothing either.
+    if task.status == "review" and str(body.get("status") or "").strip().lower() in _REVIEW_RAW_EXITS:
+        raise ValueError(
+            "this card is in review: send it back for changes from the reviewer's flow, "
+            "or approve it (Done) here"
+        )
 
     updates = {}
     if "title" in body:
@@ -369,7 +426,16 @@ def _patch_task(conn, task_id: str, body: dict):
         if hasattr(kb, "_append_event"):
             kb._append_event(conn, task_id, "updated", {"fields": list(updates), "source": "webui"})
 
-    if "assignee" in body:
+    # A combined assignee+review patch must capture the current implementer
+    # before request_review reassigns the card to the reviewer. Defer the
+    # assignee write until after the verb runs (dashboard plugin parity).
+    # Key presence, not value, decides deferral: an omitted assignee means
+    # "leave the card alone", while an explicit null/"" means "clear after
+    # the handoff" and must not erase the implementer before request_review
+    # records it.
+    requested_status = str(body.get("status") or "").strip().lower()
+    review_assignee_deferred = requested_status == "review" and "assignee" in body
+    if "assignee" in body and not review_assignee_deferred:
         if not kb.assign_task(conn, task_id, body.get("assignee") or None):
             raise LookupError("task not found")
 
@@ -398,19 +464,93 @@ def _patch_task(conn, task_id: str, body: dict):
             "Cannot set status to 'running' directly; use the dispatcher/claim path"
         )
     elif status == "ready":
-        # If the task is currently 'blocked', use the structured unblock
-        # verb so the unblocked event fires. Otherwise it's a legitimate
+        # If the task is currently 'blocked' or 'scheduled', use the structured unblock
+        # verb so parent re-gating and events fire correctly. Otherwise it's a legitimate
         # drag-drop or click move (e.g. todo → ready, running → ready when
         # the user yanks a stuck worker back to the queue) and we use the
         # claim-aware direct status write.
         current = kb.get_task(conn, task_id)
         if not current:
             raise LookupError("task not found")
-        if current.status == "blocked":
+        if current.status in ("blocked", "scheduled"):
             if not kb.unblock_task(conn, task_id):
                 raise LookupError("task not found")
         else:
             if not _set_status_direct(conn, task_id, "ready"):
+                raise LookupError("task not found")
+    elif status == "scheduled":
+        current = kb.get_task(conn, task_id)
+        if not current:
+            raise LookupError("task not found")
+        if not hasattr(kb, "schedule_task"):
+            raise RuntimeError("scheduling requires a newer Hermes Agent")
+        reason = body.get("reason") or None
+        if not kb.schedule_task(conn, task_id, reason=reason):
+            raise ValueError(f"cannot schedule task from status: {current.status}")
+    elif status == "review":
+        # Review is a handoff, not a plain status flip: request_review records
+        # the implementer/reviewer provenance and emits review_requested.
+        # Accepts running/ready only; anything else is refused with a 400.
+        if not hasattr(kb, "request_review"):
+            raise RuntimeError("review requires a newer Hermes Agent")
+        # A Running card claimed FROM Review is a reviewer run. Handing it to
+        # request_review would record the reviewer as the implementer, and the
+        # next request_changes would route the implementation work to the
+        # reviewer instead of the original implementer. Refuse it, as master
+        # refused every Review move, and leave the card untouched: the
+        # reviewer finishes through the review verbs (approve/request changes),
+        # and an operator reclaim still returns the run to Review natively.
+        retry_status = getattr(kb, "_retry_status_for_run", None)
+        if task.status == "review" or (
+            task.status == "running" and callable(retry_status) and retry_status(conn, task_id) == "review"
+        ):
+            raise ValueError(
+                "this card is already being reviewed; a review run cannot be sent for review again"
+            )
+        reviewer = body.get("assignee") or None
+        try:
+            review_params = inspect.signature(kb.request_review).parameters
+        except (TypeError, ValueError):
+            review_params = {}
+        use_reason = "with_reason" in review_params
+        review_kwargs = {
+            "summary": body.get("summary"),
+            "metadata": body.get("metadata"),
+            "reviewer": reviewer,
+        }
+        if "expected_run_id" in review_params or any(
+            param.kind is inspect.Parameter.VAR_KEYWORD for param in review_params.values()
+        ):
+            # Bind the handoff to the card this request read, inside the native
+            # transaction, instead of force=True: a Running card hands off only
+            # the run it was read with (native adds ``AND current_run_id = ?``,
+            # so a run that finished and was claimed for review in between is
+            # refused, not re-handed); a card read without a run goes through
+            # the native live-claim fence, so a worker that claimed it in
+            # between is not cut off. Ready -> Review keeps working.
+            review_kwargs["expected_run_id"] = (
+                getattr(task, "current_run_id", None) if task.status == "running" else None
+            )
+        else:
+            review_kwargs["force"] = True  # older Agents: no ownership proof to give
+        if use_reason:
+            review_kwargs["with_reason"] = True
+        result = kb.request_review(conn, task_id, **review_kwargs)
+        ok, reason = result if use_reason else (bool(result), None)
+        if not ok:
+            current = kb.get_task(conn, task_id)
+            now = current.status if current else "missing"
+            if now not in ("running", "ready"):
+                raise ValueError(
+                    f"cannot request review from status: {now}"
+                )
+            if reason:
+                raise ValueError(str(reason))
+            raise ValueError(f"review request refused for a {now} task")
+        if review_assignee_deferred and not reviewer:
+            # Explicit clear (assignee: null or "") while requesting review:
+            # unassign after the handoff has captured the implementer.
+            if not kb.assign_task(conn, task_id, None):
                 raise LookupError("task not found")
     elif status in ("triage", "todo"):
         # Direct status write for drag-drop moves between non-running,
@@ -425,6 +565,7 @@ def _patch_task(conn, task_id: str, body: dict):
 
 
 def _patch_task_payload(task_id: str, body: dict, *, board=None):
+    """Validate task_id, open a connection, and delegate field-level updates to _patch_task."""
     task_id = str(task_id or "").strip()
     if not task_id:
         raise ValueError("task_id is required")
@@ -435,6 +576,7 @@ def _patch_task_payload(task_id: str, body: dict, *, board=None):
 
 
 def _comment_payload(task_id: str, body: dict, *, board=None):
+    """Add a comment to a task and return the new comment_id in a read_only envelope."""
     task_id = str(task_id or "").strip()
     comment_body = str(body.get("body") or "").strip()
     if not task_id:
@@ -450,6 +592,7 @@ def _comment_payload(task_id: str, body: dict, *, board=None):
 
 
 def _link_tasks_payload(body: dict, *, unlink: bool = False, board=None):
+    """Create or delete a parent-child dependency link between two tasks."""
     parent_id = str(body.get("parent_id") or "").strip()
     child_id = str(body.get("child_id") or "").strip()
     if not parent_id or not child_id:
@@ -467,6 +610,7 @@ def _link_tasks_payload(body: dict, *, unlink: bool = False, board=None):
         return {"ok": True, "parent_id": parent_id, "child_id": child_id, "read_only": False}
 
 def _links_for(conn, task_id: str) -> dict:
+    """Return {parents: [...], children: [...]} dependency id lists for a task."""
     kb = _kb()
     return {
         "parents": kb.parent_ids(conn, task_id),
@@ -475,6 +619,7 @@ def _links_for(conn, task_id: str) -> dict:
 
 
 def _task_detail_payload(task_id: str, *, board=None):
+    """Return the full task detail: task dict, comments, events, dependency links, and run history."""
     kb = _kb()
     with _conn(board=board) as conn:
         task = kb.get_task(conn, task_id)
@@ -491,6 +636,7 @@ def _task_detail_payload(task_id: str, *, board=None):
 
 
 def _events_payload(parsed):
+    """Return paginated task events from the board's event log, starting after the ?since= cursor."""
     board = _resolve_board(parsed)
     since = _int_query(parsed, "since", 0, minimum=0)
     limit = _int_query(parsed, "limit", 200, minimum=1, maximum=200)
@@ -523,6 +669,7 @@ def _events_payload(parsed):
 
 
 def _config_payload(*, board=None):
+    """Return kanban configuration: column names, known assignees, and lane/display settings from hermes_cli.config."""
     kb = _kb()
     try:
         with _conn(board=board) as conn:
@@ -550,7 +697,38 @@ def _config_payload(*, board=None):
     }
 
 
+def _update_config_payload(body):
+    if not isinstance(body, dict):
+        raise ValueError("JSON object body required")
+    if "lane_by_profile" not in body:
+        raise ValueError("lane_by_profile is required")
+    if not isinstance(body.get("lane_by_profile"), bool):
+        raise ValueError("lane_by_profile must be boolean")
+
+    from api import config
+
+    config_path = config._get_config_path()
+    with config._cfg_lock:
+        # RAW load (#8032 write rule): never persist env-expanded values.
+        config_data = config._load_yaml_config_file_raw(config_path)
+        dashboard_cfg = config_data.get("dashboard")
+        if not isinstance(dashboard_cfg, dict):
+            dashboard_cfg = {}
+        kanban_cfg = dashboard_cfg.get("kanban")
+        if not isinstance(kanban_cfg, dict):
+            kanban_cfg = {}
+        kanban_cfg["lane_by_profile"] = body["lane_by_profile"]
+        dashboard_cfg["kanban"] = kanban_cfg
+        config_data["dashboard"] = dashboard_cfg
+        config._save_yaml_config_file(config_path, config_data)
+    config.reload_config()
+    payload = _config_payload()
+    payload["lane_by_profile"] = body["lane_by_profile"]
+    return payload
+
+
 def _stats_payload(*, board=None):
+    """Return per-status and per-assignee task counts for the board."""
     kb = _kb()
     with _conn(board=board) as conn:
         if hasattr(kb, "board_stats"):
@@ -569,6 +747,7 @@ def _stats_payload(*, board=None):
 
 
 def _assignees_payload(*, board=None):
+    """Return the list of known assignees derived from task history."""
     kb = _kb()
     with _conn(board=board) as conn:
         try:
@@ -582,6 +761,7 @@ def _assignees_payload(*, board=None):
 
 
 def _task_log_payload(parsed, task_id: str):
+    """Return the raw worker log content and on-disk metadata for a task's dispatcher run."""
     board = _resolve_board(parsed)
     kb = _kb()
     tail = _int_query(parsed, "tail", None, minimum=1, maximum=2_000_000)
@@ -607,11 +787,21 @@ def _task_log_payload(parsed, task_id: str):
 
 
 def _bulk_tasks_payload(body: dict, *, board=None):
+    """Apply a common mutation (archive/status/assignee/priority) to multiple task ids in a single transaction."""
     ids = [str(i).strip() for i in (body.get("ids") or []) if str(i).strip()]
     if not ids:
         raise ValueError("ids is required")
     results = []
     kb = _kb()
+    has_assignee = "assignee" in body
+    # Only the Review handoff needs the combined assignee+status payload:
+    # _patch_task defers that write until request_review captures the
+    # implementer. Every other status keeps the long-standing bulk ordering
+    # (status transition first, assign afterwards) so a rejected status never
+    # reassigns the card and a claimed running card is released before the
+    # assignee write hits the native claim fence.
+    requested_status = str(body.get("status") or "").strip().lower()
+    review_assignee_in_patch = has_assignee and requested_status == "review"
     with _conn(board=board) as conn:
         for task_id in ids:
             entry = {"id": task_id, "ok": True}
@@ -620,12 +810,23 @@ def _bulk_tasks_payload(body: dict, *, board=None):
                     entry.update(ok=False, error="not found")
                     results.append(entry)
                     continue
+                assignee_in_patch = False
                 if body.get("archive"):
                     if not kb.archive_task(conn, task_id):
                         entry.update(ok=False, error="archive refused")
                 elif body.get("status") is not None:
-                    _patch_task(conn, task_id, {"status": body.get("status")})
-                if body.get("assignee") is not None:
+                    # Carry the assignee through the status transition so bulk
+                    # and single PATCH share one handoff path. Review needs
+                    # this: _patch_task defers the assignee write until after
+                    # request_review captures the implementer, which a
+                    # separate assign_task call cannot reproduce. Other
+                    # statuses must not combine the fields (see above).
+                    patch_body = {"status": body.get("status")}
+                    if review_assignee_in_patch:
+                        patch_body["assignee"] = body.get("assignee")
+                        assignee_in_patch = True
+                    _patch_task(conn, task_id, patch_body)
+                if body.get("assignee") is not None and not assignee_in_patch:
                     if not kb.assign_task(conn, task_id, body.get("assignee") or None):
                         entry.update(ok=False, error="assign refused")
                 if body.get("priority") is not None:
@@ -644,14 +845,16 @@ def _bulk_tasks_payload(body: dict, *, board=None):
 
 
 def _dispatch_payload(parsed):
+    """Trigger a single-pass kanban dispatcher run and return the dispatch result."""
     board = _resolve_board(parsed)
     kb = _kb()
     dry_run = _bool_query(parsed, "dry_run", False)
     max_spawn = _int_query(parsed, "max", 8, minimum=1, maximum=100)
-    if not hasattr(kb, "dispatch_once"):
+    dispatch_once = agent_attr(kb, "dispatch_once", "hermes_cli.kanban_db_dispatch", None)
+    if dispatch_once is None:
         raise ValueError("dispatcher is unavailable")
     with _conn(board=board) as conn:
-        result = kb.dispatch_once(conn, dry_run=dry_run, max_spawn=max_spawn)
+        result = dispatch_once(conn, dry_run=dry_run, max_spawn=max_spawn)
     if isinstance(result, dict):
         return result
     try:
@@ -661,6 +864,7 @@ def _dispatch_payload(parsed):
 
 
 def _task_action_payload(task_id: str, body: dict, action: str, *, board=None):
+    """Execute a named action (block or unblock) on a task and return the updated task dict."""
     kb = _kb()
     task_id = str(task_id or "").strip()
     if not task_id:
@@ -714,7 +918,7 @@ def _board_counts_for_slug(slug):
     if not kb.board_exists(slug):
         return {}
     try:
-        conn = kb.connect(board=slug)
+        conn = _kb_connect(kb, board=slug)
     except Exception:
         return {}
     try:
@@ -783,6 +987,13 @@ def _create_board_payload(body):
     slug = str(body.get("slug") or "").strip()
     if not slug:
         raise ValueError("slug is required")
+    board_kwargs = {}
+    if "default_workdir" in body:
+        raw_workdir = str(body.get("default_workdir") or "").strip()
+        if raw_workdir:
+            board_kwargs["default_workdir"] = str(resolve_trusted_workspace(raw_workdir))
+        else:
+            board_kwargs["default_workdir"] = ""
     try:
         meta = kb.create_board(
             slug,
@@ -790,6 +1001,7 @@ def _create_board_payload(body):
             description=body.get("description") or None,
             icon=body.get("icon") or None,
             color=body.get("color") or None,
+            **board_kwargs,
         )
     except (ValueError, AttributeError) as exc:
         raise ValueError(str(exc)) from exc
@@ -822,6 +1034,10 @@ def _update_board_payload(slug, body):
         raise ValueError(f"invalid board slug: {slug!r}") from exc
     if not normed or not kb.board_exists(normed):
         raise LookupError(f"board {slug!r} does not exist")
+    board_kwargs = {}
+    if "default_workdir" in body:
+        raw_workdir = str(body.get("default_workdir") or "").strip()
+        board_kwargs["default_workdir"] = str(resolve_trusted_workspace(raw_workdir)) if raw_workdir else ""
     archived = body.get("archived")
     if isinstance(archived, str):
         archived = archived.strip().lower() in {"1", "true", "yes", "on"}
@@ -832,6 +1048,7 @@ def _update_board_payload(slug, body):
         icon=body.get("icon"),
         color=body.get("color"),
         archived=archived if isinstance(archived, bool) else None,
+        **board_kwargs,
     )
     return {"board": _board_meta_dict(meta), "read_only": False}
 
@@ -935,7 +1152,7 @@ def _kanban_sse_fetch_new(board, cursor):
         if board != default_slug and not kb.board_exists(board):
             return cursor, []
     try:
-        conn = kb.connect(board=board)
+        conn = _kb_connect(kb, board=board)
     except Exception:
         return cursor, []
     try:
@@ -1022,8 +1239,8 @@ def _handle_events_sse_stream(handler, parsed):
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
     handler.send_header("Cache-Control", "no-cache")
     handler.send_header("X-Accel-Buffering", "no")
-    handler.send_header("Connection", "keep-alive")
-    handler.end_headers()
+    handler.send_header("Connection", "close")
+    end_sse_headers(handler)
 
     # Send an initial frame so the client knows the connection is open
     # and learns the current cursor (in case the server already had a
@@ -1087,6 +1304,7 @@ def handle_kanban_get(handler, parsed) -> bool | None:
     to distinguish unmatched paths from already-responded paths (#1843).
     """
     path = parsed.path
+    raw_path = getattr(handler, "_raw_api_path", None) or parsed.path
     try:
         # Multi-board management endpoints — these do NOT take a board arg
         # because they operate on the on-disk board collection itself, not
@@ -1106,7 +1324,7 @@ def handle_kanban_get(handler, parsed) -> bool | None:
         if path == "/api/kanban/events/stream":
             return _handle_events_sse_stream(handler, parsed)
         if path.startswith(_TASK_PREFIX) and path.endswith("/log"):
-            task_id = unquote(path[len(_TASK_PREFIX):-len("/log")]).strip("/")
+            task_id = unquote(raw_path[len(_TASK_PREFIX):-len("/log")]).strip("/")
             if not task_id or "/" in task_id:
                 return False
             payload = _task_log_payload(parsed, task_id)
@@ -1114,7 +1332,7 @@ def handle_kanban_get(handler, parsed) -> bool | None:
                 return bad(handler, "task not found", status=404)
             return j(handler, payload) or True
         if path.startswith(_TASK_PREFIX):
-            task_id = unquote(path[len(_TASK_PREFIX):]).strip("/")
+            task_id = unquote(raw_path[len(_TASK_PREFIX):]).strip("/")
             if not task_id or "/" in task_id:
                 return False
             payload = _task_detail_payload(task_id, board=_resolve_board(parsed))
@@ -1139,6 +1357,7 @@ def handle_kanban_post(handler, parsed, body) -> bool | None:
     """Dispatch a Kanban POST. See ``handle_kanban_get`` for the
     three-valued ``True | None | False`` contract (#1843)."""
     path = parsed.path
+    raw_path = getattr(handler, "_raw_api_path", None) or parsed.path
     try:
         # Multi-board management endpoints — `_create_board_payload` and
         # `_switch_board_payload` operate on the on-disk board collection,
@@ -1148,7 +1367,7 @@ def handle_kanban_post(handler, parsed, body) -> bool | None:
         # POST /api/kanban/boards/<slug>/switch — set active board
         _BOARDS_PREFIX = "/api/kanban/boards/"
         if path.startswith(_BOARDS_PREFIX) and path.endswith("/switch"):
-            slug = unquote(path[len(_BOARDS_PREFIX):-len("/switch")]).strip("/")
+            slug = unquote(raw_path[len(_BOARDS_PREFIX):-len("/switch")]).strip("/")
             if not slug or "/" in slug:
                 return False
             return j(handler, _switch_board_payload(slug)) or True
@@ -1168,14 +1387,14 @@ def handle_kanban_post(handler, parsed, body) -> bool | None:
         if path == "/api/kanban/links/delete":
             return j(handler, _link_tasks_payload(body, unlink=True, board=board)) or True
         if path.startswith(_TASK_PREFIX) and path.endswith("/comments"):
-            task_id = path[len(_TASK_PREFIX):-len("/comments")].strip("/")
+            task_id = raw_path[len(_TASK_PREFIX):-len("/comments")].strip("/")
             return j(handler, _comment_payload(task_id, body, board=board)) or True
         for suffix, action in (("/block", "block"), ("/unblock", "unblock")):
             if path.startswith(_TASK_PREFIX) and path.endswith(suffix):
-                task_id = path[len(_TASK_PREFIX):-len(suffix)].strip("/")
+                task_id = raw_path[len(_TASK_PREFIX):-len(suffix)].strip("/")
                 return j(handler, _task_action_payload(task_id, body, action, board=board)) or True
         if path.startswith(_TASK_PREFIX) and path.endswith("/patch"):
-            task_id = path[len(_TASK_PREFIX):-len("/patch")].strip("/")
+            task_id = raw_path[len(_TASK_PREFIX):-len("/patch")].strip("/")
             return j(handler, _patch_task_payload(task_id, body, board=board)) or True
     except ImportError as exc:
         return bad(handler, f"kanban unavailable: {exc}", status=503)
@@ -1192,7 +1411,10 @@ def handle_kanban_patch(handler, parsed, body) -> bool | None:
     """Dispatch a Kanban PATCH. See ``handle_kanban_get`` for the
     three-valued ``True | None | False`` contract (#1843)."""
     path = parsed.path
+    raw_path = getattr(handler, "_raw_api_path", None) or parsed.path
     try:
+        if path == "/api/kanban/config":
+            return j(handler, _update_config_payload(body)) or True
         # /boards/<slug> routes operate on the on-disk board collection
         # itself — the slug travels in the URL path, not via ?board=. Match
         # them BEFORE resolving the board param so a stray ?board=ghost in
@@ -1201,7 +1423,7 @@ def handle_kanban_patch(handler, parsed, body) -> bool | None:
         # by Opus advisor.)
         _BOARDS_PREFIX = "/api/kanban/boards/"
         if path.startswith(_BOARDS_PREFIX):
-            slug = unquote(path[len(_BOARDS_PREFIX):]).strip("/")
+            slug = unquote(raw_path[len(_BOARDS_PREFIX):]).strip("/")
             if not slug or "/" in slug:
                 return False
             return j(handler, _update_board_payload(slug, body)) or True
@@ -1211,7 +1433,7 @@ def handle_kanban_patch(handler, parsed, body) -> bool | None:
         board_b = _resolve_board_from_body(body)
         board = board_q if board_q is not None else board_b
         if path.startswith(_TASK_PREFIX):
-            task_id = unquote(path[len(_TASK_PREFIX):]).strip("/")
+            task_id = unquote(raw_path[len(_TASK_PREFIX):]).strip("/")
             if not task_id or "/" in task_id:
                 return False
             return j(handler, _patch_task_payload(task_id, body, board=board)) or True
@@ -1230,12 +1452,13 @@ def handle_kanban_delete(handler, parsed, body) -> bool | None:
     """Dispatch a Kanban DELETE. See ``handle_kanban_get`` for the
     three-valued ``True | None | False`` contract (#1843)."""
     path = parsed.path
+    raw_path = getattr(handler, "_raw_api_path", None) or parsed.path
     try:
         # Same routing reorder as PATCH: /boards/<slug> path-routed first,
         # so a stray ?board=ghost can't 404 a legitimate board archive.
         _BOARDS_PREFIX = "/api/kanban/boards/"
         if path.startswith(_BOARDS_PREFIX):
-            slug = unquote(path[len(_BOARDS_PREFIX):]).strip("/")
+            slug = unquote(raw_path[len(_BOARDS_PREFIX):]).strip("/")
             if not slug or "/" in slug:
                 return False
             return j(handler, _delete_board_payload(slug, parsed)) or True

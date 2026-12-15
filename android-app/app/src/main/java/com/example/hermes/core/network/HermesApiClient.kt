@@ -450,11 +450,9 @@ class HermesApiClient(
     }
 
     suspend fun cancelStream(baseUrl: String, streamId: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        val body = json.encodeToString(CancelStreamRequest(streamId)).toRequestBody(jsonMediaType)
-        val request = Request.Builder()
-            .url("$baseUrl/api/chat/cancel")
-            .post(body)
-            .build()
+        // The WebUI serves the stop as GET only: a POST is answered 404.
+        val url = "$baseUrl/api/chat/cancel".toHttpUrl().newBuilder().addQueryParameter("stream_id", streamId).build()
+        val request = Request.Builder().url(url).get().build()
         executeEmptyResponse(request)
     }
 

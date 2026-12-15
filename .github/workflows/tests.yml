@@ -25,8 +25,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff==0.16.3
-      # Scope and rules live in ruff.toml (vendored upstream WebUI code is excluded).
-      - run: ruff check
+      # Scope and rules live in ruff.toml (vendored upstream WebUI code is excluded). --config keeps
+      # upstream's own [tool.ruff] in webui-backend/pyproject.toml from taking over its files.
+      - run: ruff check --config ruff.toml
 
   relay:
     name: Mobile relay (pytest, Python 3.11 like the image)
@@ -63,17 +64,22 @@ jobs:
         working-directory: android-app
 
   webui-mcp-agent:
-    name: WebUI MCP tests (mcp 1.26 and the real agent)
+    name: WebUI MCP tests (inside the deployed agent image)
     runs-on: ubuntu-latest
+    env:
+      # Keep in step with the agent image the compose file deploys. Agent v1.0 is not on PyPI:
+      # the tests run in its image, with its own Python and mcp, like the WebUI in production.
+      HERMES_AGENT_IMAGE: nousresearch/hermes-agent:v1.0.4
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      # hermes-agent pins mcp 1.26 in its dev extra; the end-to-end test drives the real agent.
-      - run: pip install pytest pyyaml "mcp==1.26.0" "hermes-agent==0.19.0"
-      - run: python -m pytest tests -q
-        working-directory: webui-backend
+      - name: Run the WebUI tests with the real agent
+        run: |
+          docker run --rm --user 0 --entrypoint sh -v "$PWD/webui-backend":/src:ro "$HERMES_AGENT_IMAGE" -c '
+            set -e
+            cp -r /src /tmp/w && cd /tmp/w
+            /opt/hermes/.venv/bin/python -m ensurepip >/dev/null
+            /opt/hermes/.venv/bin/python -m pip install -q pytest pyyaml
+            /opt/hermes/.venv/bin/python -m pytest tests -q -p no:cacheprovider'
 
   webui-mcp-sdk2:
     name: WebUI MCP tests (mcp 2.x, no agent)

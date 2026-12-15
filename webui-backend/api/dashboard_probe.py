@@ -12,7 +12,7 @@ import json
 import logging
 import os
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,67 @@ def normalize_dashboard_url(raw_url: str | None) -> tuple[str, int, str, str] | 
         raise ValueError("invalid dashboard URL path")
     base = _base_url(normalized_host, port, parsed.scheme)
     return normalized_host, port, parsed.scheme, base
+
+
+def normalize_dashboard_browser_url(raw_url: str | None) -> str:
+    """Return a safe browser-only dashboard link URL.
+
+    Unlike the server-side probe target, this value is only returned to the
+    browser for navigation. It may point at a public reverse-proxy hostname, and
+    allows normalized browser sub-paths while rejecting credentials,
+    traversal/non-canonical paths, query strings, fragments, and non-HTTP schemes.
+    """
+    raw = str(raw_url or "").strip()
+    if not raw:
+        return ""
+    if "\\" in raw or "%5c" in raw.lower():
+        raise ValueError("invalid dashboard URL path")
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("invalid dashboard URL scheme")
+    if parsed.username or parsed.password:
+        raise ValueError("invalid dashboard URL credentials")
+    if not parsed.hostname:
+        raise ValueError("invalid dashboard URL host")
+    if parsed.params or parsed.query or parsed.fragment:
+        raise ValueError("invalid dashboard URL path")
+    path = parsed.path or ""
+    path_lower = path.lower()
+    # Reject "\\\\", encoded separators/dot segments, and double slashes. A leading "//"
+    # is authority-like: proxies collapse it or resolve it as an open redirect, and
+    # posixpath.normpath() preserves exactly two leading slashes, so the canonical-path
+    # guard below would not catch it on its own.
+    if (
+        "\\" in path
+        or "%5c" in path_lower
+        or "%2f" in path_lower
+        or "%2e" in path_lower
+        or "//" in path
+    ):
+        raise ValueError("invalid dashboard URL path")
+    import posixpath as _posixpath
+
+    if path and path not in ("", "/"):
+        had_trailing_slash = path.endswith("/")
+        norm = _posixpath.normpath(path)
+        if norm != path.rstrip("/"):
+            raise ValueError("invalid dashboard URL path")
+        path = f"{norm}/" if had_trailing_slash else norm
+    else:
+        path = ""
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("invalid dashboard URL port") from exc
+    host = parsed.hostname.lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host
+    if port is not None:
+        if not (1 <= port <= 65535):
+            raise ValueError("invalid dashboard URL port")
+        netloc = f"{netloc}:{port}"
+    return urlunparse((parsed.scheme, netloc, path, "", "", ""))
 
 
 def _looks_like_official_dashboard(payload: object) -> bool:
@@ -132,8 +193,7 @@ def get_dashboard_config(config_data: dict | None = None) -> dict:
         enabled = "auto"
     raw_url = str(dashboard_cfg.get("url") or "").strip()
     if raw_url:
-        # Normalize before echoing so the UI never displays unsafe/stale values.
-        _host, _port, _scheme, raw_url = normalize_dashboard_url(raw_url)
+        raw_url = normalize_dashboard_browser_url(raw_url)
     return {"enabled": enabled, "url": raw_url}
 
 
@@ -143,30 +203,44 @@ def save_dashboard_config(payload: dict) -> dict:
     if enabled not in _DASHBOARD_ENABLED_VALUES:
         raise ValueError("invalid dashboard enabled mode")
     raw_url = str((payload or {}).get("url", "") or "").strip()
-    normalized_url = ""
-    if raw_url:
-        _host, _port, _scheme, normalized_url = normalize_dashboard_url(raw_url)
+    normalized_url = normalize_dashboard_browser_url(raw_url) if raw_url else ""
 
     from api import config as webui_config
 
     config_path = webui_config._get_config_path()
-    config_data = webui_config._load_yaml_config_file(config_path)
-    webui_section = config_data.get("webui")
-    if not isinstance(webui_section, dict):
-        webui_section = {}
-        config_data["webui"] = webui_section
-    dashboard_section = webui_section.get("dashboard")
-    if not isinstance(dashboard_section, dict):
-        dashboard_section = {}
-        webui_section["dashboard"] = dashboard_section
-    dashboard_section["enabled"] = enabled
-    if normalized_url:
-        dashboard_section["url"] = normalized_url
-    else:
-        dashboard_section.pop("url", None)
-    webui_config._save_yaml_config_file(config_path, config_data)
+    # Write transaction on the RAW document under the config lock (#8032): an
+    # env-expanded load would save every ${VAR} reference in the file as its
+    # resolved value.
+    with webui_config._cfg_lock:
+        config_data = webui_config._load_yaml_config_file_raw(config_path)
+        webui_section = config_data.get("webui")
+        if not isinstance(webui_section, dict):
+            webui_section = {}
+            config_data["webui"] = webui_section
+        dashboard_section = webui_section.get("dashboard")
+        if not isinstance(dashboard_section, dict):
+            dashboard_section = {}
+            webui_section["dashboard"] = dashboard_section
+        dashboard_section["enabled"] = enabled
+        # Re-saving the URL the panel displayed from a ``url: ${VAR}`` keeps the
+        # reference; a URL the user changed (or cleared) is written as given.
+        stored_url = webui_config._preserve_env_ref(
+            dashboard_section.get("url"), normalized_url, normalize=_normalize_url_for_compare
+        )
+        if stored_url:
+            dashboard_section["url"] = stored_url
+        else:
+            dashboard_section.pop("url", None)
+        webui_config._save_yaml_config_file(config_path, config_data)
     webui_config.reload_config()
     return {"enabled": enabled, "url": normalized_url}
+
+
+def _normalize_url_for_compare(value: str) -> str:
+    try:
+        return normalize_dashboard_browser_url(value)
+    except ValueError:
+        return str(value or "").strip()
 
 
 def _webui_bind_host_allows_auto_probe() -> bool:
@@ -186,9 +260,13 @@ def get_dashboard_status(config_data: dict | None = None) -> dict:
 
     raw_url = dashboard_cfg.get("url") or dashboard_cfg.get("target") or ""
     try:
-        override = normalize_dashboard_url(raw_url)
+        browser_url = normalize_dashboard_browser_url(raw_url) if raw_url else ""
     except ValueError:
         return {"running": False, "enabled": enabled, "error": "invalid dashboard url"}
+    try:
+        override = normalize_dashboard_url(raw_url)
+    except ValueError:
+        override = None
 
     targets: list[tuple[str, int, str, str]]
     if override:
@@ -197,8 +275,10 @@ def get_dashboard_status(config_data: dict | None = None) -> dict:
         targets = [(host, port, "http", _base_url(host, port)) for host, port in DEFAULT_DASHBOARD_TARGETS]
 
     if enabled == "always":
+        if browser_url and not override:
+            return {"running": True, "enabled": enabled, "url": browser_url, "browser_url": browser_url}
         host, port, scheme, base = targets[0]
-        return {"running": True, "enabled": enabled, "host": host, "port": port, "url": base}
+        return {"running": True, "enabled": enabled, "host": host, "port": port, "url": browser_url or base, "browser_url": browser_url or base}
 
     if not _webui_bind_host_allows_auto_probe():
         return {"running": False, "enabled": enabled}
@@ -207,5 +287,8 @@ def get_dashboard_status(config_data: dict | None = None) -> dict:
         result = probe_official_dashboard(host, port, timeout=DEFAULT_DASHBOARD_TIMEOUT, scheme=scheme)
         if result.get("running"):
             result["enabled"] = enabled
+            if browser_url:
+                result["browser_url"] = browser_url
+                result["url"] = browser_url
             return result
     return {"running": False, "enabled": enabled}

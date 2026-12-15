@@ -29,9 +29,11 @@ import argparse
 import json
 import logging
 import os
-import shutil
+import re
 import sqlite3
+import sys
 import threading
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 from api.turn_journal import (
@@ -42,6 +44,28 @@ from api.turn_journal import (
 )
 
 logger = logging.getLogger(__name__)
+
+_INTENTIONAL_SHRINK_GENERATION_RE = re.compile(
+    r"^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$"
+)
+
+
+def _is_valid_intentional_shrink_generation(value) -> bool:
+    """Return whether *value* has the exact ``uuid.uuid4().hex`` shape.
+
+    ``session_ops`` stamps generations with ``uuid.uuid4().hex``.  Recovery
+    must not treat arbitrary non-empty strings as provenance, because a
+    malformed live/backup marker must leave the original restore safeguard
+    enabled.
+    """
+    return (
+        isinstance(value, str)
+        and _INTENTIONAL_SHRINK_GENERATION_RE.fullmatch(value) is not None
+    )
+
+
+class _ReplayGuardUnavailable(RuntimeError):
+    """The parsed recovery candidate could not be guarded safely."""
 
 
 def _msg_count(p: Path) -> int:
@@ -65,8 +89,387 @@ def _msg_count(p: Path) -> int:
     return len(msgs) if isinstance(msgs, list) else -1
 
 
+def _effective_session_payload(p: Path) -> dict | None:
+    """Return a detached, replay-guarded session payload, or None if invalid.
+
+    Recovery compares and restores the same effective transcript shape that
+    ``Session.save()`` persists. This prevents an older backup whose only extra
+    rows are exact stable replays from undoing a successful cleanup.
+    """
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get('messages'), list):
+        return None
+    try:
+        from api.models import _deduplicate_exact_stable_messages
+
+        guarded_messages, _removed = _deduplicate_exact_stable_messages(data['messages'])
+    except Exception as exc:
+        logger.debug("replay guard failed while reading recovery payload %s", p, exc_info=True)
+        raise _ReplayGuardUnavailable(str(p)) from exc
+    effective = dict(data)
+    effective['messages'] = guarded_messages
+    effective['message_count'] = len(guarded_messages)
+    return effective
+
+
+def _with_marked_message_count(payload: dict) -> dict:
+    """Return *payload* with a vouched ``message_count`` placed before ``messages``.
+
+    Recovery writers serialize a payload whose ``messages`` array they just
+    derived, so ``len(messages)`` is exact for that same atomic write. Stamping
+    it with the current writer marker (``_mc_v``) immediately before
+    ``messages`` (or a legacy leading ``anchor_activity_scenes``) lets bounded prefix readers (``_prefix_message_count``: the
+    per-subscribe SSE catch-up count, the #1558 save shrink check) trust it
+    instead of treating the restored/materialized sidecar as an unvouched
+    legacy file (#7673 gate). Every other key keeps its position.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get('messages'), list):
+        return payload
+    try:
+        from api.models import _MESSAGE_COUNT_MARKER
+    except Exception:
+        return payload
+    count = len(payload['messages'])
+    out: dict = {}
+    placed = False
+    for key, value in payload.items():
+        if key in ('message_count', '_mc_v'):
+            continue
+        # The bounded prefix reader stops at whichever of these comes first;
+        # a legacy layout serializes anchor_activity_scenes BEFORE messages.
+        if not placed and key in ('messages', 'anchor_activity_scenes'):
+            out['message_count'] = count
+            out['_mc_v'] = _MESSAGE_COUNT_MARKER
+            placed = True
+        out[key] = value
+    return out
+
+
+def _rebuild_recovery_session_index(session_dir: Path) -> None:
+    """Rebuild ``session_dir/_index.json`` from persisted sidecars only.
+
+    Recovery repair/audit operates on a concrete sidecar directory. Unlike the
+    live sidebar path, its rebuilt index must not include unrelated in-memory
+    ``Session`` cache entries whose backing JSON files are absent from this
+    directory; those would immediately audit as ``index_missing_file`` rows.
+    """
+    from api.models import _load_session_from_path
+
+    entry_map: dict[str, dict] = {}
+    for path in sorted(session_dir.glob('*.json')):
+        if path.name.startswith('_'):
+            continue
+        session = _load_session_from_path(path)
+        if not session:
+            continue
+        entry = session.compact()
+        session_id = entry.get('session_id')
+        if not session_id:
+            continue
+        existing = entry_map.get(session_id)
+        if existing is None or entry.get('message_count', 0) > existing.get('message_count', 0):
+            entry_map[session_id] = entry
+
+    entries = sorted(
+        entry_map.values(),
+        key=lambda entry: entry.get('updated_at', 0),
+        reverse=True,
+    )
+    index_path = session_dir / '_index.json'
+    tmp = index_path.with_suffix(f'.tmp.recovery.{os.getpid()}.{threading.current_thread().ident}')
+    try:
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(entries, ensure_ascii=False, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, index_path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def _session_records_intentional_compress_shrink(session_path: Path) -> bool:
+    """Return True when the live sidecar records an intentional context shrink.
+
+    Manual ``/compress`` keeps the visible transcript but replaces the
+    model-facing ``context_messages`` with a smaller compacted prefix. That
+    operation must not be treated as accidental data loss by the #1558
+    ``.bak`` safeguard or startup recovery (#4836).
+
+    NOTE: this only reports *whether* the live session was intentionally
+    compressed. It must NOT, on its own, decide to skip ``.bak`` recovery —
+    a session can be manually compressed and *then* later suffer a genuine
+    #1558 ``messages``-array loss. The caller pairs this with a freshness
+    check (the backup must predate the compression) so a real post-compress
+    loss is still recovered. See ``inspect_session_recovery_status``.
+    """
+    try:
+        data = json.loads(session_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+
+    context_messages = data.get('context_messages')
+    messages = data.get('messages')
+    has_shorter_context = (
+        isinstance(context_messages, list)
+        and isinstance(messages, list)
+        and len(context_messages) < len(messages)
+    )
+    anchor_summary = str(data.get('compression_anchor_summary') or '').strip()
+    anchor_key = data.get('compression_anchor_message_key')
+    mode = str(data.get('compression_anchor_mode') or '').strip().lower()
+    watermark = data.get('truncation_watermark')
+
+    if mode == 'manual':
+        return True
+    if has_shorter_context and anchor_summary and anchor_key is not None:
+        return True
+    if has_shorter_context and watermark is not None:
+        return True
+    return False
+
+
+def _backup_predates_intentional_shrink(session_path: Path, bak_path: Path) -> bool:
+    """True when the ``.bak`` captured the PRE-compression transcript.
+
+    The intentional-compress guard (#4836) must only suppress recovery for a
+    backup whose restore would *undo* the user's deliberate shrink — i.e. a
+    backup taken before ``/compress`` ran, still carrying the large
+    UNCOMPRESSED ``context_messages``. A backup written *after* the
+    compression (a later save that lost data) carries the ALREADY-COMPRESSED
+    context and MUST still be recoverable.
+
+    Time can't tell these apart (the ``.bak`` and main file are written in the
+    same ``save()`` milliseconds apart), so we use the same content-semantic
+    signal reconciliation uses: the compaction marker. A post-compression
+    backup carries the ``[context compaction…]`` marker in its
+    ``context_messages`` (it persists across saves); a pre-compression backup
+    does not. We suppress recovery ONLY when the backup is genuinely
+    pre-compression — its context lacks the compaction marker AND is larger
+    than the live compressed context (the shrink hasn't been applied to it).
+    If the backup already carries the marker, it post-dates the compression →
+    a real loss → recover. The length clause is a secondary guard for the rare
+    compression that emits no marker; whenever in doubt we fail OPEN (return
+    False, allow recovery) — for a data-loss safeguard, recovering real data
+    is always the safer error. Fail OPEN on any read/parse error too.
+    """
+    try:
+        live = json.loads(session_path.read_text(encoding='utf-8'))
+        bak = json.loads(bak_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(live, dict) or not isinstance(bak, dict):
+        return False
+
+    bak_ctx = bak.get('context_messages')
+    bak_ctx = bak_ctx if isinstance(bak_ctx, list) else []
+
+    # If the backup's context already carries the compaction marker, the backup
+    # post-dates the compression (the marker persists across saves) → it is a
+    # recoverable post-compression snapshot, never a shrink-undoing one.
+    try:
+        from api.models import _context_messages_include_compression_marker
+        if _context_messages_include_compression_marker(bak_ctx):
+            return False
+    except Exception:
+        # If the marker check is unavailable, fall through to the length guard.
+        logger.debug("compaction-marker check unavailable in recovery", exc_info=True)
+
+    live_ctx = live.get('context_messages')
+    live_ctx_len = len(live_ctx) if isinstance(live_ctx, list) else 0
+    bak_ctx_len = len(bak_ctx)
+
+    # Secondary guard (unmarked compression): a pre-compression backup's context
+    # is larger than the live compressed context (the shrink hasn't been applied
+    # to it). A backup whose context is already <= the live compressed context
+    # post-dates the compression and represents recoverable post-compress data.
+    return bak_ctx_len > live_ctx_len
+
+
+def _session_records_clear_sentinel(session_path: Path, bak_path: Path) -> bool:
+    """Return True when the live sidecar records a provenanced clear sentinel.
+
+    The live sidecar must carry the explicit /api/session/clear marker, and
+    the backup must not carry the same marker. Same-generation backups stay
+    recoverable; unreadable or partial matches fail open.
+    """
+    try:
+        data = json.loads(session_path.read_text(encoding='utf-8'))
+        bak = json.loads(bak_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(data, dict) or not isinstance(bak, dict):
+        return False
+    clear_generation = data.get('clear_generation')
+    if not isinstance(clear_generation, str) or not clear_generation:
+        return False
+    if bak.get('clear_generation') == clear_generation:
+        return False
+    expected = {
+        'messages': [],
+        'context_messages': [],
+        'truncation_watermark': 0.0,
+        'truncation_boundary': 0.0,
+        'active_stream_id': None,
+        'pending_user_message': None,
+        'pending_attachments': [],
+        'pending_started_at': None,
+        'pending_user_source': None,
+    }
+    for key, value in expected.items():
+        if key not in data or data.get(key) != value:
+            return False
+    return True
+
+
+def _live_supersedes_backup_by_clear_generation(session_path: Path, bak_path: Path) -> bool:
+    """Return True when the live sidecar provably post-dates the backup via a
+    clear sentinel even though the user has since sent NEW messages.
+
+    Scope: this handles ONLY the post-clear-message case that the exact-empty
+    sentinel (_session_records_clear_sentinel) can't. After /api/session/clear
+    stamps a unique ``clear_generation`` and resets the truncation boundary to
+    0.0, a pre-clear ``.json.bak`` is stale — restoring it would resurrect
+    cleared history on top of the post-clear message. We require: live carries a
+    ``clear_generation`` the backup lacks, live has a NON-EMPTY transcript, and
+    the live boundary still shows the clear reset (watermark == boundary == 0.0).
+    Empty clear-shaped sidecars stay governed by the exact-empty sentinel and its
+    existing recovery semantics. Same-generation backups stay recoverable;
+    unreadable/partial reads fail open (return False -> normal recovery), so a
+    genuine crash-loss is never suppressed.
+    """
+    try:
+        data = json.loads(session_path.read_text(encoding='utf-8'))
+        bak = json.loads(bak_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(data, dict) or not isinstance(bak, dict):
+        return False
+    clear_generation = data.get('clear_generation')
+    if not isinstance(clear_generation, str) or not clear_generation:
+        return False
+    if bak.get('clear_generation') == clear_generation:
+        return False
+    live_messages = data.get('messages')
+    if not isinstance(live_messages, list) or len(live_messages) == 0:
+        return False
+    if data.get('truncation_watermark') != 0.0 or data.get('truncation_boundary') != 0.0:
+        return False
+    return True
+
+
+def _session_records_intentional_message_shrink(session_path: Path, bak_path: Path) -> bool:
+    """Return True when a live shrink generation supersedes an older backup.
+
+    The marker is deliberately narrow: an unreadable, malformed, or otherwise
+    invalid marker must leave the existing data-loss recovery path enabled.
+    """
+    try:
+        live = json.loads(session_path.read_text(encoding='utf-8'))
+        bak = json.loads(bak_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(live, dict) or not isinstance(bak, dict):
+        return False
+    live_generation = live.get('intentional_shrink_generation')
+    if not _is_valid_intentional_shrink_generation(live_generation):
+        return False
+    if 'intentional_shrink_generation' not in bak:
+        return True
+    backup_generation = bak.get('intentional_shrink_generation')
+    # Older backups persist the field as null (or omit it entirely) because
+    # the live session had not yet passed through a session_ops shrink. Keep
+    # that legacy provenance behavior; malformed non-empty values below must
+    # fail open to the original restore path.
+    if backup_generation is None:
+        return True
+    if not _is_valid_intentional_shrink_generation(backup_generation):
+        return False
+    return backup_generation != live_generation
+
+
+def _inspect_session_recovery_snapshot(session_path: Path) -> tuple[dict, dict | None]:
+    """Return recovery status plus the exact guarded backup snapshot to restore."""
+    bak_path = session_path.with_suffix('.json.bak')
+    if not bak_path.exists():
+        return ({
+            "session_id": session_path.stem,
+            "live_messages": _msg_count(session_path),
+            "bak_messages": -1,
+            "recommend": "no_backup",
+        }, None)
+
+    try:
+        live_payload = _effective_session_payload(session_path)
+        bak_payload = _effective_session_payload(bak_path)
+    except _ReplayGuardUnavailable:
+        # A valid parsed candidate whose replay guard failed is uncertainty,
+        # not proof that the live transcript is empty. Never let the fallback
+        # -1 count authorize replacement by a smaller stale backup.
+        return ({
+            "session_id": session_path.stem,
+            "live_messages": _msg_count(session_path),
+            "bak_messages": _msg_count(bak_path),
+            "recommend": "no_action",
+            "error": "replay_guard_failed",
+        }, None)
+    live_count = len(live_payload['messages']) if live_payload is not None else -1
+    bak_count = len(bak_payload['messages']) if bak_payload is not None else -1
+    if bak_count > live_count:
+        if (
+            _session_records_clear_sentinel(session_path, bak_path)
+            or _live_supersedes_backup_by_clear_generation(session_path, bak_path)
+        ):
+            return ({
+                "session_id": session_path.stem,
+                "live_messages": live_count,
+                "bak_messages": bak_count,
+                "recommend": "no_action",
+                "intentional_clear_truncate": True,
+            }, None)
+        if (
+            _session_records_intentional_compress_shrink(session_path)
+            and _backup_predates_intentional_shrink(session_path, bak_path)
+        ):
+            return ({
+                "session_id": session_path.stem,
+                "live_messages": live_count,
+                "bak_messages": bak_count,
+                "recommend": "no_action",
+                "intentional_compress_shrink": True,
+            }, None)
+        if _session_records_intentional_message_shrink(session_path, bak_path):
+            return ({
+                "session_id": session_path.stem,
+                "live_messages": live_count,
+                "bak_messages": bak_count,
+                "recommend": "no_action",
+                "intentional_message_shrink": True,
+            }, None)
+        return ({
+            "session_id": session_path.stem,
+            "live_messages": live_count,
+            "bak_messages": bak_count,
+            "recommend": "restore",
+        }, bak_payload)
+    return ({
+        "session_id": session_path.stem,
+        "live_messages": live_count,
+        "bak_messages": bak_count,
+        "recommend": "no_action",
+    }, None)
+
+
 def inspect_session_recovery_status(session_path: Path) -> dict:
-    """Return a status dict describing whether recovery is recommended.
+    """Return guarded transcript counts and whether recovery is recommended.
 
     {
       "session_id": "...",
@@ -75,29 +478,36 @@ def inspect_session_recovery_status(session_path: Path) -> dict:
       "recommend": "restore" | "no_action" | "no_backup",
     }
     """
-    bak_path = session_path.with_suffix('.json.bak')
-    live_count = _msg_count(session_path)
-    if not bak_path.exists():
-        return {
-            "session_id": session_path.stem,
-            "live_messages": live_count,
-            "bak_messages": -1,
-            "recommend": "no_backup",
-        }
-    bak_count = _msg_count(bak_path)
-    if bak_count > live_count:
-        return {
-            "session_id": session_path.stem,
-            "live_messages": live_count,
-            "bak_messages": bak_count,
-            "recommend": "restore",
-        }
-    return {
-        "session_id": session_path.stem,
-        "live_messages": live_count,
-        "bak_messages": bak_count,
-        "recommend": "no_action",
-    }
+    status, _backup_payload = _inspect_session_recovery_snapshot(session_path)
+    return status
+
+
+def _note_recovered_sidecar_write(session_path: Path) -> None:
+    """Count a restore like ``Session.save`` does (#8267).
+
+    Only a process that has loaded ``api.models`` has a session cache that a
+    cold load could publish into, so the standalone CLI skips this.
+    """
+    models = sys.modules.get('api.models')
+    if models is not None:
+        models._note_sidecar_write(session_path.stem)
+
+
+def _recovery_persist_lock(session_path: Path):
+    """Return the per-session lock ``Session.save`` and every sidecar patch hold.
+
+    Holding it from the inspection through ``os.replace`` keeps a concurrent
+    writer (a save, a share write, the #8830 share-field repair) from replacing
+    a restored sidecar with the copy it read before the restore (#8833). Those
+    writers only exist in a process that has loaded ``api.models``; until then
+    the standalone CLI gets a no-op context, and once a later step imports it
+    the CLI takes an uncontended lock. The lock is reentrant, so a caller that
+    already holds it for this session cannot deadlock here.
+    """
+    models = sys.modules.get('api.models')
+    if models is None:
+        return nullcontext()
+    return models._session_persist_lock(session_path.stem)
 
 
 def recover_session(session_path: Path) -> dict:
@@ -106,18 +516,42 @@ def recover_session(session_path: Path) -> dict:
     Returns a status dict identical to ``inspect_session_recovery_status``
     plus a "restored" boolean.
     """
-    status = inspect_session_recovery_status(session_path)
+    with _recovery_persist_lock(session_path):
+        return _recover_session_locked(session_path)
+
+
+def _recover_session_locked(session_path: Path) -> dict:
+    status, backup_payload = _inspect_session_recovery_snapshot(session_path)
     if status["recommend"] != "restore":
         return {**status, "restored": False}
-    bak_path = session_path.with_suffix('.json.bak')
-    # Stage the recovery via a tmp copy + atomic replace so a crash mid-restore
-    # cannot leave a half-written session.json.
-    tmp_path = session_path.with_suffix('.json.recover.tmp')
+    if backup_payload is None:
+        return {**status, "restored": False, "error": "backup payload is unreadable"}
+    # Serialize the exact guarded snapshot that authorized the restore. Its
+    # message_count is derived from the same rows, and tmp+fsync+replace keeps a
+    # crash from exposing a partial recovery payload.
+    tmp_path = session_path.with_suffix(
+        f'.json.recover.tmp.{os.getpid()}.{threading.current_thread().ident}'
+    )
     try:
-        shutil.copyfile(bak_path, tmp_path)
-        tmp_path.replace(session_path)
-    except OSError as exc:
-        logger.warning("recover_session: copy failed for %s: %s", session_path, exc)
+        marked_payload = _with_marked_message_count(backup_payload)
+        payload = json.dumps(marked_payload, ensure_ascii=False, indent=2)
+        try:
+            payload.encode('utf-8')
+        except UnicodeEncodeError:
+            # Restore the same guarded snapshot losslessly, including lone
+            # provider surrogates preserved in raw or rewritten backups.
+            payload = json.dumps(marked_payload, ensure_ascii=True, indent=2)
+        with open(tmp_path, 'w', encoding='utf-8') as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        _note_recovered_sidecar_write(session_path)
+        try:
+            os.replace(tmp_path, session_path)
+        finally:
+            _note_recovered_sidecar_write(session_path)
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("recover_session: guarded restore failed for %s: %s", session_path, exc)
         try:
             tmp_path.unlink(missing_ok=True)
         except OSError:
@@ -141,7 +575,7 @@ def _state_db_has_session(session_id: str, state_db_path: Path | None) -> bool:
     if state_db_path is None or not state_db_path.exists():
         return True
     try:
-        with sqlite3.connect(f"file:{state_db_path}?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(f"file:{state_db_path}?mode=ro", uri=True)) as conn:
             cur = conn.execute(
                 "select 1 from sqlite_master where type='table' and name='sessions'"
             )
@@ -173,6 +607,18 @@ def _orphaned_backup_live_paths(
         if _msg_count(bak_path) < 0:
             continue
         session_id = live_path.stem
+        # A WebUI session the user deleted must not be resurrected from its
+        # surviving .bak on the next boot (#5498). Use the DURABLE tombstone
+        # only — not the _index.json heuristic — so a genuine crash that loses
+        # the sidecar while its index entry survives is still restored (the
+        # crash-recovery case this helper exists for).
+        if _durable_tombstone_marks_deleted_webui_session(session_dir, session_id):
+            logger.info(
+                "recover_all_sessions_on_startup: skipped orphan backup %s; "
+                "session is tombstoned as a deleted WebUI session",
+                bak_path.name,
+            )
+            continue
         if not _state_db_has_session(session_id, state_db_path):
             logger.info(
                 "recover_all_sessions_on_startup: skipped orphan backup %s; "
@@ -194,7 +640,7 @@ def _read_state_db_missing_sidecar_rows(
     if state_db_path is None or not state_db_path.exists():
         return []
     try:
-        with sqlite3.connect(f"file:{state_db_path}?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(f"file:{state_db_path}?mode=ro", uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             session_cols = {row[1] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             message_cols = {row[1] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
@@ -226,6 +672,17 @@ def _read_state_db_missing_sidecar_rows(
                 sid = str(data.get('id') or '').strip()
                 if not sid or (session_dir / f"{sid}.json").exists():
                     continue
+                # Only the DURABLE delete tombstone suppresses state.db sidecar
+                # repair. The _index.json heuristic must NOT gate this path: a
+                # genuine crash that loses the sidecar while its index entry
+                # survives (no durable tombstone) is exactly the case this repair
+                # exists for, and on master it materialized the sidecar. Using
+                # _marks_deleted_webui_session() here (which ORs in the index
+                # heuristic) wrongly classified that crash as a delete and
+                # stopped recovery (#5504 Codex/Opus finding).
+                tombstoned = _durable_tombstone_marks_deleted_webui_session(session_dir, sid)
+                if tombstoned and not include_empty:
+                    continue
                 message_rows: list[dict] = []
                 if {'session_id', 'role', 'content'}.issubset(message_cols):
                     order = "timestamp, id" if 'timestamp' in message_cols and 'id' in message_cols else "rowid"
@@ -245,6 +702,8 @@ def _read_state_db_missing_sidecar_rows(
                     continue
                 data['messages'] = message_rows
                 data['_state_db_empty_messages'] = not message_rows
+                if tombstoned:
+                    data['_state_db_deleted_webui_tombstone'] = True
                 rows.append(data)
             return rows
     except Exception as exc:
@@ -271,11 +730,21 @@ def _state_db_row_to_sidecar(row: dict) -> dict:
     messages = row.get('messages') if isinstance(row.get('messages'), list) else []
     last_ts = messages[-1].get('timestamp') if messages and isinstance(messages[-1], dict) else started_at
     workspace_value = row.get('workspace') or ''
+    compression_recovery = row.get('compression_recovery')
+    if not isinstance(compression_recovery, dict):
+        compression_recovery = {}
     return {
         'session_id': row.get('id'),
         'title': row.get('title') or 'Recovered WebUI Session',
         'workspace': workspace_value if isinstance(workspace_value, str) else '',
-        'message_count': row.get('message_count') if isinstance(row.get('message_count'), int) else len(messages),
+        # state.db is canonical for the recovered message rows.  Its denormalized
+        # sessions.message_count is absent from older schemas (read above as 0)
+        # and can be stale after recovery, so never copy it into a sidecar whose
+        # `messages` array we just materialized.  Session.save() uses this field
+        # to decide whether an overwrite shrinks the transcript; it must match
+        # the payload exactly or the #1558 backup / empty-snapshot guards can be
+        # bypassed.
+        'message_count': len(messages if isinstance(messages, list) else []),
         'worktree_path': row.get('worktree_path') or None,
         'worktree_branch': row.get('worktree_branch') or None,
         'worktree_repo_root': row.get('worktree_repo_root') or None,
@@ -302,6 +771,10 @@ def _state_db_row_to_sidecar(row: dict) -> dict:
         'context_length': None,
         'threshold_tokens': None,
         'last_prompt_tokens': None,
+        'compression_recovery': compression_recovery,
+        'recommended_recovery_action': row.get('recommended_recovery_action') or None,
+        'compression_recovery_source_session_id': row.get('compression_recovery_source_session_id') or None,
+        'compression_recovery_action': row.get('compression_recovery_action') or None,
         'gateway_routing': None,
         'gateway_routing_history': [],
         'llm_title_generated': False,
@@ -330,7 +803,7 @@ def recover_missing_sidecars_from_state_db(session_dir: Path, state_db_path: Pat
         target = session_dir / f"{sid}.json"
         if target.exists():
             continue
-        payload = _state_db_row_to_sidecar(row)
+        payload = _with_marked_message_count(_state_db_row_to_sidecar(row))
         # Per-process/per-thread tmp suffix to avoid corruption under
         # concurrent reconciliation calls (matches api/models.py:484
         # Session.save() convention).
@@ -408,6 +881,79 @@ def _read_index_session_ids(index_path: Path) -> set[str]:
     return ids
 
 
+def _index_marks_deleted_webui_session(session_dir: Path, sid: str) -> bool:
+    """Return True when _index.json has a WebUI-like entry whose sidecar is missing.
+
+    This is a delete-route heuristic for cases where index pruning and durable
+    tombstone recording both failed; it can also match other sidecar-loss modes.
+    """
+    if not sid or (session_dir / f"{sid}.json").exists():
+        return False
+    index_path = session_dir / '_index.json'
+    if not index_path.exists():
+        return False
+    try:
+        data = json.loads(index_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(data, list):
+        return False
+    for entry in data:
+        if not isinstance(entry, dict) or entry.get('session_id') != sid:
+            continue
+        srcs = [
+            str(entry.get('source_tag') or '').strip().lower(),
+            str(entry.get('raw_source') or '').strip().lower(),
+            str(entry.get('session_source') or '').strip().lower(),
+        ]
+        explicit = [src for src in srcs if src]
+        if any(src in ('webui', 'fork') for src in explicit):
+            return True
+        if explicit:
+            return False
+        is_cli = entry.get('is_cli_session') is True
+        is_read_only = bool(entry.get('read_only') or entry.get('is_read_only'))
+        return not (is_cli or is_read_only)
+    return False
+
+
+def _durable_tombstone_marks_deleted_webui_session(session_dir: Path, sid: str) -> bool:
+    """Return True when the durable WebUI delete tombstone contains sid."""
+    if not sid or (session_dir / f"{sid}.json").exists():
+        return False
+    try:
+        from api import models as _models
+
+        if Path(_models.SESSION_DIR).resolve() == session_dir.resolve():
+            return sid in _models._load_webui_deleted_session_tombstone()
+    except Exception:
+        pass
+    tombstone_path = session_dir / '_deleted_webui_sessions.json'
+    try:
+        raw = json.loads(tombstone_path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    try:
+        version = int(raw.get('version', 0))
+    except (TypeError, ValueError):
+        return False
+    if version != 1:
+        return False
+    ids = raw.get('ids')
+    if not isinstance(ids, list):
+        return False
+    return sid in {str(value).strip() for value in ids if str(value or '').strip()}
+
+
+def _marks_deleted_webui_session(session_dir: Path, sid: str) -> bool:
+    return (
+        _index_marks_deleted_webui_session(session_dir, sid)
+        or _durable_tombstone_marks_deleted_webui_session(session_dir, sid)
+    )
+
+
 def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None) -> dict:
     """Read-only audit of session recovery state.
 
@@ -426,6 +972,16 @@ def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None)
     items: list[dict] = []
     live_paths = sorted(p for p in session_dir.glob('*.json') if not p.name.startswith('_'))
     live_ids = {p.stem for p in live_paths}
+    state_db_missing_rows = _read_state_db_missing_sidecar_rows(
+        session_dir,
+        state_db_path,
+        include_empty=True,
+    )
+    state_db_deleted_webui_ids = {
+        str(row.get('id') or '')
+        for row in state_db_missing_rows
+        if row.get('_state_db_deleted_webui_tombstone')
+    }
 
     for live_path in live_paths:
         status = inspect_session_recovery_status(live_path)
@@ -439,6 +995,12 @@ def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None)
                 status.get('bak_messages', -1),
             ))
 
+    # Track sids already classified as deleted-webui-tombstone from the orphan
+    # .bak branch below, so the later state_db_missing_rows loop doesn't emit a
+    # duplicate audit item for the same sid (both a surviving .bak and a state.db
+    # row can exist for one deleted session). (#5504)
+    _bak_tombstoned_ids: set[str] = set()
+
     for bak_path in sorted(session_dir.glob('*.json.bak')):
         live_path = bak_path.with_suffix('')
         if live_path.exists() or live_path.name.startswith('_'):
@@ -448,6 +1010,21 @@ def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None)
         if bak_messages < 0:
             items.append(_new_audit_item(
                 session_id, "malformed_orphan_backup", "unsafe_to_repair", "manual_review", -1, bak_messages
+            ))
+        elif _durable_tombstone_marks_deleted_webui_session(session_dir, session_id):
+            # The user deleted this WebUI session; its surviving .bak must NOT be
+            # reported as repairable. DURABLE tombstone only — the _index.json
+            # heuristic must not suppress a genuine crash whose index survived
+            # (that case is legitimately repairable). Matches the startup-recovery
+            # skip + the state.db recovery path (#5504 Codex/Opus finding).
+            _bak_tombstoned_ids.add(session_id)
+            items.append(_new_audit_item(
+                session_id,
+                "state_db_deleted_webui_tombstone",
+                "unsafe_to_repair",
+                "deleted_session_skipped",
+                -1,
+                bak_messages,
             ))
         elif _state_db_has_session(session_id, state_db_path):
             items.append(_new_audit_item(
@@ -467,6 +1044,11 @@ def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None)
     if index_path.exists():
         index_ids = _read_index_session_ids(index_path)
         for session_id in sorted(index_ids - live_ids):
+            if (
+                session_id in state_db_deleted_webui_ids
+                or _durable_tombstone_marks_deleted_webui_session(session_dir, session_id)
+            ):
+                continue
             items.append(_new_audit_item(
                 session_id, "index_missing_file", "repairable", "rebuild_index"
             ))
@@ -476,8 +1058,23 @@ def audit_session_recovery(session_dir: Path, state_db_path: Path | None = None)
                 _msg_count(session_dir / f"{session_id}.json"), -1,
             ))
 
-    for row in _read_state_db_missing_sidecar_rows(session_dir, state_db_path, include_empty=True):
+    for row in state_db_missing_rows:
         sid = str(row.get('id') or '')
+        if sid in _bak_tombstoned_ids:
+            # Already emitted a deleted-webui-tombstone audit item from the
+            # orphan .bak branch above (surviving .bak + state.db row both exist
+            # for this one deleted session) — don't double-count. (#5504)
+            continue
+        if row.get('_state_db_deleted_webui_tombstone'):
+            items.append(_new_audit_item(
+                sid,
+                "state_db_deleted_webui_tombstone",
+                "unsafe_to_repair",
+                "deleted_session_skipped",
+                -1,
+                -1,
+            ))
+            continue
         if row.get('_state_db_empty_messages'):
             items.append(_new_audit_item(
                 sid,
@@ -558,8 +1155,7 @@ def repair_safe_session_recovery(session_dir: Path, state_db_path: Path | None =
     sidecar_repair = recover_missing_sidecars_from_state_db(session_dir, state_db_path)
     if sidecar_repair.get('materialized'):
         try:
-            from api.models import _write_session_index
-            _write_session_index(updates=None)
+            _rebuild_recovery_session_index(session_dir)
         except Exception as exc:
             logger.warning("repair_safe_session_recovery: index rebuild after state.db reconciliation failed: %s", exc)
     after = audit_session_recovery(session_dir, state_db_path=state_db_path)
@@ -588,18 +1184,20 @@ def recover_all_sessions_on_startup(
     """
     if not session_dir.exists():
         return {"scanned": 0, "restored": 0, "orphaned_backups": 0, "details": []}
-    scanned = 0
     restored = 0
     details: list[dict] = []
     live_paths = [path for path in sorted(session_dir.glob('*.json')) if not path.name.startswith('_')]
     orphan_paths = _orphaned_backup_live_paths(session_dir, state_db_path=state_db_path)
-    for path in [*live_paths, *orphan_paths]:
-        # Skip non-session JSON files in the same dir:
-        # - ``_index.json`` is a top-level list of session metadata
-        # - any future non-session JSON marked with the ``_`` convention is
-        #   skipped automatically (project convention for system files in
-        #   directories that otherwise hold user data)
-        scanned += 1
+    # Only sessions with a backup can be restored through this startup path.
+    # Older code called recover_session() for every live sidecar, and
+    # inspect_session_recovery_status() read the complete JSON file before even
+    # checking whether <sid>.json.bak existed. Large WebUI installs therefore
+    # parsed the entire session corpus on every boot even when there was
+    # nothing to recover. Keep the public scanned count compatible, but limit
+    # expensive reads to actual recovery candidates.
+    recovery_paths = [path for path in live_paths if path.with_suffix('.json.bak').exists()]
+    scanned = len(live_paths) + len(orphan_paths)
+    for path in [*recovery_paths, *orphan_paths]:
         try:
             result = recover_session(path)
         except Exception as exc:
@@ -619,12 +1217,12 @@ def recover_all_sessions_on_startup(
             "If you weren't expecting this, check the session list for missing "
             "messages — see #1558.", restored, scanned,
         )
-        if rebuild_index:
-            try:
-                from api.models import _write_session_index
-                _write_session_index(updates=None)
-            except Exception as exc:
-                logger.warning("recover_all_sessions_on_startup: index rebuild failed: %s", exc)
+    if rebuild_index:
+        try:
+            if restored or not (session_dir / '_index.json').exists():
+                _rebuild_recovery_session_index(session_dir)
+        except Exception as exc:
+            logger.warning("recover_all_sessions_on_startup: index rebuild failed: %s", exc)
     return {
         "scanned": scanned,
         "restored": restored,

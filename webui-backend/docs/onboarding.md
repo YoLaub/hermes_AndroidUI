@@ -71,6 +71,32 @@ entries there before using the isolated command above.
 For managed hosting or fully preconfigured images, set
 `HERMES_WEBUI_SKIP_ONBOARDING=1` to bypass the wizard.
 
+## If the port is already in use
+
+The bootstrap checks the resolved host and port before it installs the agent,
+sets up dependencies, or creates state. When another service already holds
+the port, it stops there and reports the address it could not bind together
+with a free alternative it verified, for example:
+
+```text
+Port 8787 on 127.0.0.1 is already in use by another service. Try an available port instead: ./start.sh 8789 Or set HERMES_WEBUI_PORT=8789 in /path/to/hermes-webui/.env. The existing service was left untouched; no configuration was changed.
+```
+
+Nothing is reconfigured for you: the running service is untouched and `.env`
+is not rewritten. Re-run with the suggested port as the argument
+(`./start.sh 8789`) or put `HERMES_WEBUI_PORT=8789` in `.env`.
+
+A port held by a healthy WebUI is not a conflict: re-running bootstrap (or
+`start.sh` falling back to it without curl/wget) reports the already-running
+instance ready and exits 0. Only a foreground/supervisor launch, which
+would be a second server on the same port, reports the duplicate start.
+
+Only the WebUI's own `/health` payload counts as that running instance: any
+other service, including one answering a generic `{"status": "ok"}`, is
+reported as the conflict above. A bind address that cannot be used at all
+(`--host` naming another machine, for example) stays a hard error, so a
+bootstrap that started nothing never claims to be running.
+
 ## What the wizard checks
 
 The first screen reports the runtime state WebUI can see:
@@ -93,7 +119,7 @@ The setup step groups providers by how much information they usually need.
 | Group | Examples | What you usually enter |
 |---|---|---|
 | Easy start | OpenRouter, Anthropic, OpenAI | API key and model. |
-| Open / self-hosted | Ollama, LM Studio, custom OpenAI-compatible | Base URL, model, optional API key. |
+| Open / self-hosted | Ollama, LM Studio, custom OpenAI-compatible, AIML API | Base URL, model, optional API key. |
 | Specialized | Gemini, DeepSeek, Xiaomi MiMo, Z.AI / GLM, NVIDIA NIM, Mistral, xAI | Provider API key and default model. |
 
 For API-key providers, the wizard writes the key to the active Hermes `.env`
@@ -103,6 +129,20 @@ For local providers, the API key field can be blank when the server is keyless.
 Most LM Studio, Ollama, vLLM, llama-server, and TabbyAPI installs run this way.
 Use **Test connection** to verify the Base URL and populate the model list
 before continuing.
+
+After reload, a saved self-hosted Base URL is shown as **Configured** even when
+the provider has no API key. This label means that an endpoint is saved; it does
+not mean the endpoint is reachable now or that it is the active runtime
+provider. Use **Test connection** to verify reachability.
+
+AIML API uses the existing custom OpenAI-compatible setup path, not a
+first-class built-in Hermes provider id. Configure it under the
+custom-provider flow with Base URL `https://api.aimlapi.com/v1`, then use
+either the normal custom-provider API key field or a config entry that points
+at `AIMLAPI_API_KEY` if you want the custom provider to read its key from the
+environment. Create or manage keys at `https://aimlapi.com/app/keys`. Model
+discovery comes from the live `/v1/models` response for that endpoint, not from
+a static WebUI-maintained model list.
 
 Advanced provider flows such as Nous Portal and GitHub Copilot are still
 terminal-first. OpenAI Codex and Anthropic Claude Code OAuth can be started in
@@ -121,12 +161,24 @@ API root. Common examples:
 | Ollama on the same non-Docker host | `http://127.0.0.1:11434/v1` |
 | LM Studio from Docker Desktop | `http://host.docker.internal:1234/v1` |
 | Ollama from Docker Desktop | `http://host.docker.internal:11434/v1` |
+| Local server from Linux Docker Engine | `http://api.local:<port>/v1` with `api.local:host-gateway` in Compose `extra_hosts` |
 | Local server on another LAN machine | `http://<lan-ip>:<port>/v1` |
 
 Inside Docker, `localhost` means the WebUI container itself, not your Mac,
-Windows host, or another machine on your LAN. If LM Studio or Ollama is running
-outside the container, use `host.docker.internal` on Docker Desktop or the
-server's LAN IP address.
+Windows host, Linux host, or another machine on your LAN. If LM Studio or Ollama
+is running outside the container, use `host.docker.internal` on Docker Desktop,
+use the server's LAN IP address, or add a Linux Docker host alias:
+
+```yaml
+services:
+  hermes-webui:
+    extra_hosts:
+      - "api.local:host-gateway"
+```
+
+Then use `http://api.local:<port>/v1` as the Base URL. The alias avoids writing
+`localhost` in WebUI config where it would resolve to the container loopback
+instead of the host service.
 
 The wizard probes `<base-url>/models` before saving. A successful probe fills
 the model dropdown. A failed probe blocks the setup step and shows an inline
@@ -147,6 +199,8 @@ Docker UID/GID and mount guidance in [Docker setup guide](docker.md).
 Password protection is optional for localhost-only installs. Enable it if you
 expose WebUI outside `127.0.0.1`, behind a reverse proxy, or on a LAN.
 
+For installed PWAs, prefer WebUI's built-in password over proxy basic auth. Reverse proxies are supported, but HTTP basic-auth challenges in front of the WebUI origin can interrupt the service-worker and shell-asset fetches the installed app relies on during updates. If you keep proxy auth, scope it so same-origin `sw.js`, manifest, and shell update requests can complete.
+
 The password is stored through the normal WebUI settings path and hashed
 server-side. You can change it later from Settings.
 
@@ -155,15 +209,17 @@ server-side. You can change it later from Settings.
 The wizard uses the same files and APIs as the normal app:
 
 - Active Hermes `config.yaml`: provider, default model, and Base URL when
-  relevant.
+  relevant. A self-hosted provider keeps its saved Base URL independently of
+  the active model; activating a selection updates the existing active
+  provider/default-model/Base-URL tuple.
 - Active Hermes `.env`: provider API keys when you entered one.
 - WebUI `settings.json`: onboarding completion, workspace, password state, and
   other WebUI preferences.
 
 State normally lives outside the repository. By default:
 
-- Hermes Agent state: `~/.hermes`
-- WebUI state: `~/.hermes/webui`
+- Hermes Agent state: Windows `%LOCALAPPDATA%\hermes`; POSIX `~/.hermes`
+- WebUI state: `$HERMES_HOME/webui` (Windows default `%LOCALAPPDATA%\hermes\webui`, POSIX default `~/.hermes/webui`)
 
 Override these with `HERMES_HOME` and `HERMES_WEBUI_STATE_DIR` when you need an
 isolated test install.

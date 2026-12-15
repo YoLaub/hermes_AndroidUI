@@ -59,7 +59,7 @@ class MediaApiTest {
         }.build()
         val path = MediaApi(client).speak("https://h.example/", "Bonjour \"Yoann\"")
         assertEquals("/h/audio_cache/webui_tts_1.mp3", path)
-        assertEquals("/api/tts", seen!!.url.encodedPath)
+        assertEquals("/api/voice/speak", seen!!.url.encodedPath)
         assertEquals("POST", seen!!.method)
         val buffer = okio.Buffer(); seen!!.body!!.writeTo(buffer)
         val sent = kotlinx.serialization.json.Json.parseToJsonElement(buffer.readUtf8()).jsonObject["text"]!!.jsonPrimitive.content
@@ -75,5 +75,19 @@ class MediaApiTest {
         val error = runCatching { runBlocking { MediaApi(client).speak("https://h.example", "x") } }.exceptionOrNull()
         assertTrue(error is IOException)
         assertTrue(error!!.message!!.contains("402 no credit"))
+    }
+
+    @Test
+    fun `an older server without the voice route is asked on its former route`() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val path = chain.request().url.encodedPath
+            paths += path
+            val (code, body) = if (path == "/api/voice/speak") 404 to """{"error": "not found"}""" else 200 to """{"path": "/h/a.mp3"}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("x")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        assertEquals("/h/a.mp3", MediaApi(client).speak("https://h.example", "x"))
+        assertEquals(listOf("/api/voice/speak", "/api/tts"), paths)
     }
 }

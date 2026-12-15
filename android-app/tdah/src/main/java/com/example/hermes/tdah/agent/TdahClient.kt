@@ -2,7 +2,6 @@ package com.example.hermes.tdah.agent
 
 import com.example.hermes.core.model.ApprovalRespondRequest
 import com.example.hermes.core.model.ChatAttachment
-import com.example.hermes.core.model.CancelStreamRequest
 import com.example.hermes.core.model.ChatMessage
 import com.example.hermes.core.model.ChatStartRequest
 import com.example.hermes.core.model.ChatStartResponse
@@ -109,7 +108,9 @@ class TdahClient(
     fun stream(streamId: String): Flow<HermesSseEvent> = sse.streamChatEvents(webuiUrl, streamId)
 
     suspend fun cancel(streamId: String) {
-        call { post("/api/chat/cancel", json.encodeToString(CancelStreamRequest.serializer(), CancelStreamRequest(streamId))) }
+        // The WebUI serves the stop as GET only: a POST is answered 404.
+        val url = "$webuiUrl/api/chat/cancel".toHttpUrl().newBuilder().addQueryParameter("stream_id", streamId).build()
+        call { Request.Builder().url(url).get().build() }
     }
 
     suspend fun answer(sessionId: String, text: String) {

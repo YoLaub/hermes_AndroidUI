@@ -494,7 +494,7 @@ data: {
 ### 5.4 Commandes d'Intervention en cours de Stream
 
 - **Annuler une génération en cours :**
-  - `POST /api/chat/cancel` avec `{"stream_id": "..."}`
+  - `GET /api/chat/cancel?stream_id=...` (la WebUI ne sert que GET : un `POST` répond 404)
 - **Intervenir / Guider l'agent en direct (Steering) :**
   - `POST /api/chat/steer` avec `{"stream_id": "...", "message": "Arrête cette recherche et concentre-toi sur le fichier database.py"}`
 - **Répondre à une demande d'approbation :**
@@ -502,7 +502,7 @@ data: {
 - **Répondre à une clarification :**
   - `POST /api/clarify/respond` avec `{"session_id": "...", "answer": "Option sélectionnée"}`
 - **Lire une réponse à voix haute (mode vocal de l'app) :**
-  - `POST /api/tts` avec `{"text": "..."}` : synthèse avec les réglages `tts:` et le `.env` du profil actif (cookie `hermes_profile`), dans un processus séparé. Texte coupé à 4000 caractères.
+  - `POST /api/voice/speak` avec `{"text": "..."}` (anciennement `POST /api/tts`, route reprise par la WebUI amont ; l'app retombe sur l'ancienne route si la nouvelle répond 404) : synthèse avec les réglages `tts:` et le `.env` du profil actif (cookie `hermes_profile`), dans un processus séparé. Texte coupé à 4000 caractères.
   - Réponse `200` : `{"path": "<chemin absolu du fichier audio>"}`, à récupérer par `GET /api/media?path=...`.
   - Erreurs : `400` texte vide, `502` échec du fournisseur TTS (`{"error": "..."}`).
 

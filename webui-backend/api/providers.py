@@ -7,11 +7,16 @@ multi-provider support).
 
 from __future__ import annotations
 
+import atexit
 import base64
+import copy
 import hashlib
+import http.client
 import json
 import logging
+import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -33,18 +38,39 @@ except ImportError:  # pragma: no cover - exercised only where fcntl is unavaila
 from api.config import (
     _PROVIDER_DISPLAY,
     _PROVIDER_MODELS,
+    _canonicalise_provider_id,
+    _coerce_provider_cost_budget,
+    _configured_model_ids,
+    _custom_provider_entries,
     _custom_provider_slug_from_name,
+    _is_native_custom_provider_key,
+    _resolve_configured_provider_id,
+    _resolve_custom_record_key,
     _get_label_for_model,
     _models_from_live_provider_ids,
+    _pool_entry_payloads,
     _read_live_provider_model_ids,
     _read_visible_codex_cache_model_ids,
     _save_yaml_config_file,
+    _thread_local_env_value,
     get_config,
     invalidate_models_cache,
     reload_config,
 )
+from api.plugin_providers import (
+    effective_provider_display_name,
+    effective_provider_env_var,
+    is_plugin_model_provider,
+    plugin_model_provider_ids,
+    plugin_model_provider_is_oauth,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _provider_env_var_for(provider_id: str) -> str | None:
+    """Resolve the API-key env var for a provider (static table + plugin profiles)."""
+    return effective_provider_env_var(provider_id, _PROVIDER_ENV_VAR)
 
 
 def _custom_provider_name_matches(provider_id: str, name: object) -> bool:
@@ -60,10 +86,18 @@ def _custom_provider_name_matches(provider_id: str, name: object) -> bool:
     return pid in candidates
 
 _OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key"
+_OPENCODE_GO_QUOTA_URL = "https://opencode.ai/zen/go/v1/usage"
+_COMMANDCODE_API_URL = "https://api.commandcode.ai"
 _PROVIDER_QUOTA_TIMEOUT_SECONDS = 3.0
+_PROVIDER_QUOTA_MAX_BYTES = 256 * 1024
+# Providers whose limits come from a bearer-authenticated usage API. The agent's
+# commandcode-anthropic profile shares COMMANDCODE_API_KEY and the billing account.
+_USAGE_API_QUOTA_PROVIDERS = frozenset({"opencode-go", "commandcode", "commandcode-anthropic"})
 _ACCOUNT_USAGE_SUBPROCESS_TIMEOUT_SECONDS = 35.0
 _ACCOUNT_USAGE_CACHE_TTL_SECONDS = 45.0
+_PROVIDERS_CACHE_TTL_SECONDS = 30.0
 _ACCOUNT_USAGE_CACHE_MAX_ENTRIES = 64
+_ACCOUNT_USAGE_WORKER_IDLE_SECONDS = 5 * 60
 _ACCOUNT_USAGE_PROVIDERS = frozenset({"openai-codex", "anthropic"})
 
 # Upper bound on simultaneous profile-isolated quota probe subprocesses.
@@ -118,6 +152,13 @@ _account_usage_probe_semaphore: threading.BoundedSemaphore | None = None
 # represented as non-None snapshots and remain cacheable.
 _account_usage_status_cache: dict[tuple[str, str, str], tuple[float, Any]] = {}
 _account_usage_status_cache_lock = threading.Lock()
+_providers_cache: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_providers_cache_lock = threading.Lock()
+_account_usage_worker_pool: dict[str, list["_AccountUsageProbeWorker"]] = {}
+_account_usage_worker_pool_lock = threading.Lock()
+
+# Per-home worker pool configuration for probe tail-latency reduction (#3787)
+_ACCOUNT_USAGE_WORKERS_PER_HOME = 2
 
 
 def _get_account_usage_probe_semaphore() -> threading.BoundedSemaphore:
@@ -135,7 +176,7 @@ def _get_account_usage_probe_semaphore() -> threading.BoundedSemaphore:
 # code (_ACCOUNT_USAGE_PARENT_DEATHSIG_BOOTSTRAP) also covers the grandchild
 # fork inside the child, but this preexec_fn handles the direct child-process
 # case.  Returns None on non-POSIX or when prctl is unavailable so that
-# subprocess.run() works on Windows/macOS without changes.
+# subprocess startup works on Windows/macOS without changes.
 def _account_usage_preexec_fn() -> None:
     try:
         import ctypes
@@ -148,6 +189,7 @@ def _account_usage_preexec_fn() -> None:
 _ACCOUNT_USAGE_SUBPROCESS_CODE = r"""
 import base64
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -182,6 +224,11 @@ def _snapshot_payload(snapshot):
             "used_percent": getattr(window, "used_percent", None),
             "reset_at": _iso(getattr(window, "reset_at", None)),
             "detail": getattr(window, "detail", None),
+            "limit_window_seconds": _number(getattr(window, "limit_window_seconds", None)),
+            # Whether the Agent reported a length at all, so the parent can tell a missing
+            # length (eligible for a nominal one) from a rejected one (stays untimed).
+            "limit_window_seconds_reported": getattr(window, "limit_window_seconds", None) is not None,
+            "scope": str(getattr(window, "scope", "") or "").strip().lower() or "account",
         })
     payload = {
         "provider": str(getattr(snapshot, "provider", "") or ""),
@@ -281,10 +328,14 @@ def _codex_usage_headers(access_token):
     }
     auth_claim = _jwt_claims(access_token).get("https://api.openai.com/auth")
     account_id = None
+    residency = None
     if isinstance(auth_claim, dict):
         account_id = auth_claim.get("chatgpt_account_id")
+        residency = auth_claim.get("chatgpt_data_residency") or auth_claim.get("chatgpt_compute_residency")
     if isinstance(account_id, str) and account_id.strip():
         headers["ChatGPT-Account-ID"] = account_id.strip()
+    if isinstance(residency, str) and residency.strip():
+        headers["x-openai-internal-codex-residency"] = residency.strip()
     return headers
 
 
@@ -309,18 +360,22 @@ def _codex_snapshot_from_usage_payload(payload):
     if not isinstance(rate_limit, dict):
         rate_limit = {}
     windows = []
-    for key, label in (("primary_window", "Session"), ("secondary_window", "Weekly")):
+    for key, fallback in (("primary_window", "Session"), ("secondary_window", "Weekly")):
         window = rate_limit.get(key)
         if not isinstance(window, dict):
             continue
         used = _number(window.get("used_percent"))
         if used is None:
             continue
+        seconds = window.get("limit_window_seconds")
+        numeric = isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+        label = {18000: "Session", 604800: "Weekly"}.get(int(seconds), fallback) if numeric else fallback
         windows.append(SimpleNamespace(
             label=label,
             used_percent=float(used),
             reset_at=_parse_dt(window.get("reset_at")),
             detail=None,
+            limit_window_seconds=_number(window.get("limit_window_seconds")),
         ))
 
     details = []
@@ -361,6 +416,7 @@ def _snapshot_windows_payload(snapshot):
             "remaining_percent": remaining_percent,
             "reset_at": _iso(getattr(window, "reset_at", None)),
             "detail": getattr(window, "detail", None),
+            "limit_window_seconds": _number(getattr(window, "limit_window_seconds", None)),
         })
     return windows
 
@@ -398,6 +454,19 @@ def _entry_exhausted_ttl_seconds(error_code):
     code = str(error_code or "").strip()
     if code == "401":
         return 5 * 60
+    if code == "402":
+        # #6626: keep WebUI's eligibility decision tied to the installed
+        # runtime contract. The runtime routes 402 via
+        # credential_pool._exhausted_ttl() (120s when the new
+        # EXHAUSTED_TTL_402_SECONDS is present, 1h fallback otherwise).
+        # Hard-coding 120s here would let display/probe code mark an entry
+        # usable before CredentialPool.select() is willing to lease it on
+        # mixed-version installations.
+        try:
+            from agent.credential_pool import _exhausted_ttl as _runtime_exhausted_ttl
+            return _runtime_exhausted_ttl(int(code))
+        except Exception:
+            return 60 * 60
     return 60 * 60
 
 
@@ -447,6 +516,78 @@ def _fetch_codex_entry_snapshot(entry):
     return _codex_snapshot_from_usage_payload(payload), True, None
 
 
+def _fetch_codex_singleton_snapshot(api_key=None):
+    try:
+        from agent.account_usage import _resolve_codex_usage_credentials
+
+        access_token, base_url, account_id = _resolve_codex_usage_credentials(None, api_key)
+        headers = _codex_usage_headers(access_token)
+        if account_id:
+            headers["ChatGPT-Account-ID"] = str(account_id).strip()
+        request = urllib_request.Request(
+            _resolve_codex_usage_url(base_url),
+            headers=headers,
+        )
+        with urllib_request.urlopen(request, timeout=_CODEX_POOL_USAGE_TIMEOUT_SECONDS) as response:
+            payload = json.loads(response.read().decode("utf-8") or "{}")
+        return _codex_snapshot_from_usage_payload(payload)
+    except Exception:
+        return None
+
+
+def _codex_durations_ready(payload):
+    windows = payload.get("windows") if isinstance(payload, dict) else None
+    return bool(windows) and all(window.get("limit_window_seconds") is not None for window in windows)
+
+
+def _apply_codex_duration_source(payload, raw_payload, same_response=False):
+    if not isinstance(raw_payload, dict):
+        return payload
+    if not isinstance(payload, dict):
+        return raw_payload
+    # Two windows can share a label (86400s and 18000s both read "Session").
+    # The same response joins by position, guarded by label; a separate probe
+    # joins only on a label that is unique on both sides.
+    def _label(window):
+        return str(window.get("label") or "").strip().lower()
+
+    raw_windows = list(raw_payload.get("windows") or ())
+    raw_labels = [_label(w) for w in raw_windows]
+    windows = list(payload.get("windows") or ())
+    labels = [_label(w) for w in windows]
+    for index, window in enumerate(windows):
+        if window.get("limit_window_seconds") is not None or not labels[index]:
+            continue
+        if same_response:
+            if index >= len(raw_windows) or raw_labels[index] != labels[index]:
+                continue
+            raw_window = raw_windows[index]
+        else:
+            if labels.count(labels[index]) != 1 or raw_labels.count(labels[index]) != 1:
+                continue
+            raw_window = raw_windows[raw_labels.index(labels[index])]
+        window["limit_window_seconds"] = raw_window.get("limit_window_seconds")
+    return payload
+
+
+def _codex_singleton_payload(snapshot, api_key=None):
+    payload = _snapshot_payload(snapshot)
+    if _codex_durations_ready(payload):
+        return payload
+    # Older Agent windows omit duration: backfill snapshot.raw first, then make
+    # an extra usage request only if a window duration is still missing.
+    raw_body = getattr(snapshot, "raw", None)
+    if isinstance(raw_body, dict):
+        payload = _apply_codex_duration_source(
+            payload, _snapshot_payload(_codex_snapshot_from_usage_payload(raw_body)), same_response=True
+        )
+        if _codex_durations_ready(payload):
+            return payload
+    return _apply_codex_duration_source(
+        payload, _snapshot_payload(_fetch_codex_singleton_snapshot(api_key))
+    )
+
+
 def _best_remaining_by_window(rows):
     best = {}
     for row in rows:
@@ -460,20 +601,27 @@ def _best_remaining_by_window(rows):
             remaining = _number(window.get("remaining_percent"))
             if not window_label or remaining is None:
                 continue
+            limit_window_seconds = _number(window.get("limit_window_seconds"))
+            window_key = (
+                ("duration", limit_window_seconds)
+                if limit_window_seconds is not None
+                else ("label", window_label.lower())
+            )
             candidate = {
                 "label": window_label,
                 "remaining_percent": remaining,
                 "used_percent": window.get("used_percent"),
                 "reset_at": window.get("reset_at"),
                 "detail": window.get("detail"),
+                "limit_window_seconds": limit_window_seconds,
                 "credential_label": label,
             }
-            current = best.get(window_label.lower())
+            current = best.get(window_key)
             # The normalized Codex account-limit payload currently exposes
             # percentages, not absolute request/token capacity. If absolute
             # remaining capacity becomes available, prefer it here.
             if current is None or float(remaining) > float(current.get("remaining_percent") or -1):
-                best[window_label.lower()] = candidate
+                best[window_key] = candidate
     return list(best.values())
 
 
@@ -529,6 +677,7 @@ def _codex_pool_snapshot(entries, rows, queried):
             used_percent=window.get("used_percent"),
             reset_at=window.get("reset_at"),
             detail="Best of " + str(len(available_rows)) + " available credentials",
+            limit_window_seconds=window.get("limit_window_seconds"),
         )
         for window in best_windows
     )
@@ -616,18 +765,52 @@ def _fetch_codex_account_usage_from_pool():
         return None
 
 
-provider = sys.argv[1]
-api_key = sys.argv[2] or None
-try:
-    snapshot = fetch_account_usage(provider, api_key=api_key)
-except Exception:
-    snapshot = None
-if str(provider or "").strip().lower() == "openai-codex":
-    pool_snapshot = _fetch_codex_account_usage_from_pool()
-    if isinstance(getattr(pool_snapshot, "pool", None), dict):
-        snapshot = pool_snapshot
-print(json.dumps(_snapshot_payload(snapshot)))
+def _fetch_snapshot(provider, api_key, env_var=None):
+    previous = os.environ.get(env_var) if env_var else None
+    had_previous = bool(env_var and env_var in os.environ)
+    if env_var and api_key:
+        os.environ[env_var] = api_key
+    try:
+        try:
+            snapshot = fetch_account_usage(provider, api_key=api_key)
+        except Exception:
+            snapshot = None
+        if str(provider or "").strip().lower() == "openai-codex":
+            pool_snapshot = _fetch_codex_account_usage_from_pool()
+            if isinstance(getattr(pool_snapshot, "pool", None), dict):
+                snapshot = pool_snapshot
+            else:
+                return _codex_singleton_payload(snapshot, api_key)
+        return _snapshot_payload(snapshot)
+    finally:
+        if env_var and api_key:
+            if had_previous:
+                os.environ[env_var] = previous
+            else:
+                os.environ.pop(env_var, None)
+
+
+def _run_worker():
+    for raw_line in sys.stdin:
+        try:
+            request = json.loads(raw_line)
+            provider = request.get("provider")
+            api_key = request.get("api_key") or None
+            env_var = request.get("env_var") or None
+            payload = _fetch_snapshot(provider, api_key, env_var=env_var)
+        except Exception:
+            payload = None
+        print(json.dumps(payload), flush=True)
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--worker":
+    _run_worker()
+else:
+    provider = sys.argv[1]
+    api_key = sys.argv[2] or None
+    print(json.dumps(_fetch_snapshot(provider, api_key)), flush=True)
 """
+
 
 # SECTION: Provider ↔ env var mapping
 
@@ -648,6 +831,7 @@ _PROVIDER_ENV_VAR: dict[str, str] = {
     "mistralai": "MISTRAL_API_KEY",
     "x-ai": "XAI_API_KEY",
     "xiaomi": "XIAOMI_API_KEY",
+    "neuralwatt": "NEURALWATT_API_KEY",
     "opencode-zen": "OPENCODE_ZEN_API_KEY",
     "opencode-go": "OPENCODE_GO_API_KEY",
     # NOTE: bare "ollama" (local) deliberately omitted — local Ollama is keyless
@@ -682,7 +866,27 @@ _PROVIDER_ENV_VAR_ALIASES: dict[str, tuple[str, ...]] = {
     # #1500 — agent runtime reads LM_API_KEY (canonical), but WebUI builds
     # ≤ v0.50.272 wrote LMSTUDIO_API_KEY into .env.  Keep reading both.
     "lmstudio": ("LMSTUDIO_API_KEY",),
+    # #3145 — provider detection treats OPENCODE_API_KEY as enabling both
+    # OpenCode Zen and OpenCode Go. The runtime-facing lookup must read the same
+    # shared bridge key after the provider-specific slot, otherwise Settings can
+    # show the groups as configured while chat fails the no-key path.
+    "opencode-zen": ("OPENCODE_API_KEY",),
+    "opencode-go": ("OPENCODE_API_KEY",),
 }
+
+_SELF_HOSTED_PROVIDER_IDS = frozenset({"ollama", "lmstudio"})
+
+
+def _provider_credential_env_vars() -> tuple[str, ...]:
+    names = {name for name in _PROVIDER_ENV_VAR.values() if name}
+    for aliases in _PROVIDER_ENV_VAR_ALIASES.values():
+        for alias in aliases or ():
+            if alias:
+                names.add(alias)
+    return tuple(sorted(names))
+
+
+_PROVIDER_CREDENTIAL_ENV_VARS = _provider_credential_env_vars()
 
 # Providers that use OAuth or token flows — their credentials are managed
 # through the Hermes CLI, not via API keys.  The WebUI cannot set these.
@@ -695,7 +899,205 @@ _OAUTH_PROVIDERS = frozenset({
     "xai-oauth",
 })
 
-# SECTION: Helper functions
+
+def _entry_value(entry, *names):
+    for name in names:
+        try:
+            value = getattr(entry, name)
+        except Exception:
+            value = None
+        if value in (None, ""):
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    return None
+
+
+def _parse_dt(value):
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        except Exception:
+            return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _iso(value):
+    if value in (None, ""):
+        return None
+    if hasattr(value, "isoformat"):
+        text = value.isoformat()
+        return text.replace("+00:00", "Z")
+    text = str(value).strip()
+    return text or None
+
+
+def _entry_exhausted_ttl_seconds(error_code):
+    code = str(error_code or "").strip()
+    if code == "401":
+        return 5 * 60
+    if code == "402":
+        # #6626: keep WebUI's eligibility decision tied to the installed
+        # runtime contract. The runtime routes 402 via
+        # credential_pool._exhausted_ttl() (120s when the new
+        # EXHAUSTED_TTL_402_SECONDS is present, 1h fallback otherwise).
+        # Hard-coding 120s here would let display/probe code mark an entry
+        # usable before CredentialPool.select() is willing to lease it on
+        # mixed-version installations.
+        try:
+            from agent.credential_pool import _exhausted_ttl as _runtime_exhausted_ttl
+            return _runtime_exhausted_ttl(int(code))
+        except Exception:
+            return 60 * 60
+    return 60 * 60
+
+
+def _entry_pool_exhausted_until(entry):
+    if str(_entry_value(entry, "last_status") or "").strip().lower() != "exhausted":
+        return None
+    reset_at = _parse_dt(getattr(entry, "last_error_reset_at", None))
+    if reset_at is not None:
+        return reset_at
+    status_at = _parse_dt(getattr(entry, "last_status_at", None))
+    if status_at is None:
+        return None
+    return status_at + timedelta(seconds=_entry_exhausted_ttl_seconds(_entry_value(entry, "last_error_code")))
+
+
+def _entry_is_pool_exhausted(entry):
+    exhausted_until = _entry_pool_exhausted_until(entry)
+    return exhausted_until is not None and datetime.now(timezone.utc) < exhausted_until
+
+
+def _safe_entry_label(entry, index):
+    label = _entry_value(entry, "label", "source") or ""
+    if not label:
+        label = "Credential " + str(index)
+    label = " ".join(str(label).split())
+    if len(label) > 64:
+        label = label[:61].rstrip() + "..."
+    return label
+
+
+def _entry_pool_retry_after(entry):
+    return _iso(_entry_pool_exhausted_until(entry))
+
+
+def _entry_pool_exhausted_reason(entry):
+    code = _entry_value(entry, "last_error_code")
+    reset_at = _entry_pool_retry_after(entry)
+    reason = "Credential pool marked this credential exhausted"
+    if code:
+        reason += " after provider status " + code
+    if reset_at:
+        reason += "; retry after " + reset_at
+    return reason + "."
+
+
+def _local_pool_snapshot(provider):
+    """Probe-free pool snapshot from local auth.json entries.
+
+    Returns a SimpleNamespace compatible with _serialize_account_usage_snapshot,
+    or None if the provider has no pool or no entries.
+    """
+    try:
+        entries = [SimpleNamespace(**payload) for payload in _pool_entry_payloads(provider)]
+    except Exception:
+        return None
+    if not entries:
+        return None
+
+    rows = []
+    available_count = 0
+    exhausted_count = 0
+    dead_count = 0
+    for index, entry in enumerate(entries, start=1):
+        label = _safe_entry_label(entry, index)
+        entry_status = str(_entry_value(entry, "last_status") or "").strip().lower()
+        if entry_status == "dead":
+            dead_count += 1
+            rows.append({
+                "label": label,
+                "status": "dead",
+                "plan": None,
+                "windows": [],
+                "details": [],
+                "unavailable_reason": "Credential permanently revoked or invalid.",
+                "retry_after": None,
+                "fetched_at": None,
+            })
+        elif _entry_is_pool_exhausted(entry):
+            exhausted_count += 1
+            rows.append({
+                "label": label,
+                "status": "exhausted",
+                "plan": None,
+                "windows": [],
+                "details": [],
+                "unavailable_reason": _entry_pool_exhausted_reason(entry),
+                "retry_after": _entry_pool_retry_after(entry),
+                "fetched_at": None,
+            })
+        else:
+            available_count += 1
+            rows.append({
+                "label": label,
+                "status": "available",
+                "plan": None,
+                "windows": [],
+                "details": [],
+                "unavailable_reason": None,
+                "retry_after": None,
+                "fetched_at": None,
+            })
+
+    if not rows:
+        return None
+
+    total = available_count + exhausted_count + dead_count
+    pool_dict = {
+        "total_credentials": total,
+        "queried_credentials": 0,
+        "available_credentials": available_count,
+        "exhausted_credentials": exhausted_count,
+        "dead_credentials": dead_count,
+        "failed_credentials": 0,
+        "plans": [],
+        "next_reset_at": None,
+        "best_remaining_by_window": [],
+        "credentials": rows,
+    }
+
+    details = [str(available_count) + "/" + str(total) + " credentials available"]
+    if exhausted_count:
+        details.append(str(exhausted_count) + " exhausted")
+    if dead_count:
+        details.append(str(dead_count) + " dead")
+
+    return SimpleNamespace(
+        provider=provider,
+        source="local_pool",
+        title="Credential pool",
+        plan=None,
+        windows=(),
+        details=tuple(details),
+        available=available_count > 0,
+        unavailable_reason=None if available_count > 0 else "All pool credentials are unavailable.",
+        fetched_at=datetime.now(timezone.utc),
+        pool=pool_dict,
+    )
 
 
 def _get_hermes_home() -> Path:
@@ -705,6 +1107,74 @@ def _get_hermes_home() -> Path:
         return get_active_hermes_home()
     except ImportError:
         return Path.home() / ".hermes"
+
+
+def _providers_file_mtime_ns(path: Path) -> int:
+    """Best-effort file mtime for providers-cache invalidation."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _providers_config_fingerprint(cfg: Any) -> str:
+    """Stable fingerprint for config fields that shape the Providers response."""
+    try:
+        return hashlib.sha256(
+            json.dumps(cfg, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+    except Exception:
+        return repr(cfg)
+
+
+def _providers_cache_key(cfg: Any) -> tuple[Any, ...]:
+    """Return a profile-scoped cache key for ``get_providers()`` (#6010).
+
+    The endpoint reads provider state from the active Hermes home plus the
+    current config.  Include the home path and the two files users commonly
+    mutate from Settings so a short TTL never crosses profile boundaries or
+    masks immediate credential/config changes.
+    """
+    home = _get_hermes_home()
+    try:
+        home_key = str(home.resolve())
+    except OSError:
+        home_key = str(home)
+    return (
+        home_key,
+        _providers_file_mtime_ns(home / ".env"),
+        _providers_file_mtime_ns(home / "config.yaml"),
+        _providers_config_fingerprint(cfg),
+    )
+
+
+def _get_cached_providers(cache_key: tuple[Any, ...]) -> dict[str, Any] | None:
+    now = time.monotonic()
+    with _providers_cache_lock:
+        cached = _providers_cache.get(cache_key)
+        if cached is None:
+            return None
+        ts, payload = cached
+        if now - ts >= _PROVIDERS_CACHE_TTL_SECONDS:
+            _providers_cache.pop(cache_key, None)
+            return None
+        return copy.deepcopy(payload)
+
+
+def _store_cached_providers(cache_key: tuple[Any, ...], payload: dict[str, Any]) -> dict[str, Any]:
+    with _providers_cache_lock:
+        # Single-entry by design: /api/providers is cacheable only for the
+        # active profile/config snapshot, so clear older snapshots to avoid
+        # retaining unbounded provider metadata across profile switches.
+        _providers_cache.clear()
+        _providers_cache[cache_key] = (time.monotonic(), copy.deepcopy(payload))
+    return payload
+
+
+def invalidate_providers_cache() -> None:
+    """Clear cached ``GET /api/providers`` responses."""
+    with _providers_cache_lock:
+        _providers_cache.clear()
 
 
 def _load_env_file(env_path: Path) -> dict[str, str]:
@@ -776,15 +1246,15 @@ def _provider_has_shadowed_codex_oauth_value(provider_id: str) -> bool:
     if (provider_id or "").strip().lower() != "openai":
         return False
     values: list[object] = []
-    env_var = _PROVIDER_ENV_VAR.get(provider_id)
+    env_var = _provider_env_var_for(provider_id)
     if env_var:
         env_path = _get_hermes_home() / ".env"
         env_values = _load_env_file(env_path)
         values.append(env_values.get(env_var))
-        values.append(os.getenv(env_var))
+        values.append(_thread_local_env_value(env_var))
         for alias in _PROVIDER_ENV_VAR_ALIASES.get(provider_id, ()) or ():
             values.append(env_values.get(alias))
-            values.append(os.getenv(alias))
+            values.append(_thread_local_env_value(alias))
 
     cfg = get_config()
     model_cfg = cfg.get("model", {})
@@ -792,18 +1262,18 @@ def _provider_has_shadowed_codex_oauth_value(provider_id: str) -> bool:
         active_provider = str(model_cfg.get("provider") or "").strip().lower()
         if active_provider == provider_id:
             values.append(model_cfg.get("api_key"))
-    providers_cfg = cfg.get("providers", {})
+    providers_cfg = cfg.get("providers") or {}
     if isinstance(providers_cfg, dict):
         provider_cfg = providers_cfg.get(provider_id, {})
         if isinstance(provider_cfg, dict):
             values.append(provider_cfg.get("api_key"))
-    custom_providers = cfg.get("custom_providers", [])
+    custom_providers = _custom_provider_entries(cfg)
     if isinstance(custom_providers, list):
         for cp in custom_providers:
             if isinstance(cp, dict) and _custom_provider_name_matches(provider_id, cp.get("name")):
                 cp_key = cp.get("api_key")
                 if isinstance(cp_key, str) and cp_key.startswith("${") and cp_key.endswith("}"):
-                    values.append(os.getenv(cp_key[2:-1]))
+                    values.append(_thread_local_env_value(cp_key[2:-1]))
                 else:
                     values.append(cp_key)
     return any(_looks_like_codex_oauth_token(str(value or "")) for value in values)
@@ -924,14 +1394,16 @@ def _provider_has_key(provider_id: str) -> bool:
     4. ``config.yaml → providers.<id>.api_key``
     5. ``config.yaml → custom_providers[].api_key`` (for custom providers)
     """
-    env_var = _PROVIDER_ENV_VAR.get(provider_id)
+    if provider_id.startswith("custom:"):
+        return _get_provider_api_key(provider_id) is not None
+    env_var = _provider_env_var_for(provider_id)
     if env_var:
         env_path = _get_hermes_home() / ".env"
         env_values = _load_env_file(env_path)
         env_file_value = env_values.get(env_var)
         if _provider_value_counts_as_api_key(provider_id, env_file_value):
             return True
-        env_value = os.getenv(env_var)
+        env_value = _thread_local_env_value(env_var)
         if _provider_value_counts_as_api_key(provider_id, env_value):
             return True
         # Fall back to legacy env-var aliases (e.g. lmstudio's pre-#1500
@@ -940,8 +1412,21 @@ def _provider_has_key(provider_id: str) -> bool:
         for alias in _PROVIDER_ENV_VAR_ALIASES.get(provider_id, ()) or ():
             if _provider_value_counts_as_api_key(provider_id, env_values.get(alias)):
                 return True
-            if _provider_value_counts_as_api_key(provider_id, os.getenv(alias)):
+            if _provider_value_counts_as_api_key(provider_id, _thread_local_env_value(alias)):
                 return True
+    # Check credential pool — covers custom providers registered via
+    # `hermes auth add` which store keys in auth.json (not config.yaml).
+    # Must be outside the `if env_var:` block above: custom providers
+    # (custom:bothub, etc.) have no env var, so that block is skipped.
+    # Uses the cached _has_explicit_pool_credentials helper which also
+    # filters gh-cli / GITHUB_TOKEN ambient entries so copilot doesn't
+    # appear just because `gh` is installed.
+    try:
+        from api.config import _has_explicit_pool_credentials
+        if _has_explicit_pool_credentials(provider_id):
+            return True
+    except ImportError:
+        pass
 
     cfg = get_config()
     # Check model.api_key — only match if this provider is the active one.
@@ -954,19 +1439,20 @@ def _provider_has_key(provider_id: str) -> bool:
             if _provider_value_counts_as_api_key(provider_id, model_cfg.get("api_key")):
                 return True
     # Check providers.<id>.api_key
-    providers_cfg = cfg.get("providers", {})
+    providers_cfg = cfg.get("providers") or {}
     if isinstance(providers_cfg, dict):
         provider_cfg = providers_cfg.get(provider_id, {})
         if isinstance(provider_cfg, dict) and str(provider_cfg.get("api_key") or "").strip():
             if _provider_value_counts_as_api_key(provider_id, provider_cfg.get("api_key")):
                 return True
     # Check custom_providers
-    custom_providers = cfg.get("custom_providers", [])
+    custom_providers = _custom_provider_entries(cfg)
     if isinstance(custom_providers, list):
         for cp in custom_providers:
             if isinstance(cp, dict):
                 if _custom_provider_name_matches(provider_id, cp.get("name")):
-                    if _provider_value_counts_as_api_key(provider_id, cp.get("api_key")):
+                    key = _resolve_custom_record_key(cp.get("api_key"), cp.get("key_env"), provider_id)
+                    if _provider_value_counts_as_api_key(provider_id, key):
                         return True
     return False
 
@@ -974,21 +1460,48 @@ def _provider_has_key(provider_id: str) -> bool:
 def _get_provider_api_key(provider_id: str) -> str | None:
     """Return a configured provider API key without exposing it to callers."""
     provider_id = (provider_id or "").strip().lower()
-    env_var = _PROVIDER_ENV_VAR.get(provider_id)
+    if provider_id.startswith("custom:"):
+        from api.config import (
+            _select_custom_provider_record, _unique_custom_provider_entry,
+            _custom_provider_slug_key, _custom_provider_identity_disabled,
+        )
+
+        cfg = get_config()
+        if _custom_provider_identity_disabled(provider_id, cfg):
+            return None
+        entry, _source, _exact, _status = _select_custom_provider_record(
+            provider_id, _custom_provider_slug_key(provider_id), cfg,
+        )
+        if entry is None:
+            entry = _unique_custom_provider_entry(
+                _custom_provider_entries(cfg), _custom_provider_slug_key(provider_id),
+            )
+        if entry is not None:
+            key = _resolve_custom_record_key(entry.get("api_key"), entry.get("key_env"), provider_id)
+            if key:
+                return key
+        # No presentation row does not rule out an explicitly owned pool key.
+        for pooled in _pool_entry_payloads(provider_id):
+            if not _pool_entry_currently_unusable(pooled):
+                key = str(pooled.get("runtime_api_key") or pooled.get("agent_key") or pooled.get("access_token") or "").strip()
+                if key:
+                    return key
+        return None
+    env_var = _provider_env_var_for(provider_id)
     if env_var:
         env_path = _get_hermes_home() / ".env"
         env_values = _load_env_file(env_path)
         env_file_value = env_values.get(env_var)
         if _provider_value_counts_as_api_key(provider_id, env_file_value):
             return str(env_file_value).strip() or None
-        env_value = os.getenv(env_var)
+        env_value = _thread_local_env_value(env_var)
         if _provider_value_counts_as_api_key(provider_id, env_value):
             return str(env_value).strip() or None
         for alias in _PROVIDER_ENV_VAR_ALIASES.get(provider_id, ()) or ():
             alias_file_value = env_values.get(alias)
             if _provider_value_counts_as_api_key(provider_id, alias_file_value):
                 return str(alias_file_value).strip() or None
-            alias_value = os.getenv(alias)
+            alias_value = _thread_local_env_value(alias)
             if _provider_value_counts_as_api_key(provider_id, alias_value):
                 return str(alias_value).strip() or None
 
@@ -1000,7 +1513,7 @@ def _get_provider_api_key(provider_id: str) -> str | None:
         if model_key and active_provider == provider_id and _provider_value_counts_as_api_key(provider_id, model_key):
             return model_key
 
-    providers_cfg = cfg.get("providers", {})
+    providers_cfg = cfg.get("providers") or {}
     if isinstance(providers_cfg, dict):
         provider_cfg = providers_cfg.get(provider_id, {})
         if isinstance(provider_cfg, dict):
@@ -1008,18 +1521,137 @@ def _get_provider_api_key(provider_id: str) -> str | None:
             if _provider_value_counts_as_api_key(provider_id, provider_key):
                 return provider_key
 
-    custom_providers = cfg.get("custom_providers", [])
+    custom_providers = _custom_provider_entries(cfg)
     if isinstance(custom_providers, list):
         for cp in custom_providers:
             if not isinstance(cp, dict):
                 continue
             if _custom_provider_name_matches(provider_id, cp.get("name")):
-                cp_key = str(cp.get("api_key") or "").strip()
-                if cp_key.startswith("${") and cp_key.endswith("}"):
-                    return os.getenv(cp_key[2:-1], "").strip() or None
+                cp_key = _resolve_custom_record_key(cp.get("api_key"), cp.get("key_env"), provider_id)
                 if _provider_value_counts_as_api_key(provider_id, cp_key):
                     return cp_key
+    # Fallback: try credential pool (e.g. bothub key stored via auth.json)
+    for entry in _pool_entry_payloads(provider_id):
+        status = str(entry.get("last_status") or "").strip().lower()
+        if status == "dead":
+            continue
+        if status == "exhausted":
+            ns = SimpleNamespace(**entry)
+            if _entry_is_pool_exhausted(ns):
+                continue
+        key = str(
+            entry.get("runtime_api_key")
+            or entry.get("agent_key")
+            or entry.get("access_token")
+            or ""
+        ).strip()
+        if key:
+            return key
     return None
+
+
+def provider_has_usable_credential(provider_id: str, *, refresh: bool = False) -> bool:
+    """Return True when a provider has a currently usable configured credential."""
+    provider = str(provider_id or "").strip().lower()
+    if not provider:
+        return False
+    if refresh:
+        try:
+            from api.config import invalidate_credential_pool_cache
+
+            invalidate_credential_pool_cache(provider)
+        except Exception:
+            logger.debug("Failed to refresh credential pool before provider availability check", exc_info=True)
+    return _get_provider_api_key(provider) is not None
+
+
+def provider_has_usable_pool_credential(provider_id: str, *, refresh: bool = False) -> bool:
+    """Return True only when the provider's credential-pool lane has a usable entry."""
+    provider = str(provider_id or "").strip().lower()
+    if not provider:
+        return False
+    if refresh:
+        try:
+            from api.config import invalidate_credential_pool_cache
+
+            invalidate_credential_pool_cache(provider)
+        except Exception:
+            logger.debug("Failed to refresh credential pool before pool availability check", exc_info=True)
+    for entry in _pool_entry_payloads(provider):
+        status = str(entry.get("last_status") or "").strip().lower()
+        if status == "dead":
+            continue
+        if status == "exhausted":
+            ns = SimpleNamespace(**entry)
+            if _entry_is_pool_exhausted(ns):
+                continue
+        key = str(
+            entry.get("runtime_api_key")
+            or entry.get("agent_key")
+            or entry.get("access_token")
+            or ""
+        ).strip()
+        if key:
+            return True
+    return False
+
+
+def _credential_secret_fingerprint(secret: str) -> str:
+    value = str(secret or "").strip()
+    if not value:
+        return ""
+    return hashlib.sha256(value.encode("utf-8", "ignore")).hexdigest()[:16]
+
+
+def _entry_secret_fingerprint(entry: dict) -> str:
+    value = str(entry.get("secret_fingerprint") or "").strip().lower()
+    if value.startswith("sha256:"):
+        value = value[len("sha256:"):]
+    if not value:
+        return ""
+    if all(ch in "0123456789abcdef" for ch in value):
+        return value[:16]
+    return ""
+
+
+def _pool_entry_currently_unusable(entry: dict) -> bool:
+    status = str(entry.get("last_status") or "").strip().lower()
+    if status == "dead":
+        return True
+    if status == "exhausted":
+        ns = SimpleNamespace(**entry)
+        return _entry_is_pool_exhausted(ns)
+    return False
+
+
+def provider_has_process_wakeup_recovery_credential(provider_id: str, *, refresh: bool = False) -> bool:
+    """Return True when a paused credential-pool wakeup lane can safely retry."""
+    provider = str(provider_id or "").strip().lower()
+    if not provider:
+        return False
+    if provider_has_usable_pool_credential(provider, refresh=refresh):
+        return True
+    configured_key = _get_provider_api_key(provider)
+    if not configured_key:
+        return False
+    configured_fingerprint = _credential_secret_fingerprint(configured_key)
+    if not configured_fingerprint:
+        return False
+    has_unusable_pool_entry = False
+    has_unknown_unusable_pool_entry = False
+    for entry in _pool_entry_payloads(provider):
+        entry_fingerprint = _entry_secret_fingerprint(entry)
+        if not _pool_entry_currently_unusable(entry):
+            if entry_fingerprint and entry_fingerprint == configured_fingerprint:
+                return True
+            continue
+        has_unusable_pool_entry = True
+        if not entry_fingerprint:
+            has_unknown_unusable_pool_entry = True
+            continue
+        if entry_fingerprint == configured_fingerprint:
+            return False
+    return has_unusable_pool_entry and not has_unknown_unusable_pool_entry
 
 
 def _active_provider_id() -> str | None:
@@ -1034,13 +1666,20 @@ def _active_provider_id() -> str | None:
 def _quota_number(value: Any) -> int | float | None:
     if isinstance(value, bool) or value is None:
         return None
-    if isinstance(value, (int, float)):
-        return value
+    # Remote quota APIs are untrusted: NaN/Infinity (json.loads accepts them) and
+    # integers beyond float range are not measurements; they would leak as $nan,
+    # break strict JSON, or raise OverflowError in the percentage math.
+    if isinstance(value, int):
+        return value if abs(value) <= sys.float_info.max else None
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
     try:
         text = str(value).strip()
         if not text:
             return None
         number = float(text)
+        if not math.isfinite(number):
+            return None
         return int(number) if number.is_integer() else number
     except (TypeError, ValueError):
         return None
@@ -1058,24 +1697,222 @@ def _sanitize_openrouter_quota(payload: Any) -> dict[str, int | float | None]:
     }
 
 
+# One short word: no digits, spaces or punctuation, so it cannot carry a token.
+_QUOTA_STATUS_RE = re.compile(r"[A-Za-z_]{1,16}")
+
+
+def _usage_api_reset_at(value: Any) -> str | None:
+    """Reset time from an untrusted usage API: numeric epochs and ISO-8601 strings only.
+
+    Free text is dropped rather than passed through, so a response cannot echo
+    arbitrary content (or the bearer key) into the quota payload.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)
+        except ValueError:
+            return None
+        return text
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return _isoformat_utc(value)
+
+
+def _usage_api_status_detail(value: Any) -> str | None:
+    """A short status word from an untrusted usage API, humanized ("rate_limited" ->
+    "Rate limited"), or None. A healthy "ok" is not worth a line on the card."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not _QUOTA_STATUS_RE.fullmatch(text) or text.lower() == "ok":
+        return None
+    return text.replace("_", " ").strip().capitalize() or None
+
+
+def _quota_money(value: int | float) -> str | None:
+    """"$12.50", or None for an amount too large to be a balance: a finite 1e308 would
+    otherwise print hundreds of digits into the card."""
+    amount = float(value)
+    return f"${amount:.2f}" if abs(amount) < 1e12 else None
+
+
+def _quota_window(payload: Any, label: str) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    used = _quota_number(payload.get("used", payload.get("used_amount")))
+    limit = _quota_number(payload.get("limit", payload.get("limit_amount", payload.get("cap"))))
+    if used is None or limit is None or float(used) < 0 or float(limit) <= 0:
+        return None
+    used_percent = max(0.0, min(100.0, float(used) / float(limit) * 100.0))
+    used_money, limit_money = _quota_money(used), _quota_money(limit)
+    return {
+        "label": label,
+        "used_percent": used_percent,
+        "remaining_percent": 100.0 - used_percent,
+        "reset_at": _usage_api_reset_at(payload.get("reset_at", payload.get("resetAt"))),
+        "detail": f"{used_money} used of {limit_money}" if used_money and limit_money else None,
+    }
+
+
+def _sanitize_opencode_go_quota(payload: Any) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    quota = payload.get("quota", payload.get("data", payload.get("usage", payload)))
+    if not isinstance(quota, dict):
+        return None
+    # OpenCode documents the rolling window as five hours. The durations let the composer chip's
+    # fixed quota_chip_window choices (shortest / longest) order these windows; the API omits them.
+    # Monthly is nominal (30 days): it only has to sort after weekly.
+    specs = (("rolling", "5-hour", 5 * 3600), ("weekly", "Weekly", 7 * 86400), ("monthly", "Monthly", 30 * 86400))
+    windows = []
+    for key, label, seconds in specs:
+        raw = quota.get(key)
+        if not isinstance(raw, dict):
+            continue
+        percent = _quota_number(raw.get("percent"))
+        if percent is None or float(percent) < 0:
+            continue
+        used_percent = max(0.0, min(100.0, float(percent)))
+        windows.append({
+            "label": label, "used_percent": used_percent,
+            "remaining_percent": 100.0 - used_percent,
+            "reset_at": _usage_api_reset_at(raw.get("resetsAt")),
+            "detail": _usage_api_status_detail(raw.get("status")),
+            "limit_window_seconds": seconds,
+        })
+    if not windows:
+        return None
+    return {
+        "provider": "opencode-go", "source": "usage_api",
+        # Neither usage API reports a plan tier; the card already names the provider.
+        "title": "OpenCode Go limits", "plan": None,
+        "windows": windows, "details": [], "available": True,
+        "unavailable_reason": None, "fetched_at": None,
+    }
+
+
+def _sanitize_commandcode_quota(payload: Any) -> dict[str, Any] | None:
+    if not isinstance(payload, dict) or not isinstance(payload.get("windowLimits"), dict):
+        return None
+    windows = []
+    # Durations as for OpenCode Go: the API names the windows but omits their length.
+    for key, label, seconds in (("fiveHour", "5-hour", 5 * 3600), ("weekly", "Weekly", 7 * 86400)):
+        window = _quota_window(payload["windowLimits"].get(key), label)
+        if window:
+            window["limit_window_seconds"] = seconds
+            windows.append(window)
+    if not windows:
+        return None
+    credits = payload.get("credits") if isinstance(payload.get("credits"), dict) else {}
+    # No credit field at all is an unknown balance, not a zero one.
+    balances = [
+        number for number in (
+            _quota_number(credits.get(key)) for key in ("monthlyCredits", "purchasedCredits", "freeCredits")
+        ) if number is not None
+    ]
+    remaining = sum(max(0.0, float(number)) for number in balances)
+    # Each credit field is finite, but their sum can still overflow to inf.
+    remaining_money = _quota_money(remaining) if balances else None
+    details = [f"Credits remaining: {remaining_money}"] if remaining_money else []
+    return {
+        "provider": "commandcode", "source": "usage_api",
+        "title": "CommandCode limits", "plan": None,
+        "windows": windows, "details": details,
+        "available": True, "unavailable_reason": None, "fetched_at": None,
+    }
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects: urllib replays the Authorization header to the new
+    location, including another host. The 30x then surfaces as an HTTPError."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_BEARER_QUOTA_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _usage_api_quota_schema_recognized(provider: str, payload: Any) -> bool:
+    """True when the body is the provider's quota document, even with no usable window.
+
+    Tells "the account answered and nothing in it is usable" apart from an error
+    envelope or an unknown shape, which says nothing about the account.
+    """
+    if not isinstance(payload, dict):
+        return False
+    if provider == "opencode-go":
+        quota = payload.get("quota", payload.get("data", payload.get("usage", payload)))
+        return isinstance(quota, dict) and any(
+            isinstance(quota.get(key), dict) for key in ("rolling", "weekly", "monthly")
+        )
+    limits = payload.get("windowLimits")
+    return isinstance(limits, dict) and any(isinstance(limits.get(key), dict) for key in ("fiveHour", "weekly"))
+
+
+def _fetch_bearer_quota(url: str, api_key: str) -> Any:
+    req = urllib.request.Request(
+        url, headers={
+            "Authorization": f"Bearer {api_key}", "Accept": "application/json",
+            # OpenCode's WAF rejects urllib's default identity; this is the
+            # same proven header used by the existing quota cron job.
+            "User-Agent": "curl/8.5.0",
+        },
+    )
+    with _BEARER_QUOTA_OPENER.open(req, timeout=_PROVIDER_QUOTA_TIMEOUT_SECONDS) as resp:
+        raw = resp.read(_PROVIDER_QUOTA_MAX_BYTES + 1)
+    if len(raw) > _PROVIDER_QUOTA_MAX_BYTES:
+        raise ValueError("quota response too large")
+    return json.loads(raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw)
+
+
 def _isoformat_utc(value: Any) -> str | None:
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
         dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            # float() of an oversized int raises OverflowError too, so convert inside the guard.
+            number = float(value)
+            seconds = number / 1000.0 if abs(number) >= 1_000_000_000_000 else number
+            return datetime.fromtimestamp(seconds, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        except (OverflowError, OSError, ValueError):
+            return None
     text = str(value).strip()
     return text or None
+
+
+# Anthropic's usage API names its windows but reports no length, so the composer chip's
+# shortest / longest choices could not order them. These nominal lengths cover only the
+# Agent's own labels for Anthropic (agent/account_usage.py) and apply only when a window
+# reports no length at all, so a length the Agent reports later always wins, and a length it
+# reports but that is invalid stays untimed. Any other label stays untimed too and keeps the
+# chip's most-constrained fallback.
+_ANTHROPIC_NOMINAL_WINDOW_SECONDS = {
+    "Current session": 5 * 3600,
+    "Current week": 7 * 86400,
+    "Opus week": 7 * 86400,
+    "Sonnet week": 7 * 86400,
+}
 
 
 def _serialize_account_usage_snapshot(snapshot: Any) -> dict[str, Any] | None:
     if snapshot is None:
         return None
+    provider = str(getattr(snapshot, "provider", "") or "").strip().lower()
+    nominal_seconds = _ANTHROPIC_NOMINAL_WINDOW_SECONDS if provider == "anthropic" else {}
     windows: list[dict[str, Any]] = []
     for window in getattr(snapshot, "windows", ()) or ():
         label = str(getattr(window, "label", "") or "").strip()
         if not label:
             continue
+        raw_seconds = getattr(window, "limit_window_seconds", None)
+        limit_window_seconds = _quota_number(raw_seconds)
+        # Windows rebuilt from the probe worker carry whether a length was reported.
+        reported = getattr(window, "limit_window_seconds_reported", raw_seconds is not None)
+        if limit_window_seconds is None and not reported:
+            limit_window_seconds = nominal_seconds.get(label)
         used_percent = _quota_number(getattr(window, "used_percent", None))
         remaining_percent = None
         if used_percent is not None:
@@ -1086,6 +1923,10 @@ def _serialize_account_usage_snapshot(snapshot: Any) -> dict[str, Any] | None:
             "remaining_percent": remaining_percent,
             "reset_at": _isoformat_utc(getattr(window, "reset_at", None)),
             "detail": str(getattr(window, "detail", "") or "").strip() or None,
+            "limit_window_seconds": limit_window_seconds,
+            # "model" windows cap one model family, not the account; older
+            # Agents carry no scope, which means account.
+            "scope": str(getattr(window, "scope", "") or "").strip().lower() or "account",
         })
 
     details = [
@@ -1120,6 +1961,24 @@ def _agent_fetch_account_usage(provider: str, *, base_url: str | None = None, ap
 
 def _account_usage_subprocess_env(home: Path, provider: str, api_key: str | None) -> dict[str, str]:
     env = dict(os.environ)
+    try:
+        from api.config import _thread_ctx
+    except Exception:
+        _thread_ctx = None
+    if bool(getattr(_thread_ctx, "block_process_env_fallback", False)):
+        # Rely on the centralized profile scrub set (api.profiles), which unions
+        # the WebUI provider env vars + the agent auth registry + the non-registry
+        # agent credential fallback (CUSTOM_API_KEY, AWS/Bedrock family). Falling
+        # back to the WebUI-only set keeps the probe fail-closed if that import
+        # fails. (#3961 — don't leave a partial local AWS set here.)
+        _strip = set(_PROVIDER_CREDENTIAL_ENV_VARS)
+        try:
+            from api.profiles import _profile_secret_env_names, get_active_hermes_home
+            _strip.update(_profile_secret_env_names(get_active_hermes_home()))
+        except Exception:
+            _strip.update({"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"})
+        for env_name in _strip:
+            env.pop(env_name, None)
     env["HERMES_HOME"] = str(Path(home))
 
     # Profile .env values should affect only the child quota probe, not the
@@ -1130,7 +1989,7 @@ def _account_usage_subprocess_env(home: Path, provider: str, api_key: str | None
         if value:
             env[key] = value
 
-    env_var = _PROVIDER_ENV_VAR.get((provider or "").strip().lower())
+    env_var = _provider_env_var_for((provider or "").strip().lower())
     if env_var and api_key:
         env[env_var] = api_key
 
@@ -1158,6 +2017,9 @@ def _account_usage_payload_to_snapshot(payload: Any) -> Any:
             used_percent=window.get("used_percent"),
             reset_at=window.get("reset_at"),
             detail=window.get("detail"),
+            limit_window_seconds=window.get("limit_window_seconds"),
+            limit_window_seconds_reported=window.get("limit_window_seconds_reported") is True,
+            scope=window.get("scope"),
         )
         for window in (payload.get("windows") or ())
         if isinstance(window, dict)
@@ -1174,6 +2036,306 @@ def _account_usage_payload_to_snapshot(payload: Any) -> Any:
         fetched_at=payload.get("fetched_at"),
         pool=payload.get("pool") if isinstance(payload.get("pool"), dict) else None,
     )
+
+
+class _AccountUsageProbeWorker:
+    def __init__(self, home: Path):
+        self.home = Path(home)
+        self.last_used = time.monotonic()
+        self._lock = threading.RLock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._closed = False
+
+    def close(self) -> None:
+        with self._lock:
+            proc = self._proc
+            self._proc = None
+            self._closed = True
+        self._close_process(proc)
+
+    @staticmethod
+    def _close_process(proc: subprocess.Popen[str] | None) -> None:
+        if proc is None:
+            return
+        for stream_name in ("stdin", "stdout"):
+            stream = getattr(proc, stream_name, None)
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1.0)
+                except Exception:
+                    proc.kill()
+        except Exception:
+            pass
+
+    def fetch(self, provider: str, *, api_key: str | None = None) -> Any:
+        if not self._lock.acquire(blocking=False):
+            return _fetch_account_usage_once_for_home(provider, self.home, api_key=api_key)
+        try:
+            return self._fetch_locked(provider, api_key=api_key)
+        finally:
+            self._lock.release()
+
+    def _fetch_locked(self, provider: str, *, api_key: str | None = None) -> Any:
+        self.last_used = time.monotonic()
+        proc = self._ensure_process(provider)
+        if proc is None or proc.stdin is None or proc.stdout is None:
+            return None
+
+        request = json.dumps({
+            "provider": provider,
+            "api_key": api_key or "",
+            "env_var": _provider_env_var_for((provider or "").strip().lower()),
+        }) + "\n"
+        result: dict[str, Any] = {}
+
+        def round_trip() -> None:
+            try:
+                proc.stdin.write(request)
+                proc.stdin.flush()
+                result["line"] = proc.stdout.readline()
+            except Exception as exc:
+                result["error"] = exc
+
+        thread = threading.Thread(target=round_trip, daemon=True)
+        thread.start()
+        thread.join(_ACCOUNT_USAGE_SUBPROCESS_TIMEOUT_SECONDS)
+        self.last_used = time.monotonic()
+        if thread.is_alive():
+            self.close()
+            thread.join(timeout=1.0)
+            logger.debug("Account usage worker for %s timed out", provider)
+            return None
+        if result.get("error") is not None:
+            exc = result["error"]
+            self.close()
+            logger.debug(
+                "Account usage worker for %s failed",
+                provider,
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
+            return None
+
+        line = str(result.get("line") or "").strip()
+        if not line:
+            self.close()
+            logger.debug("Account usage worker for %s exited before responding", provider)
+            return None
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            self.close()
+            logger.debug("Account usage worker for %s returned invalid JSON", provider)
+            return None
+        return _account_usage_payload_to_snapshot(payload)
+
+    def _ensure_process(self, provider: str) -> subprocess.Popen[str] | None:
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        old_proc = self._proc
+        self._proc = None
+        self._close_process(old_proc)
+        try:
+            from api.config import PYTHON_EXE
+        except Exception:
+            PYTHON_EXE = sys.executable or "python3"
+
+        kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.DEVNULL,
+            "text": True,
+            "bufsize": 1,
+        }
+        if hasattr(os, "fork"):  # POSIX
+            kwargs["preexec_fn"] = _account_usage_preexec_fn
+
+        try:
+            self._proc = subprocess.Popen(
+                [
+                    PYTHON_EXE,
+                    "-c",
+                    _ACCOUNT_USAGE_PARENT_DEATHSIG_BOOTSTRAP + _ACCOUNT_USAGE_SUBPROCESS_CODE,
+                    "--worker",
+                ],
+                env=_account_usage_subprocess_env(self.home, provider, None),
+                **kwargs,
+            )
+            self._closed = False
+        except Exception:
+            self._proc = None
+            logger.debug("Account usage worker for %s failed to launch", provider, exc_info=True)
+        return self._proc
+
+
+def _launch_account_usage_worker_process(
+    home: Path,
+    provider: str,
+    *,
+    stdin: Any = subprocess.PIPE,
+    stdout: Any = subprocess.PIPE,
+) -> subprocess.Popen[str] | None:
+    try:
+        from api.config import PYTHON_EXE
+    except Exception:
+        PYTHON_EXE = sys.executable or "python3"
+
+    kwargs: dict[str, Any] = {
+        "stdin": stdin,
+        "stdout": stdout,
+        "stderr": subprocess.DEVNULL,
+        "text": True,
+        "bufsize": 1,
+    }
+    if hasattr(os, "fork"):  # POSIX
+        kwargs["preexec_fn"] = _account_usage_preexec_fn
+
+    try:
+        return subprocess.Popen(
+            [
+                PYTHON_EXE,
+                "-c",
+                _ACCOUNT_USAGE_PARENT_DEATHSIG_BOOTSTRAP + _ACCOUNT_USAGE_SUBPROCESS_CODE,
+                "--worker",
+            ],
+            env=_account_usage_subprocess_env(home, provider, None),
+            **kwargs,
+        )
+    except Exception:
+        logger.debug("Account usage worker for %s failed to launch", provider, exc_info=True)
+        return None
+
+
+def _fetch_account_usage_once_for_home(provider: str, home: Path, *, api_key: str | None = None) -> Any:
+    proc = _launch_account_usage_worker_process(Path(home), provider)
+    if proc is None or proc.stdin is None or proc.stdout is None:
+        _AccountUsageProbeWorker._close_process(proc)
+        return None
+    request = json.dumps({
+        "provider": provider,
+        "api_key": api_key or "",
+        "env_var": _provider_env_var_for((provider or "").strip().lower()),
+    }) + "\n"
+    try:
+        stdout, _stderr = proc.communicate(request, timeout=_ACCOUNT_USAGE_SUBPROCESS_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        _AccountUsageProbeWorker._close_process(proc)
+        return None
+    except Exception:
+        _AccountUsageProbeWorker._close_process(proc)
+        return None
+    try:
+        line = str(stdout or "").splitlines()[0]
+        payload = json.loads(line.strip())
+    except json.JSONDecodeError:
+        return None
+    except IndexError:
+        return None
+    return _account_usage_payload_to_snapshot(payload)
+
+
+def _get_account_usage_probe_worker(home: Path) -> "_AccountUsageProbeWorker | None":
+    """Return a worker with its lock already held, or None if saturated.
+
+    The caller MUST release worker._lock after use (typically via try/finally).
+    Holding the lock across the handoff eliminates the TOCTOU window that would
+    let two concurrent probes both observe the same worker as free.
+    """
+    key = str(Path(home))
+    stale: list[_AccountUsageProbeWorker] = []
+    claimed: _AccountUsageProbeWorker | None = None
+    with _account_usage_worker_pool_lock:
+        existing_workers = _account_usage_worker_pool.get(key)
+        workers: list[_AccountUsageProbeWorker]
+        if not existing_workers:
+            workers = [_AccountUsageProbeWorker(Path(home)) for _ in range(_ACCOUNT_USAGE_WORKERS_PER_HOME)]
+        else:
+            stale = [worker for worker in existing_workers if worker._closed]
+            workers = [worker for worker in existing_workers if not worker._closed]
+            while len(workers) < _ACCOUNT_USAGE_WORKERS_PER_HOME:
+                workers.append(_AccountUsageProbeWorker(Path(home)))
+        _account_usage_worker_pool[key] = workers
+        for worker in workers:
+            if worker._lock.acquire(blocking=False):
+                claimed = worker
+                break
+    for worker in stale:
+        worker.close()
+    return claimed
+
+
+def _cleanup_account_usage_probe_workers(
+    *,
+    now: float | None = None,
+    idle_seconds: float = _ACCOUNT_USAGE_WORKER_IDLE_SECONDS,
+) -> None:
+    cutoff = time.monotonic() if now is None else now
+    stale: list[tuple[str, _AccountUsageProbeWorker]] = []
+    with _account_usage_worker_pool_lock:
+        for key, workers in list(_account_usage_worker_pool.items()):
+            for worker in workers:
+                if worker._lock.acquire(blocking=False):
+                    try:
+                        proc = worker._proc
+                        is_dead = worker._closed or (proc is not None and proc.poll() is not None)
+                        if is_dead or cutoff - worker.last_used >= idle_seconds:
+                            stale.append((key, worker))
+                    finally:
+                        worker._lock.release()
+            remaining_workers = [w for w in workers if not any(k == key and w == sw for k, sw in stale)]
+            if not remaining_workers:
+                _account_usage_worker_pool.pop(key, None)
+            else:
+                # Replenish to N so partial cleanup doesn't permanently shrink the pool
+                while len(remaining_workers) < _ACCOUNT_USAGE_WORKERS_PER_HOME:
+                    remaining_workers.append(_AccountUsageProbeWorker(Path(key)))
+                _account_usage_worker_pool[key] = remaining_workers
+    for _key, worker in stale:
+        worker.close()
+
+
+def _close_account_usage_probe_workers() -> None:
+    with _account_usage_worker_pool_lock:
+        workers = [w for wlist in _account_usage_worker_pool.values() for w in wlist]
+        _account_usage_worker_pool.clear()
+    _close_account_usage_probe_worker_list(workers)
+
+
+def _close_account_usage_probe_worker_list(workers: list[_AccountUsageProbeWorker]) -> None:
+    for worker in workers:
+        worker.close()
+
+
+def _close_account_usage_probe_workers_async(*, provider_id: str | None = None) -> None:
+    with _account_usage_worker_pool_lock:
+        if provider_id:
+            active_home = str(_get_hermes_home())
+            workers_to_close = []
+            for key, wlist in list(_account_usage_worker_pool.items()):
+                if key == active_home:
+                    workers_to_close.extend(wlist)
+                    _account_usage_worker_pool.pop(key, None)
+        else:
+            workers_to_close = [w for wlist in _account_usage_worker_pool.values() for w in wlist]
+            _account_usage_worker_pool.clear()
+    if not workers_to_close:
+        return
+    thread = threading.Thread(
+        target=_close_account_usage_probe_worker_list,
+        args=(workers_to_close,),
+        daemon=True,
+        name="account-usage-worker-close",
+    )
+    thread.start()
+
+
+atexit.register(_close_account_usage_probe_workers)
 
 
 def _account_usage_cache_key(provider: str, home: Path, api_key: str | None) -> tuple[str, str, str]:
@@ -1201,10 +2363,11 @@ def invalidate_account_usage_status_cache(provider_id: str | None = None) -> Non
     with _account_usage_status_cache_lock:
         if not normalized:
             _account_usage_status_cache.clear()
-            return
-        for key in list(_account_usage_status_cache):
-            if key[0] == normalized:
-                _account_usage_status_cache.pop(key, None)
+        else:
+            for key in list(_account_usage_status_cache):
+                if key[0] == normalized:
+                    _account_usage_status_cache.pop(key, None)
+    _close_account_usage_probe_workers_async(provider_id=normalized or None)
 
 
 def _set_cached_account_usage(
@@ -1236,51 +2399,17 @@ def _set_cached_account_usage(
 
 def _agent_fetch_account_usage_for_home(provider: str, home: Path, *, api_key: str | None = None) -> Any:
     try:
-        from api.config import PYTHON_EXE
+        _cleanup_account_usage_probe_workers()
+        worker = _get_account_usage_probe_worker(home)
+        if worker is not None:
+            try:
+                return worker._fetch_locked(provider, api_key=api_key)
+            finally:
+                worker._lock.release()
+        return _fetch_account_usage_once_for_home(provider, home, api_key=api_key)
     except Exception:
-        PYTHON_EXE = sys.executable or "python3"
-
-    try:
-        # On POSIX (Linux/macOS), wire parent-death signal so the child dies
-        # cleanly if the WebUI parent terminates.  preexec_fn is not safe on
-        # Windows, where OS-level process-tree cleanup handles child orphans.
-        kwargs: dict[str, Any] = {
-            "stdin": subprocess.DEVNULL,
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.PIPE,
-            "text": True,
-            "timeout": _ACCOUNT_USAGE_SUBPROCESS_TIMEOUT_SECONDS,
-            "check": False,
-        }
-        if hasattr(os, "fork"):  # POSIX
-            kwargs["preexec_fn"] = _account_usage_preexec_fn
-
-        proc = subprocess.run(
-            [
-                PYTHON_EXE, "-c",
-                _ACCOUNT_USAGE_PARENT_DEATHSIG_BOOTSTRAP + _ACCOUNT_USAGE_SUBPROCESS_CODE,
-                provider,
-                api_key or "",
-            ],
-            env=_account_usage_subprocess_env(home, provider, api_key),
-            **kwargs,
-        )
-    except subprocess.TimeoutExpired:
-        logger.debug("Account usage probe for %s timed out", provider)
+        logger.debug("Account usage probe for %s failed", provider, exc_info=True)
         return None
-    except Exception:
-        logger.debug("Account usage probe for %s failed to launch", provider, exc_info=True)
-        return None
-
-    if proc.returncode != 0:
-        logger.debug("Account usage probe for %s exited with status %s", provider, proc.returncode)
-        return None
-    try:
-        payload = json.loads((proc.stdout or "").strip() or "null")
-    except json.JSONDecodeError:
-        logger.debug("Account usage probe for %s returned invalid JSON", provider)
-        return None
-    return _account_usage_payload_to_snapshot(payload)
 
 
 def _fetch_account_usage_with_profile_context(provider: str, *, refresh: bool = False) -> Any:
@@ -1291,8 +2420,7 @@ def _fetch_account_usage_with_profile_context(provider: str, *, refresh: bool = 
     memory by spawning more than _MAX_CONCURRENT_ACCOUNT_USAGE_PROBES probe
     subprocesses simultaneously.  Each probe runs up to 35 s.
 
-    A warm worker-pool (reuse of persistent subprocess handles) is a natural
-    follow-up if this first slice proves insufficient in production.
+    Warm per-profile worker processes handle the actual probe requests.
     """
     home = _get_hermes_home()
     api_key = _get_provider_api_key(provider)
@@ -1372,82 +2500,175 @@ def get_provider_quota(provider_id: str | None = None, *, refresh: bool = False)
             "message": "No active provider is configured.",
         }
 
-    display_name = _PROVIDER_DISPLAY.get(provider, provider.replace("-", " ").title())
+    display_name = effective_provider_display_name(provider, _PROVIDER_DISPLAY)
     if provider in _ACCOUNT_USAGE_PROVIDERS:
         return _provider_account_usage_status(provider, display_name, refresh=refresh)
 
-    if provider != "openrouter":
-        detail = "OpenAI/Anthropic rate-limit headers are a follow-up once WebUI captures provider response metadata."
+    if provider == "openrouter":
+        api_key = _get_provider_api_key("openrouter")
+        if not api_key:
+            return {
+                "ok": False,
+                "provider": "openrouter",
+                "display_name": display_name,
+                "supported": True,
+                "status": "no_key",
+                "quota": None,
+                "message": "OpenRouter quota status needs an OPENROUTER_API_KEY configured on the server.",
+            }
+        req = urllib.request.Request(
+            _OPENROUTER_KEY_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=_PROVIDER_QUOTA_TIMEOUT_SECONDS) as resp:
+                raw = resp.read()
+            payload = json.loads(raw.decode("utf-8")) if isinstance(raw, (bytes, bytearray)) else json.loads(raw)
+            quota = _sanitize_openrouter_quota(payload)
+            return {
+                "ok": True,
+                "provider": "openrouter",
+                "display_name": display_name,
+                "supported": True,
+                "status": "available",
+                "label": "OpenRouter credits",
+                "quota": quota,
+                "message": "OpenRouter quota status loaded.",
+            }
+        except urllib.error.HTTPError as exc:
+            status = "invalid_key" if exc.code in (401, 403) else "unavailable"
+            message = (
+                "OpenRouter rejected the configured API key."
+                if status == "invalid_key"
+                else "OpenRouter quota status is temporarily unavailable."
+            )
+            return {
+                "ok": False,
+                "provider": "openrouter",
+                "display_name": display_name,
+                "supported": True,
+                "status": status,
+                "quota": None,
+                "message": message,
+            }
+        except (TimeoutError, urllib.error.URLError, json.JSONDecodeError, OSError, ValueError):
+            return {
+                "ok": False,
+                "provider": "openrouter",
+                "display_name": display_name,
+                "supported": True,
+                "status": "unavailable",
+                "quota": None,
+                "message": "OpenRouter quota status is temporarily unavailable.",
+            }
+
+    local_snapshot = _local_pool_snapshot(provider)
+    if provider in _USAGE_API_QUOTA_PROVIDERS:
+        api_key = _get_provider_api_key(provider)
+        if not api_key and provider == "commandcode-anthropic":
+            api_key = _get_provider_api_key("commandcode")
+        if not api_key and local_snapshot is None:
+            return {
+                "ok": False, "provider": provider, "display_name": display_name,
+                "supported": True, "status": "no_key", "quota": None,
+                "account_limits": None,
+                "message": f"{display_name} quota status needs a configured API key.",
+            }
+        # A definitive answer from the usage API (key rejected, or the provider's quota
+        # document with no usable window) is reported as such. Transient failures
+        # (network, timeout, non-401 HTTP errors, malformed or unrecognized body) say
+        # nothing about the account, so the credential-pool view below is the best
+        # information left.
+        status = "unavailable"
+        definitive = False
+        pool_limits = _serialize_account_usage_snapshot(local_snapshot)
+        if api_key:
+            url = _OPENCODE_GO_QUOTA_URL if provider == "opencode-go" else f"{_COMMANDCODE_API_URL}/alpha/billing/credits"
+            account_limits = None
+            try:
+                payload = _fetch_bearer_quota(url, api_key)
+                account_limits = _sanitize_opencode_go_quota(payload) if provider == "opencode-go" else _sanitize_commandcode_quota(payload)
+                definitive = not account_limits and _usage_api_quota_schema_recognized(provider, payload)
+            except urllib.error.HTTPError as exc:
+                # Only 401 means the key was rejected. 403 is also what a valid key
+                # without the subscription, or a WAF block, gets back.
+                if exc.code == 401:
+                    status, definitive = "invalid_key", True
+            except (
+                TimeoutError, urllib.error.URLError, http.client.HTTPException, json.JSONDecodeError,
+                OSError, ValueError, TypeError, OverflowError,
+                RecursionError,  # deeply nested JSON, in the parser or a sanitizer
+            ):
+                account_limits = None
+            if account_limits:
+                # The usage API reports one key's windows; keep the credential-pool
+                # breakdown next to them so pooled users still see every entry.
+                pool = (pool_limits or {}).get("pool")
+                if isinstance(pool, dict):
+                    account_limits["pool"] = pool
+                return {
+                    "ok": True, "provider": provider, "display_name": display_name,
+                    "supported": True, "status": "available", "quota": None,
+                    "account_limits": account_limits, "label": account_limits["title"],
+                    "message": f"{display_name} account limits loaded.",
+                }
+        if definitive or local_snapshot is None:
+            if status == "invalid_key":
+                # The key can come from .env, an alias variable or config.yaml, so point
+                # at the one place that edits it rather than name a variable. The message
+                # renders only on the quota card at the top of Settings → Providers, so
+                # point down to the provider's own card instead of naming the page it is on.
+                message = f"{display_name} rejected the configured API key. Update the key in the provider card below."
+            elif definitive:
+                message = f"{display_name} returned no usable quota windows."
+            else:
+                message = f"{display_name} quota status is temporarily unavailable."
+            return {
+                "ok": False, "provider": provider, "display_name": display_name,
+                "supported": True, "status": status, "quota": None,
+                # The pool breakdown, when there is one, stays next to the failure.
+                "account_limits": pool_limits,
+                "message": message,
+            }
+
+    if local_snapshot is not None:
+        account_limits = _serialize_account_usage_snapshot(local_snapshot)
+        if account_limits and account_limits.get("available"):
+            return {
+                "ok": True,
+                "provider": provider,
+                "display_name": display_name,
+                "supported": True,
+                "status": "available",
+                "label": account_limits.get("title") or "Credential pool",
+                "quota": None,
+                "account_limits": account_limits,
+                "message": f"{display_name} credential pool status loaded.",
+            }
         return {
             "ok": False,
             "provider": provider,
             "display_name": display_name,
-            "supported": False,
-            "status": "unsupported",
-            "quota": None,
-            "message": f"Quota status is not available for {display_name}. {detail}",
-        }
-
-    api_key = _get_provider_api_key("openrouter")
-    if not api_key:
-        return {
-            "ok": False,
-            "provider": "openrouter",
-            "display_name": display_name,
-            "supported": True,
-            "status": "no_key",
-            "quota": None,
-            "message": "OpenRouter quota status needs an OPENROUTER_API_KEY configured on the server.",
-        }
-
-    req = urllib.request.Request(
-        _OPENROUTER_KEY_URL,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Accept": "application/json",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=_PROVIDER_QUOTA_TIMEOUT_SECONDS) as resp:
-            raw = resp.read()
-        payload = json.loads(raw.decode("utf-8")) if isinstance(raw, (bytes, bytearray)) else json.loads(raw)
-        quota = _sanitize_openrouter_quota(payload)
-        return {
-            "ok": True,
-            "provider": "openrouter",
-            "display_name": display_name,
-            "supported": True,
-            "status": "available",
-            "label": "OpenRouter credits",
-            "quota": quota,
-            "message": "OpenRouter quota status loaded.",
-        }
-    except urllib.error.HTTPError as exc:
-        status = "invalid_key" if exc.code in (401, 403) else "unavailable"
-        message = (
-            "OpenRouter rejected the configured API key."
-            if status == "invalid_key"
-            else "OpenRouter quota status is temporarily unavailable."
-        )
-        return {
-            "ok": False,
-            "provider": "openrouter",
-            "display_name": display_name,
-            "supported": True,
-            "status": status,
-            "quota": None,
-            "message": message,
-        }
-    except (TimeoutError, urllib.error.URLError, json.JSONDecodeError, OSError, ValueError):
-        return {
-            "ok": False,
-            "provider": "openrouter",
-            "display_name": display_name,
             "supported": True,
             "status": "unavailable",
             "quota": None,
-            "message": "OpenRouter quota status is temporarily unavailable.",
+            "account_limits": account_limits,
+            "message": f"{display_name} credential pool: all credentials are unavailable.",
         }
+
+    detail = "OpenAI/Anthropic rate-limit headers are a follow-up once WebUI captures provider response metadata."
+    return {
+        "ok": False,
+        "provider": provider,
+        "display_name": display_name,
+        "supported": False,
+        "status": "unsupported",
+        "quota": None,
+        "message": f"Quota status is not available for {display_name}. {detail}",
+    }
 
 
 def _provider_is_oauth(provider_id: str) -> bool:
@@ -1460,6 +2681,16 @@ def _provider_is_oauth(provider_id: str) -> bool:
 _COST_SNAPSHOTS_DIR_NAME = "cost-snapshots"
 _COST_SNAPSHOT_MAX_DAYS = 365  # hard cap to prevent unbounded growth
 _COST_SNAPSHOT_LOCK = threading.Lock()
+
+
+def _get_provider_cost_budget() -> float | None:
+    """Return the user-configured monthly spend budget, or None if unset."""
+    try:
+        from api.config import load_settings
+        raw = load_settings().get("provider_cost_budget")
+        return _coerce_provider_cost_budget(raw)
+    except Exception:
+        return None
 
 
 def _cost_snapshots_dir() -> Path:
@@ -1681,6 +2912,7 @@ def get_provider_cost_history(provider_id: str | None = None, days: int = 7) -> 
         }
 
     display_name = _PROVIDER_DISPLAY.get("openrouter", "OpenRouter")
+    monthly_budget = _get_provider_cost_budget()
     api_key = _get_provider_api_key("openrouter")
     if not api_key:
         return {
@@ -1689,6 +2921,7 @@ def get_provider_cost_history(provider_id: str | None = None, days: int = 7) -> 
             "display_name": display_name,
             "supported": True,
             "status": "no_key",
+            "monthly_budget": monthly_budget,
             "message": "OpenRouter cost history needs an OPENROUTER_API_KEY configured on the server.",
         }
 
@@ -1709,6 +2942,7 @@ def get_provider_cost_history(provider_id: str | None = None, days: int = 7) -> 
             "snapshots": deltas,
             "limit": None,
             "label": None,
+            "monthly_budget": monthly_budget,
             "message": "OpenRouter cost history is temporarily unavailable. Showing last known data.",
         }
 
@@ -1730,6 +2964,7 @@ def get_provider_cost_history(provider_id: str | None = None, days: int = 7) -> 
         "snapshots": deltas,
         "limit": key_info.get("limit"),
         "label": key_info.get("label") or "OpenRouter credits",
+        "monthly_budget": monthly_budget,
         "message": "OpenRouter cost history loaded.",
     }
 
@@ -1749,24 +2984,60 @@ def get_providers() -> dict[str, Any]:
       ``config_yaml``, ``oauth``, ``none``)
     - ``models``: list of known model IDs for this provider
     """
-    providers = []
-
     # Collect all known provider IDs from multiple sources
     known_ids = set(_PROVIDER_DISPLAY.keys()) | set(_PROVIDER_MODELS.keys())
+    known_ids.update(plugin_model_provider_ids())
 
     # Also detect providers from config.yaml providers section
     cfg = get_config()
-    providers_cfg = cfg.get("providers", {})
+    cache_key = _providers_cache_key(cfg)
+    cached = _get_cached_providers(cache_key)
+    if cached is not None:
+        return cached
+
+    providers = []
+    providers_cfg = cfg.get("providers") or {}
     if isinstance(providers_cfg, dict):
-        known_ids.update(providers_cfg.keys())
+        known_ids.update(
+            key for key, value in providers_cfg.items()
+            if not _is_native_custom_provider_key(key)
+            or (isinstance(value, dict) and not value
+                and not str(key).strip().lower().startswith("custom:"))
+        )  # Empty bare settings remain keyless cards, never native authorities.
 
     # Add OAuth providers even if not in _PROVIDER_DISPLAY
     known_ids.update(_OAUTH_PROVIDERS)
 
     for pid in sorted(known_ids):
-        display_name = _PROVIDER_DISPLAY.get(pid, pid.replace("-", " ").title())
+        # Named custom cards come from the read view below, never the raw
+        # providers map (which may contain disabled or shadowed records).
+        if pid.startswith("custom:"):
+            continue
+        display_name = effective_provider_display_name(pid, _PROVIDER_DISPLAY)
         is_oauth = _provider_is_oauth(pid)
         has_key = _provider_has_key(pid)
+        plugin_auth_status: dict[str, Any] | None = None
+        if not has_key and is_plugin_model_provider(pid):
+            try:
+                from hermes_cli.auth import get_auth_status as _gas_plugin
+                _plugin_status = _gas_plugin(pid)
+                # OAuth-shaped plugins report configured=True once the profile is
+                # registered, even when nobody is signed in (#9105): only
+                # logged_in counts there, or needs_refresh (every token expired
+                # but the Agent can refresh one, so the account is usable).
+                # Other auth types keep configured.
+                if isinstance(_plugin_status, dict) and (
+                    _plugin_status.get("logged_in")
+                    or _plugin_status.get("needs_refresh")
+                    or (
+                        _plugin_status.get("configured")
+                        and not plugin_model_provider_is_oauth(pid)
+                    )
+                ):
+                    has_key = True
+                    plugin_auth_status = _plugin_status
+            except Exception:
+                logger.debug("Plugin provider auth check failed for %s", pid, exc_info=True)
 
         # Determine key source
         key_source = "none"
@@ -1798,13 +3069,13 @@ def get_providers() -> dict[str, Any]:
                 logger.debug("hermes_cli auth check failed for %s", pid, exc_info=True)
                 # keep has_key from _provider_has_key()
         elif has_key:
-            env_var = _PROVIDER_ENV_VAR.get(pid)
+            env_var = _provider_env_var_for(pid)
             if env_var:
                 env_path = _get_hermes_home() / ".env"
                 env_values = _load_env_file(env_path)
                 if _provider_value_counts_as_api_key(pid, env_values.get(env_var)):
                     key_source = "env_file"
-                elif _provider_value_counts_as_api_key(pid, os.getenv(env_var)):
+                elif _provider_value_counts_as_api_key(pid, _thread_local_env_value(env_var)):
                     key_source = "env_var"
                 else:
                     # Canonical name not set; check legacy aliases (e.g. lmstudio's
@@ -1817,24 +3088,34 @@ def get_providers() -> dict[str, Any]:
                             key_source = "env_file"
                             aliased = True
                             break
-                        if _provider_value_counts_as_api_key(pid, os.getenv(alias)):
+                        if _provider_value_counts_as_api_key(pid, _thread_local_env_value(alias)):
                             key_source = "env_var"
                             aliased = True
                             break
                     if not aliased:
-                        key_source = "config_yaml"
+                        _plugin_ks = (
+                            str(plugin_auth_status.get("key_source") or "").strip()
+                            if isinstance(plugin_auth_status, dict)
+                            else ""
+                        )
+                        key_source = _plugin_ks or "config_yaml"
             else:
-                key_source = "config_yaml"
-        elif pid not in _PROVIDER_ENV_VAR:
+                _plugin_ks = (
+                    str(plugin_auth_status.get("key_source") or "").strip()
+                    if isinstance(plugin_auth_status, dict)
+                    else ""
+                )
+                key_source = _plugin_ks or "config_yaml"
+        elif not _provider_env_var_for(pid):
             # Fallback: provider is not a known API-key provider and not in
             # the hardcoded _OAUTH_PROVIDERS set.  It may be a custom or
             # newly-added OAuth provider (e.g. Anthropic connected via OAuth).
             # Check live auth status so the Providers tab agrees with the
             # model picker (#1212).
             #
-            # IMPORTANT: we skip providers in _PROVIDER_ENV_VAR because they
-            # are pure API-key providers — calling get_auth_status() for every
-            # unconfigured API-key provider would add unnecessary latency
+            # IMPORTANT: we skip providers with a known API-key env var because
+            # they are pure API-key providers — calling get_auth_status() for
+            # every unconfigured API-key provider would add unnecessary latency
             # (network round-trip per provider) on the Settings page.
             # Validate pid looks like a real provider before probing
             import re as _re
@@ -1857,18 +3138,17 @@ def get_providers() -> dict[str, Any]:
         models = list(_PROVIDER_MODELS.get(pid, []))
         models_total = len(models)
         # OpenAI Codex account catalogs drift independently from WebUI releases.
-        # The model picker already prefers hermes_cli + Codex local cache for
-        # this provider (the agent's `provider_model_ids("openai-codex")` filters
-        # IDs with `supported_in_api: false`, but Codex CLI still surfaces some
-        # of those — notably `gpt-5.3-codex-spark` from #1680 — in its picker).
-        # Merge both sources here so the providers card matches the picker
-        # exactly. Static entries remain the offline fallback when live
-        # discovery and the local Codex cache are both unavailable. (#1807
-        # follow-up to v0.51.19 #1812.)
+        # The model picker combines hermes_cli discovery with visible local
+        # Codex cache entries. Merge both sources here so the providers card
+        # matches the picker. Static entries are the offline fallback when live
+        # discovery and the local cache are unavailable. (#1807 follow-up to
+        # v0.51.19 #1812.)
         if pid == "openai-codex":
             live_ids = _read_live_provider_model_ids("openai-codex")
+            live_id_set = set(live_ids)
             for mid in _read_visible_codex_cache_model_ids():
-                if mid not in live_ids:
+                if mid not in live_id_set:
+                    live_id_set.add(mid)
                     live_ids.append(mid)
             live_models = _models_from_live_provider_ids(pid, live_ids)
             if live_models:
@@ -1923,6 +3203,21 @@ def get_providers() -> dict[str, Any]:
                     models_total = len(models)
             except Exception:
                 logger.debug("Failed to load LM Studio models from hermes_cli")
+        if is_plugin_model_provider(pid):
+            try:
+                live_models = _models_from_live_provider_ids(
+                    pid,
+                    _read_live_provider_model_ids(pid),
+                )
+                if live_models:
+                    models = live_models
+                    models_total = len(models)
+            except Exception:
+                logger.debug(
+                    "Failed to load plugin model-provider catalog for %s",
+                    pid,
+                    exc_info=True,
+                )
         # Also include models from config.yaml providers section
         if isinstance(providers_cfg, dict):
             provider_cfg = providers_cfg.get(pid, {})
@@ -1940,11 +3235,21 @@ def get_providers() -> dict[str, Any]:
                 if pid != "nous":
                     models_total = len(models)
 
+        is_self_hosted = pid in _SELF_HOSTED_PROVIDER_IDS
+        try:
+            from api.config import _get_provider_base_url
+            provider_base_url = _get_provider_base_url(pid) if is_self_hosted else None
+        except Exception:
+            provider_base_url = None
+        _is_plugin = is_plugin_model_provider(pid)
         providers.append({
             "id": pid,
             "display_name": display_name,
             "has_key": has_key,
-            "configurable": not is_oauth and pid in _PROVIDER_ENV_VAR,
+            "configurable": not is_oauth and bool(_provider_env_var_for(pid)),
+            "is_self_hosted": is_self_hosted,
+            "base_url": provider_base_url,
+            "is_plugin_provider": _is_plugin,
             "is_oauth": is_oauth,
             "key_source": key_source,
             "auth_error": auth_error,
@@ -1960,7 +3265,7 @@ def get_providers() -> dict[str, Any]:
         })
 
     # Scan custom_providers from config.yaml (e.g. glmcode, timicc)
-    custom_providers_cfg = cfg.get("custom_providers", [])
+    custom_providers_cfg = _custom_provider_entries(cfg)
     if isinstance(custom_providers_cfg, list):
         for cp in custom_providers_cfg:
             if not isinstance(cp, dict) or not cp.get("name"):
@@ -1973,26 +3278,38 @@ def get_providers() -> dict[str, Any]:
                     cp_name,
                 )
                 continue
-            # Collect models from `models` list or `model` single
-            cp_models = []
-            if isinstance(cp.get("models"), list):
-                cp_models = [{"id": str(m), "label": str(m)} for m in cp["models"]]
-            elif cp.get("model"):
-                cp_models = [{"id": cp["model"], "label": cp["model"]}]
-            # Check for env var reference (${VAR_NAME} pattern)
-            cp_api_key = str(cp.get("api_key") or "")
-            cp_has_key = bool(cp_api_key.strip())
-            # Replace env var reference to check actual value
-            if cp_api_key.startswith("${") and cp_api_key.endswith("}"):
-                env_var = cp_api_key[2:-1]
-                cp_has_key = bool(os.getenv(env_var, "").strip())
+            # Build the model list using the same sticky-before-plural
+            # ordering as the model picker (api/config.py:7308-7314):
+            # the singular ``model`` field goes first, then unique IDs from
+            # the ``models`` catalog are appended via _configured_model_ids
+            # (which strips whitespace, drops empty IDs, and de-duplicates).
+            # This keeps the Providers card consistent with the picker.
+            cp_model_ids: list[str] = []
+            _singular_model = str(cp.get("model") or "").strip()
+            if _singular_model:
+                cp_model_ids.append(_singular_model)
+            for _mid in _configured_model_ids(cp.get("models")):
+                if _mid not in cp_model_ids:
+                    cp_model_ids.append(_mid)
+            cp_models = [{"id": mid, "label": mid} for mid in cp_model_ids]
+            cp_has_key = bool(_resolve_custom_record_key(cp.get("api_key"), cp.get("key_env"), cp_id))
+            # Fallback: check credential pool (key added via hermes auth add)
+            if not cp_has_key:
+                try:
+                    from api.config import _has_explicit_pool_credentials
+                    if _has_explicit_pool_credentials(cp_id):
+                        cp_has_key = True
+                except ImportError:
+                    pass
             providers.append({
                 "id": cp_id,
-                "display_name": cp_name,
+                "display_name": cp.get("display_name") or cp_name,
                 "has_key": cp_has_key,
                 "configurable": False,  # custom providers managed via config.yaml
+                "is_custom": True,
                 "key_source": "config_yaml" if cp_has_key else "none",
                 "models": cp_models,
+                "models_total": len(cp_models),
             })
 
     # Determine active provider
@@ -2000,11 +3317,42 @@ def get_providers() -> dict[str, Any]:
     model_cfg = cfg.get("model", {})
     if isinstance(model_cfg, dict):
         active_provider = model_cfg.get("provider")
+        # Bare custom stays the default lane, even beside custom:custom.
+        if active_provider and str(active_provider).strip().lower() != "custom":
+            # Existing card IDs own this display namespace (including plugins
+            # and empty bare settings); runtime aliases may use different IDs.
+            card_ids = {card["id"] for card in providers}
+            card_id = str(active_provider).strip().lower()
+            if card_id in card_ids:
+                active_provider = card_id
+            else:
+                # Match native identities BEFORE built-in underscore folding,
+                # using this request's snapshot rather than global cfg.
+                active_provider = _resolve_configured_provider_id(
+                    active_provider, cfg, resolve_alias=False,
+                )
+                card_id = _canonicalise_provider_id(active_provider)
+                if (card_id in card_ids
+                        and (card_id in _PROVIDER_DISPLAY or card_id in _PROVIDER_MODELS)):
+                    active_provider = card_id
 
-    return {
+    # Sort providers: active first, then custom:*, then has_key, then rest.
+    def _provider_sort_key(p):
+        pid = p.get("id") or ""
+        if pid == active_provider:
+            return (0, pid)
+        if pid.startswith("custom:"):
+            return (1, pid)
+        if p.get("has_key"):
+            return (2, pid)
+        return (3, pid)
+    providers.sort(key=_provider_sort_key)
+
+    result = {
         "providers": providers,
         "active_provider": active_provider,
     }
+    return _store_cached_providers(cache_key, result)
 
 
 def set_provider_key(provider_id: str, api_key: str | None) -> dict[str, Any]:
@@ -2027,11 +3375,11 @@ def set_provider_key(provider_id: str, api_key: str | None) -> dict[str, Any]:
                      f"Use `hermes model` in the terminal to configure it.",
         }
 
-    env_var = _PROVIDER_ENV_VAR.get(provider_id)
+    env_var = _provider_env_var_for(provider_id)
     if not env_var:
         return {
             "ok": False,
-            "error": f"Cannot configure API key for '{_PROVIDER_DISPLAY.get(provider_id, provider_id)}'. "
+            "error": f"Cannot configure API key for '{effective_provider_display_name(provider_id, _PROVIDER_DISPLAY)}'. "
                      f"This provider does not have a known env var mapping.",
         }
 
@@ -2056,6 +3404,8 @@ def set_provider_key(provider_id: str, api_key: str | None) -> dict[str, Any]:
     # Using invalidate_models_cache() instead of reload_config() to avoid
     # disrupting active streaming sessions that may be reading config.cfg.
     invalidate_models_cache()
+    invalidate_account_usage_status_cache(provider_id)
+    invalidate_providers_cache()
 
     return {
         "ok": True,
@@ -2114,9 +3464,23 @@ def _clean_provider_key_from_config(provider_id: str) -> None:
         return
 
     try:
-        import yaml as _yaml
+        from api import yaml_compat as _yaml
+        from api.profiles import expand_profile_config, get_active_hermes_home, profile_env_binding
 
         changed = False
+
+        # config.yaml keeps raw ``${VAR}`` references (#8032): compare provider
+        # IDENTITY as the active profile resolves it, but delete from (and save)
+        # the raw document so no secret is expanded to disk. The binding is the
+        # active profile's own env — root's explicitly, never the live process
+        # env a named-profile worker may be mirroring into — and is computed
+        # BEFORE the non-reentrant _cfg_lock, so resolving the profile can't
+        # contend for it; inside, expansion is a pure thread-local read.
+        _home = get_active_hermes_home()
+        _binding = profile_env_binding(_home)
+
+        def _resolved(value):
+            return expand_profile_config(_home, value, env=_binding)
 
         with _cfg_lock:
             raw = config_path.read_text(encoding="utf-8")
@@ -2125,17 +3489,21 @@ def _clean_provider_key_from_config(provider_id: str) -> None:
                 return
 
             # 1. Clean providers.<id>.api_key
-            providers_cfg = cfg.get("providers", {})
+            providers_cfg = cfg.get("providers") or {}
             if isinstance(providers_cfg, dict):
                 provider_cfg = providers_cfg.get(provider_id, {})
                 if isinstance(provider_cfg, dict) and provider_cfg.get("api_key"):
                     del provider_cfg["api_key"]
                     changed = True
+                    if not provider_cfg:
+                        del providers_cfg[provider_id]
+                        if not providers_cfg:
+                            del cfg["providers"]
 
             # 2. Clean model.api_key — only if this provider is the active one
             model_cfg = cfg.get("model", {})
             if isinstance(model_cfg, dict) and model_cfg.get("api_key"):
-                active_provider = model_cfg.get("provider")
+                active_provider = _resolved(model_cfg.get("provider"))
                 if active_provider and str(active_provider).strip().lower() == provider_id.lower():
                     del model_cfg["api_key"]
                     changed = True
@@ -2145,7 +3513,7 @@ def _clean_provider_key_from_config(provider_id: str) -> None:
             if isinstance(custom_providers, list):
                 for cp in custom_providers:
                     if isinstance(cp, dict):
-                        if _custom_provider_name_matches(provider_id, cp.get("name")):
+                        if _custom_provider_name_matches(provider_id, _resolved(cp.get("name"))):
                             if cp.get("api_key"):
                                 del cp["api_key"]
                                 changed = True
@@ -2158,6 +3526,7 @@ def _clean_provider_key_from_config(provider_id: str) -> None:
         # reload_config() also acquires _cfg_lock internally.
         if changed:
             reload_config()
+            invalidate_providers_cache()
     except Exception:
         logger.exception("Failed to clean provider key from config.yaml for %s", provider_id)
 

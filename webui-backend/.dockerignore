@@ -21,3 +21,4 @@ ENV/
 *.swo
 .idea/
 .vscode/
+/AGENTS.md
