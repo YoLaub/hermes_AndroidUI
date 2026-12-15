@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tdah_store import TdahStore
+from tdah_store import Op, TdahStore
 from tdah_tools import TOOLS, TdahError, TdahTools
 
 
@@ -37,7 +37,8 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
     assert names == {"tdah_add_capture", "tdah_update_capture", "tdah_create_item", "tdah_update_item",
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
                      "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
-                     "tdah_upsert_project", "tdah_list_projects"}
+                     "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
+                     "tdah_report_mission_status", "tdah_get_mission"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -421,3 +422,105 @@ def test_undoing_a_project_is_refused_while_a_later_change_depends_on_it(tools):
     call(tools, "tdah_upsert_project", id=created["id"], steps=[{"title": "Autre"}])
     assert error_of(tools, "tdah_undo", change_group_id=created["change_group_id"]).code == "TDAH_UNDO_REFUSED"
     assert [s["title"] for s in projects(tools)[0]["steps"]] == ["Autre"]
+
+
+# ── Missions (T-21) ──────────────────────────────────────────────────────────
+
+def new_mission(tools, **kw):
+    project_id = call(tools, "tdah_upsert_project", title="Lettre au bailleur", kind="digital",
+                      outcome="Une lettre prête à envoyer")["id"]
+    return call(tools, "tdah_create_mission", **{"project_id": project_id, "goal": "Rédiger la lettre",
+                                                 "limits": "Ne rien envoyer", **kw})
+
+
+def mission(tools, mission_id):
+    return call(tools, "tdah_get_mission", mission_id=mission_id)["mission"]
+
+
+def test_a_mission_starts_waiting_for_the_person_with_a_receipt(tools):
+    receipt = new_mission(tools)
+    assert receipt["change_group_id"] and receipt["summary"] == "mission created"
+    found = mission(tools, receipt["id"])
+    assert found["status"] == "needs_decision" and found["goal"] == "Rédiger la lettre"
+    assert found["limits"] == "Ne rien envoyer" and found["authorisations"] == []
+    assert found["result_verified"] is False
+
+
+def test_a_mission_is_only_for_a_digital_project(tools):
+    idea = call(tools, "tdah_upsert_project", title="Balcon", kind="idea")["id"]
+    assert error_of(tools, "tdah_create_mission", project_id=idea, goal="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_create_mission", project_id="nope", goal="x").code == "TDAH_NOT_FOUND"
+
+
+def test_a_status_report_always_gives_a_reason(tools):
+    mission_id = new_mission(tools)["id"]
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="running").code \
+        == "INVALID_ARGUMENTS"
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="blocked",
+         reason="Il me manque l'adresse du bailleur")
+    found = mission(tools, mission_id)
+    assert found["status"] == "blocked" and found["status_reason"] == "Il me manque l'adresse du bailleur"
+
+
+def test_done_carries_the_result_and_only_done_does(tools):
+    mission_id = new_mission(tools)["id"]
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="done",
+                    reason="Fini").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige",
+                    result="x").code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="Lettre rédigée",
+         result="La lettre est dans le document")
+    found = mission(tools, mission_id)
+    assert found["status"] == "done" and found["result"] == "La lettre est dans le document"
+    assert found["result_verified"] is False
+
+
+def test_the_agent_can_never_set_todo_verify_a_result_or_grant(tools):
+    mission_id = new_mission(tools)["id"]
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="todo",
+                    reason="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="x",
+                    result="y", result_verified=True).code == "INVALID_ARGUMENTS"
+    names = {tool["name"] for tool in TOOLS}
+    assert not any("grant" in name or "authoris" in name or "verif" in name for name in names)
+
+
+def test_a_verified_result_is_not_reported_over(tools):
+    mission_id = new_mission(tools)["id"]
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="ok", result="La lettre")
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="running",
+                    reason="Je reprends").code == "INVALID_ARGUMENTS"
+
+
+def test_the_mission_shows_its_authorisations_and_which_are_valid(tools):
+    mission_id = new_mission(tools)["id"]
+    for capability, revoked in (("document.write", None), ("calendar.write", "2026-12-16T10:00:00+00:00")):
+        tools.store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": capability,
+                                                               "granted_at": "2026-12-16T09:00:00+00:00",
+                                                               "revoked_at": revoked})])
+    found = mission(tools, mission_id)
+    assert [(a["capability"], a["valid"]) for a in found["authorisations"]] == [("document.write", True),
+                                                                                 ("calendar.write", False)]
+
+
+def test_a_mission_report_is_undoable_and_projects_list_their_missions(tools):
+    mission_id = new_mission(tools)["id"]
+    receipt = call(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige")
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert mission(tools, mission_id)["status"] == "needs_decision"
+    [project] = projects(tools)
+    assert [m["id"] for m in project["missions"]] == [mission_id]
+
+
+def test_an_unknown_mission_is_not_found(tools):
+    assert error_of(tools, "tdah_get_mission", mission_id="nope").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_report_mission_status", mission_id="nope", status="running",
+                    reason="x").code == "TDAH_NOT_FOUND"
+
+
+def test_a_project_with_missions_stays_digital(tools):
+    mission_id = new_mission(tools)["id"]
+    project_id = call(tools, "tdah_get_mission", mission_id=mission_id)["mission"]["project_id"]
+    assert error_of(tools, "tdah_upsert_project", id=project_id, kind="idea").code == "INVALID_ARGUMENTS"
+    assert projects(tools)[0]["kind"] == "digital"
