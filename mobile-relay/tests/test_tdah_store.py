@@ -340,3 +340,20 @@ def test_a_project_with_its_steps_is_undone_as_one_group(store):
                                                              "title": "Mesurer"})])
     store.undo(group, "user")
     assert store.count("project") == 0 and store.count("project_step") == 0
+
+
+def test_opening_a_file_made_before_projects_adds_them_and_keeps_its_data(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    start = tdah_store._SCHEMA.index("CREATE TABLE IF NOT EXISTS project (")
+    end = tdah_store._SCHEMA.index("CREATE TABLE IF NOT EXISTS change_log")
+    old = sqlite3.connect(path)
+    old.executescript(tdah_store._SCHEMA[:start] + tdah_store._SCHEMA[end:])
+    old.execute("INSERT INTO item (id, kind, title, source, created_at, updated_at)"
+                " VALUES ('i1', 'task', 'Appeler le garage', 'user', '2026-12-01', '2026-12-01')")
+    old.commit()
+    old.close()
+    store = TdahStore(path)
+    assert {"project", "project_step"} <= store.tables()
+    assert store.get("item", "i1")["title"] == "Appeler le garage"
+    _project(store)
+    assert store.count("project") == 1

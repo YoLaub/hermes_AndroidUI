@@ -396,10 +396,14 @@ class TdahTools:
                 raise TdahError("INVALID_ARGUMENTS", "nothing to change: give at least one field or steps")
             ops = [Op.update("project", args.id, fields)] if fields else []
             target, current_steps = args.id, self.store.steps(args.id)
-        if args.steps is not None:
-            kind = args.kind or (current["kind"] if args.id else None)
-            if kind != "real_world":
+        kind = (args.kind or current["kind"]) if args.id else args.kind
+        if kind != "real_world":
+            if args.steps:
                 raise TdahError("INVALID_ARGUMENTS", "only a real_world project has steps")
+            if current_steps and args.steps is None:
+                raise TdahError("INVALID_ARGUMENTS", "a project that is no longer real_world keeps no steps: "
+                                                     "give steps [] to clear them in the same change")
+        if args.steps is not None:
             ops += self._step_ops(target, current_steps, args.steps)
         summary = "project created" if args.id is None else "project updated"
         group = self.store.apply(self.actor, ops)
@@ -412,7 +416,10 @@ class TdahTools:
         """The ops that turn a project's steps into the given ordered list: kept ids updated, new ones inserted, the
         ones left out deleted."""
         known = {step["id"] for step in current}
-        kept = {step.id for step in steps if step.id is not None}
+        given = [step.id for step in steps if step.id is not None]
+        kept = set(given)
+        if len(kept) != len(given):
+            raise TdahError("INVALID_ARGUMENTS", "each step id is given once")
         if kept - known:
             raise TdahError("INVALID_ARGUMENTS", "a step id must be one of this project's steps")
         ops = [Op.delete("project_step", step["id"]) for step in current if step["id"] not in kept]

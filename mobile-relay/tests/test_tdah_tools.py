@@ -396,3 +396,28 @@ def test_projects_can_be_listed_by_state_and_kind(tools):
     call(tools, "tdah_upsert_project", title="Bureau", kind="real_world", state="planned")
     assert [p["title"] for p in projects(tools, kind="idea")] == ["Balcon"]
     assert [p["title"] for p in projects(tools, state="planned")] == ["Bureau"]
+
+
+def test_a_project_leaves_real_world_only_with_its_steps_cleared(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world", steps=[{"title": "Vider"}])["id"]
+    assert error_of(tools, "tdah_upsert_project", id=project_id, kind="idea").code == "INVALID_ARGUMENTS"
+    assert projects(tools)[0]["kind"] == "real_world"
+    call(tools, "tdah_upsert_project", id=project_id, kind="idea", steps=[])
+    [project] = projects(tools)
+    assert project["kind"] == "idea" and project["steps_total"] == 0
+
+
+def test_a_step_id_is_given_once(tools):
+    project_id = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world",
+                      steps=[{"title": "a"}, {"title": "b"}])["id"]
+    first = projects(tools)[0]["steps"][0]["id"]
+    assert error_of(tools, "tdah_upsert_project", id=project_id,
+                    steps=[{"id": first, "title": "x"}, {"id": first, "title": "y"}]).code == "INVALID_ARGUMENTS"
+    assert [s["title"] for s in projects(tools)[0]["steps"]] == ["a", "b"]
+
+
+def test_undoing_a_project_is_refused_while_a_later_change_depends_on_it(tools):
+    created = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world", steps=[{"title": "Vider"}])
+    call(tools, "tdah_upsert_project", id=created["id"], steps=[{"title": "Autre"}])
+    assert error_of(tools, "tdah_undo", change_group_id=created["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert [s["title"] for s in projects(tools)[0]["steps"]] == ["Autre"]
