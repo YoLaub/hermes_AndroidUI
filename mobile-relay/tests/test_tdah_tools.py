@@ -524,3 +524,19 @@ def test_a_project_with_missions_stays_digital(tools):
     project_id = call(tools, "tdah_get_mission", mission_id=mission_id)["mission"]["project_id"]
     assert error_of(tools, "tdah_upsert_project", id=project_id, kind="idea").code == "INVALID_ARGUMENTS"
     assert projects(tools)[0]["kind"] == "digital"
+
+
+def test_a_blank_reason_or_result_is_no_reason(tools):
+    mission_id = new_mission(tools)["id"]
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="running",
+                    reason="   ").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="ok",
+                    result=" ").code == "INVALID_ARGUMENTS"
+    assert mission(tools, mission_id)["status"] == "needs_decision"
+
+
+def test_a_person_only_write_by_the_agent_is_a_coded_refusal(tools, monkeypatch):
+    def refuse(_args):
+        raise PermissionError("only the person grants or revokes an authorisation")
+    monkeypatch.setitem(tools._handlers, "tdah_list_projects", refuse)
+    assert error_of(tools, "tdah_list_projects").code == "TDAH_NOT_AUTHORISED"

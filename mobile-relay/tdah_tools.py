@@ -232,6 +232,8 @@ class ReportMissionStatus(Args):
 
     @model_validator(mode="after")
     def _result_rule(self):
+        if not self.reason.strip() or (self.result is not None and not self.result.strip()):
+            raise ValueError("give a real reason, and a real result when done")
         if (self.status == "done") != (self.result is not None):
             raise ValueError("done carries the result, and only done does")
         return self
@@ -340,6 +342,8 @@ class TdahTools:
             raise TdahError("TDAH_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
             raise TdahError("TDAH_UNDO_REFUSED", str(error)) from None
+        except PermissionError as error:  # the store's person-only guard: nothing was written
+            raise TdahError("TDAH_NOT_AUTHORISED", str(error)) from None
         except sqlite3.IntegrityError as error:
             raise TdahError("INVALID_ARGUMENTS", f"rejected by the tdah schema: {error}") from None
 
