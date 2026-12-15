@@ -2,8 +2,8 @@
 
 Only the `tdah` profile may use them. Every write is direct, undoable, and returns a receipt with the
 change_group_id. There is no delete tool: abandoning is a state, given with a reason when the agent does it.
-Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. Projects, missions and the
-authorisation check come with a later step (spec §13).
+Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. Missions and the authorisation
+check come with a later step (spec §13).
 """
 import os
 import re
@@ -24,6 +24,9 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
 
 ItemKind = Literal["task", "deadline", "thought", "idea"]
 ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
+ProjectKind = Literal["idea", "real_world", "digital"]
+ProjectState = Literal["exploring", "planned", "delegated", "done", "abandoned"]
+_PROJECT_TEXTS = ("outcome", "limits", "interest", "benefits", "constraints", "unknowns", "first_action")
 
 
 class TdahError(Exception):
@@ -171,6 +174,45 @@ class GetNextAction(Args):
     """The current next action with its item, or null."""
 
 
+class Step(Args):
+    """One step of a real-world project. Give the id of a step you keep; a step without id is new."""
+    id: Optional[str] = Field(None, **ID)
+    title: str = Field(**TITLE)
+    state: Literal["todo", "done"] = "todo"
+
+
+class UpsertProject(Args):
+    """Create a project (no id: title and kind needed) or change the given fields of one (its id). kind idea is
+    explored with its sheet (interest, benefits, constraints, unknowns, first_action) and commits to nothing: never
+    create tasks from it by yourself. kind real_world is a plan of ordered steps, not something you carry out. kind
+    digital is framed with outcome (the expected result) and limits. steps, when given, becomes the whole ordered list:
+    a step left out is removed."""
+    id: Optional[str] = Field(None, **ID)
+    title: Optional[str] = Field(None, **TITLE)
+    kind: Optional[ProjectKind] = None
+    state: Optional[ProjectState] = None
+    outcome: Optional[str] = Field(None, **TEXT)
+    limits: Optional[str] = Field(None, **TEXT)
+    interest: Optional[str] = Field(None, **TEXT)
+    benefits: Optional[str] = Field(None, **TEXT)
+    constraints: Optional[str] = Field(None, **TEXT)
+    unknowns: Optional[str] = Field(None, **TEXT)
+    first_action: Optional[str] = Field(None, **TEXT)
+    steps: Optional[list[Step]] = Field(None, max_length=50)
+
+    @model_validator(mode="after")
+    def _create_rule(self):
+        if self.id is None and (self.title is None or self.kind is None):
+            raise ValueError("a new project needs a title and a kind")
+        return self
+
+
+class ListProjects(Args):
+    """Projects, oldest first, each with its steps in order and how many are done; optionally by state and kind."""
+    state: Optional[ProjectState] = None
+    kind: Optional[ProjectKind] = None
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -189,6 +231,8 @@ MODELS = {
     "tdah_get_next_action": GetNextAction,
     "tdah_undo": Undo,
     "tdah_add_capture_with_items": AddCaptureWithItems,
+    "tdah_upsert_project": UpsertProject,
+    "tdah_list_projects": ListProjects,
 }
 
 def _inline_refs(schema: dict) -> dict:
@@ -236,6 +280,8 @@ class TdahTools:
             "tdah_get_next_action": self._get_next_action,
             "tdah_undo": self._undo,
             "tdah_add_capture_with_items": self._add_capture_with_items,
+            "tdah_upsert_project": self._upsert_project,
+            "tdah_list_projects": self._list_projects,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -338,6 +384,53 @@ class TdahTools:
         return {"change_group_id": group, "rows": len(changes), "summary": "next action set",
                 "id": changes[0]["entity_id"]}
 
+    def _upsert_project(self, args: UpsertProject) -> dict:
+        fields = args.model_dump(exclude_none=True, exclude={"id", "steps"})
+        if args.id is None:
+            ops, target, current_steps = [Op.insert("project", fields, ref="p")], Op.ref("p"), []
+        else:
+            current = self.store.get("project", args.id)
+            if current is None:
+                raise LookupError(f"project {args.id} not found")
+            if not fields and args.steps is None:
+                raise TdahError("INVALID_ARGUMENTS", "nothing to change: give at least one field or steps")
+            ops = [Op.update("project", args.id, fields)] if fields else []
+            target, current_steps = args.id, self.store.steps(args.id)
+        kind = (args.kind or current["kind"]) if args.id else args.kind
+        if kind != "real_world":
+            if args.steps:
+                raise TdahError("INVALID_ARGUMENTS", "only a real_world project has steps")
+            if current_steps and args.steps is None:
+                raise TdahError("INVALID_ARGUMENTS", "a project that is no longer real_world keeps no steps: "
+                                                     "give steps [] to clear them in the same change")
+        if args.steps is not None:
+            ops += self._step_ops(target, current_steps, args.steps)
+        summary = "project created" if args.id is None else "project updated"
+        group = self.store.apply(self.actor, ops)
+        changes = self.store.changes(group)
+        project_id = args.id or changes[0]["entity_id"]
+        return {"change_group_id": group, "rows": len(changes), "summary": summary, "id": project_id}
+
+    @staticmethod
+    def _step_ops(project, current: list, steps: list) -> list:
+        """The ops that turn a project's steps into the given ordered list: kept ids updated, new ones inserted, the
+        ones left out deleted."""
+        known = {step["id"] for step in current}
+        given = [step.id for step in steps if step.id is not None]
+        kept = set(given)
+        if len(kept) != len(given):
+            raise TdahError("INVALID_ARGUMENTS", "each step id is given once")
+        if kept - known:
+            raise TdahError("INVALID_ARGUMENTS", "a step id must be one of this project's steps")
+        ops = [Op.delete("project_step", step["id"]) for step in current if step["id"] not in kept]
+        for position, step in enumerate(steps):
+            values = {"position": position, "title": step.title, "state": step.state}
+            if step.id is None:
+                ops.append(Op.insert("project_step", {**values, "project_id": project}))
+            else:
+                ops.append(Op.update("project_step", step.id, values))
+        return ops
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
         self.store.undo(args.change_group_id, self.actor)
@@ -356,6 +449,14 @@ class TdahTools:
 
     def _list_groups(self, args: ListGroups) -> dict:
         return {"groups": self.store.rows("item_group")}
+
+    def _list_projects(self, args: ListProjects) -> dict:
+        found = []
+        for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
+            steps = self.store.steps(project["id"])
+            found.append({**project, "steps": steps, "steps_total": len(steps),
+                          "steps_done": sum(step["state"] == "done" for step in steps)})
+        return {"projects": found}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
