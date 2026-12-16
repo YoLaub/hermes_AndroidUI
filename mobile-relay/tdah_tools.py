@@ -253,6 +253,20 @@ class GetMission(Args):
     mission_id: str = Field(**ID)
 
 
+class WriteMissionDocument(Args):
+    """Write the whole document of a mission (the written result of a digital project), replacing the previous text:
+    the person can undo it. Needs the document.write authorisation of that mission, checked by the relay."""
+    mission_id: str = Field(**ID)
+    content: str = Field(min_length=1, max_length=50000)
+
+    @field_validator("content")
+    @classmethod
+    def _not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("the document is empty")
+        return value
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -276,6 +290,7 @@ MODELS = {
     "tdah_create_mission": CreateMission,
     "tdah_report_mission_status": ReportMissionStatus,
     "tdah_get_mission": GetMission,
+    "tdah_write_mission_document": WriteMissionDocument,
 }
 
 def _inline_refs(schema: dict) -> dict:
@@ -328,6 +343,7 @@ class TdahTools:
             "tdah_create_mission": self._create_mission,
             "tdah_report_mission_status": self._report_mission_status,
             "tdah_get_mission": self._get_mission,
+            "tdah_write_mission_document": self._write_mission_document,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -550,6 +566,13 @@ class TdahTools:
         values = {"status": args.status, "status_reason": args.reason, "result": args.result}
         return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
 
+    def _write_mission_document(self, args: WriteMissionDocument) -> dict:
+        self._authorise(args.mission_id, "document.write")
+        [current] = self.store.rows("mission_document", mission_id=args.mission_id) or [None]
+        op = (Op.update("mission_document", current["id"], {"content": args.content}) if current
+              else Op.insert("mission_document", {"mission_id": args.mission_id, "content": args.content}))
+        return self._write([op], "mission document written", self._still_authorised(args.mission_id, "document.write"))
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
         self.store.undo(args.change_group_id, self.actor)
@@ -581,7 +604,9 @@ class TdahTools:
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [{**row, "valid": row["revoked_at"] is None}
                           for row in self.store.rows("authorisation", mission_id=mission["id"])]
-        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
+        [document] = self.store.rows("mission_document", mission_id=mission["id"]) or [None]
+        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations,
+                "document": document}
 
     def _get_mission(self, args: GetMission) -> dict:
         found = self.store.get("mission", args.mission_id)

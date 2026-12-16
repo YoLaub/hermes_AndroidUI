@@ -38,7 +38,7 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
                      "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
-                     "tdah_report_mission_status", "tdah_get_mission"}
+                     "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -644,3 +644,69 @@ def test_a_revocation_between_the_check_and_the_write_wins(tools, monkeypatch):
     assert error_of(tools, "tdah_create_item", kind="task", title="x",
                     mission_id=mission_id).code == "TDAH_NOT_AUTHORISED"
     assert call(tools, "tdah_list_items")["items"] == []
+
+
+# ── Mission document (T-37) ──────────────────────────────────────────────────
+
+def write_document(tools, mission_id, content):
+    return call(tools, "tdah_write_mission_document", mission_id=mission_id, content=content)
+
+
+def test_the_mission_document_needs_document_write(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = error_of(tools, "tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur,")
+    assert refused.code == "TDAH_NOT_AUTHORISED" and refused.payload["capability"] == "document.write"
+    found = mission(tools, mission_id)
+    assert found["document"] is None and found["status"] == "blocked"
+
+
+def test_a_granted_mission_writes_and_rewrites_its_document(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    receipt = write_document(tools, mission_id, "Madame, Monsieur,")
+    assert receipt["change_group_id"] and receipt["summary"] == "mission document written"
+    write_document(tools, mission_id, "Madame, Monsieur,\n\nJe vous écris")
+    assert mission(tools, mission_id)["document"]["content"] == "Madame, Monsieur,\n\nJe vous écris"
+    assert tools.store.count("mission_document") == 1
+
+
+def test_rewriting_the_document_is_undone_to_the_previous_text(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    write_document(tools, mission_id, "Premier jet")
+    second = write_document(tools, mission_id, "Second jet")
+    call(tools, "tdah_undo", change_group_id=second["change_group_id"])
+    assert mission(tools, mission_id)["document"]["content"] == "Premier jet"
+
+
+def test_items_write_or_another_missions_grant_does_not_write_the_document(tools):
+    first, second = new_mission(tools)["id"], new_mission(tools)["id"]
+    grant(tools, first, "items.write")
+    grant(tools, second, "document.write")
+    assert error_of(tools, "tdah_write_mission_document", mission_id=first,
+                    content="x").code == "TDAH_NOT_AUTHORISED"
+    assert mission(tools, first)["document"] is None
+
+
+def test_a_revocation_meanwhile_stops_the_document_write(tools, monkeypatch):
+    mission_id = new_mission(tools)["id"]
+    authorisation_id = grant(tools, mission_id, "document.write")
+    check = tools._valid_authorisations
+
+    def revoke_after_check(*args):
+        found = check(*args)
+        tools.store.apply("user", [Op.update("authorisation", authorisation_id,
+                                             {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+        return found
+    monkeypatch.setattr(tools, "_valid_authorisations", revoke_after_check)
+    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id,
+                    content="x").code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.count("mission_document") == 0
+
+
+def test_an_empty_or_unknown_mission_document_write_is_refused(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id,
+                    content="   ").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_write_mission_document", mission_id="nope", content="x").code == "TDAH_NOT_FOUND"

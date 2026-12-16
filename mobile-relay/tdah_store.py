@@ -123,6 +123,13 @@ CREATE TABLE IF NOT EXISTS authorisation (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_authorisation_mission ON authorisation (mission_id);
+CREATE TABLE IF NOT EXISTS mission_document (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL UNIQUE REFERENCES mission(id),
+    content TEXT NOT NULL CHECK (length(trim(content)) > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS change_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     change_group_id TEXT NOT NULL,
@@ -146,8 +153,9 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step", "mission", "authorisation")
-_NEVER_DELETED = ("capture", "item", "project", "mission", "authorisation")
+ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step", "mission", "authorisation",
+            "mission_document")
+_NEVER_DELETED = ("capture", "item", "project", "mission", "authorisation", "mission_document")
 PERSON = "user"
 _MANAGED_COLUMNS = {"id", "created_at", "updated_at"}
 
