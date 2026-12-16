@@ -21,7 +21,7 @@ TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
 
 ACTORS = ("user", "agent")
 CHANGE_LOG_RETENTION = timedelta(days=90)
-PENDING_TTL = timedelta(minutes=30)  # as Budget's confirmations
+PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS capture (
@@ -440,7 +440,7 @@ class TdahStore:
 
     def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
         """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
-        reason, in one transaction; returns the pending action's id. It can be confirmed once within 30 minutes."""
+        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days."""
         pending_id = uuid.uuid4().hex
         now = self._clock()
 

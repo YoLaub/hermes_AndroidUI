@@ -502,10 +502,12 @@ def test_a_rejected_pending_action_can_no_longer_be_confirmed(store):
     assert rejected["status"] == "rejected"
 
 
-def test_a_pending_action_expires_after_30_minutes_as_in_budget(store, clock):
+def test_a_pending_action_expires_after_7_days(store, clock):
     mission_id = _mission(store)
     pending_id = _propose(store, mission_id)
-    clock.now += timedelta(minutes=31)
+    clock.now += timedelta(days=6, hours=23)
+    assert store.open_pending_action(pending_id) is not None
+    clock.now += timedelta(hours=1)
     assert store.open_pending_action(pending_id) is None and store.pending_actions() == []
     assert not store.reject_pending_action(pending_id)
     [expired] = store.pending_actions(mission_id=mission_id, open_only=False)

@@ -251,7 +251,7 @@ class ReportMissionStatus(Args):
 
 class GetMission(Args):
     """One mission with its authorisations (which capability, valid or revoked), its document, and the actions you
-    proposed with the person's decision (open, confirmed, rejected, or expired after 30 minutes)."""
+    proposed with the person's decision (open, confirmed, rejected, or expired after 7 days)."""
     mission_id: str = Field(**ID)
 
 
