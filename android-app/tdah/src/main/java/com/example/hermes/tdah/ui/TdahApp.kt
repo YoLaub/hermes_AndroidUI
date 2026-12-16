@@ -154,7 +154,9 @@ private fun Tabs(vm: TdahViewModel) {
                     DetailScreen(opened, DetailActions(onBack = vm::closeDetail, onRetry = vm::loadDetail,
                         onOpenMission = { vm.openDetail(Opened.Mission(it)) }, onGrant = vm::grant, onRevoke = vm::revoke,
                         onVerify = vm::verify, onConfirm = vm::confirmPending, onReject = vm::rejectPending,
-                        onUndo = vm::undoDetailToast, onDismissToast = vm::dismissDetailToast))
+                        onUndo = vm::undoDetailToast, onDismissToast = vm::dismissDetailToast,
+                        onValidateAppointment = vm::validateAppointment, onCancelAppointment = vm::cancelAppointment,
+                        onCalendarPermission = vm::calendarPermission))
                 } ?: OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection, waiting = waiting, toast = now.toast, onUndo = vm::undoToast,
                     onDismissToast = vm::dismissToast,

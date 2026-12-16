@@ -64,6 +64,14 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         context.tdahStore.edit { it[NOTIFIED_MISSIONS] = encoded }
     }
 
+    /** The phone's appointment records (AppointmentRecords' JSON, #73): the event ids stay on this phone. */
+    suspend fun appointments(): String? = context.tdahStore.data.first()[APPOINTMENTS]
+
+    /** One atomic change of the appointment records: [change] gets the current text and gives the new one. */
+    suspend fun editAppointments(change: (String?) -> String) {
+        context.tdahStore.edit { it[APPOINTMENTS] = change(it[APPOINTMENTS]) }
+    }
+
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String?): Boolean {
@@ -91,5 +99,6 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         private val SESSION_COOKIE = stringPreferencesKey("session_cookie")
         private val SESSION_ID = stringPreferencesKey("session_id")
         private val NOTIFIED_MISSIONS = stringPreferencesKey("notified_missions")
+        private val APPOINTMENTS = stringPreferencesKey("calendar_appointments")
     }
 }

@@ -79,4 +79,26 @@ class MissionToastsTest {
         assertEquals(MissionToasts.UNKNOWN_ANSWER, text)
         assertTrue(!text.startsWith("Pas accordée"))
     }
+
+    // ── Appointments (mock-ups 12a and 12b) ──────────────────────────────────
+
+    @Test
+    fun grantingTheCalendarSaysNothingIsCreatedWithoutConfirmation() {
+        assertEquals(Toast("Accès accordé — Je ne crée toujours rien sans ta confirmation.", "g5"),
+            MissionToasts.granted("calendar.write", receipt("g5")))
+        assertEquals(Toast("Déjà accordée : Écrire dans ton calendrier"), MissionToasts.granted("calendar.write", receipt(null)))
+    }
+
+    @Test
+    fun refusingAnAppointmentSaysNothingWasCreated() {
+        assertEquals(Toast("Refusé — Rien n’a été créé."), MissionToasts.appointmentRejected())
+    }
+
+    @Test
+    fun androidsRefusalIsToldWithNothingSent() {
+        assertEquals("Android n’a pas donné l’accès au calendrier : rien n’a été créé. " +
+            "Tu peux l’accorder dans les réglages du téléphone.", MissionToasts.calendarDenied(cancelling = false).text)
+        assertEquals("Android n’a pas donné l’accès au calendrier : rien n’a été supprimé. " +
+            "Tu peux l’accorder dans les réglages du téléphone.", MissionToasts.calendarDenied(cancelling = true).text)
+    }
 }

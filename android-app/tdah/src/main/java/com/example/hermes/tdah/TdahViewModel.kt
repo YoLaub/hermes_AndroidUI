@@ -7,11 +7,16 @@ import androidx.core.content.FileProvider
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.hermes.core.calendar.CalendarWriter
 import com.example.hermes.core.model.HermesSseEvent
 import com.example.hermes.core.network.AuthInterceptor
 import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.features.chat.toChatAttachment
 import com.example.hermes.tdah.agent.ChatState
+import com.example.hermes.tdah.calendar.AppointmentFlow
+import com.example.hermes.tdah.calendar.RelayAppointments
+import com.example.hermes.tdah.calendar.StoredAppointments
+import com.example.hermes.tdah.calendar.WriterCalendar
 import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.agent.TdahClient
 import com.example.hermes.tdah.data.Connection
@@ -22,6 +27,7 @@ import com.example.hermes.tdah.data.Project
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.mission.AuthorisationRow
+import com.example.hermes.tdah.mission.CalendarAsk
 import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
@@ -48,6 +54,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +102,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
     private var api: TdahApi? = null
+    /** The phone's calendar and its appointment records (spec §5.4, #73). */
+    private val calendarWriter = CalendarWriter(app)
+    private val appointmentMemory = StoredAppointments(settings)
+    /** Writes a validated appointment and reports it; null without a TDAH token. */
+    private var appointments: AppointmentFlow? = null
     private var sessionId: String? = null
     private var streamId: String? = null
     private var streamJob: Job? = null
@@ -188,7 +200,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private fun open(connection: Connection, existing: TdahClient? = null) {
         client = existing ?: TdahClient(connection.webuiUrl, { connection.password }, auth)
         api = connection.tdahToken?.let { TdahApi(connection.relayUrl, it) }
+        appointments = api?.let {
+            AppointmentFlow(RelayAppointments(it), WriterCalendar(calendarWriter), appointmentMemory,
+                zone = { TimeZone.getDefault() }, clock = System::currentTimeMillis)
+        }
         _app.value = AppState.Ready(connection)
+        recoverAppointments()
         refreshNow()
     }
 
@@ -365,6 +382,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 when (opened) {
                     is Opened.Project -> Triple(relay.project(opened.id), null, null)
                     is Opened.Mission -> {
+                        // An appointment the app stopped writing is told first, so the mission read shows it.
+                        recoverAppointmentsNow()
                         val mission = relay.mission(opened.id)
                         // The open list only adds the item each proposal touches: without it the mission's own list says.
                         val open = runCatching { relay.pending() }.getOrNull()
@@ -374,7 +393,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             }
                 .onSuccess { (project, mission, open) ->
                     _relayDown.value = false
-                    _detail.update { if (it?.opened == opened) it.loaded(project, mission, open, System.currentTimeMillis()) else it }
+                    val (calendarName, kept) = phoneCalendar()
+                    _detail.update {
+                        if (it?.opened == opened) it.withPhone(calendarName, kept)
+                            .loaded(project, mission, open, System.currentTimeMillis()) else it
+                    }
                 }
                 .onFailure { e ->
                     if (e is TdahApi.Refused) {
@@ -408,7 +431,72 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     fun confirmPending(id: String) = decide("Pas confirmée") { relay, _ -> MissionToasts.confirmed(relay.confirm(id)) }
 
-    fun rejectPending(id: String) = decide("Pas refusée") { relay, _ -> relay.reject(id); MissionToasts.rejected() }
+    fun rejectPending(id: String) {
+        val appointment = _detail.value?.mission?.pendingActions?.any { it.id == id && it.tool == "calendar_create" } == true
+        decide("Pas refusée") { relay, _ ->
+            relay.reject(id)
+            if (appointment) MissionToasts.appointmentRejected() else MissionToasts.rejected()
+        }
+    }
+
+    // ── Appointments (spec §5.4, mock-ups 12a/12b) ───────────────────────────
+
+    /** « Valider » on an appointment: written on this phone only from this tap (or its permission's answer). */
+    fun validateAppointment(id: String) = appointmentTap(CalendarAsk(id, cancelling = false))
+
+    /** « Annuler » on an appointment this phone created. */
+    fun cancelAppointment(id: String) = appointmentTap(CalendarAsk(id, cancelling = true))
+
+    /** Android answered the calendar permission asked for the waiting tap: granted, the tap goes on; refused, told. */
+    fun calendarPermission(granted: Boolean) {
+        val ask = _detail.value?.calendarAsk ?: return
+        _detail.update { it?.calendarAnswered() }
+        if (granted) appointmentTap(ask)
+        else _detail.update { it?.copy(toast = MissionToasts.calendarDenied(ask.cancelling)) }
+    }
+
+    private fun appointmentTap(ask: CalendarAsk) {
+        val flow = appointments ?: return
+        val state = _detail.value ?: return
+        if (!state.canWrite) return
+        val from = state.opened
+        val shown = state.mission?.pendingActions?.firstOrNull { it.id == ask.id }?.event
+        _detail.update { it?.writing() }
+        viewModelScope.launch {
+            val answer = try {
+                withContext(Dispatchers.IO) { if (ask.cancelling) flow.cancel(ask.id) else flow.validate(ask.id, shown) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=appointment_failed reason=${e.javaClass.simpleName}")
+                AppointmentFlow.Answer.Told(MissionToasts.refusal(e, if (ask.cancelling) "Pas annulé" else "Pas validé").text)
+            }
+            when (answer) {
+                AppointmentFlow.Answer.NeedsPermission -> _detail.update { it?.askCalendar(from, ask) }
+                is AppointmentFlow.Answer.Told -> {
+                    _detail.update { it?.written(from, Toast(answer.text)) }
+                    loadDetail()
+                }
+            }
+        }
+    }
+
+    private fun recoverAppointments() {
+        viewModelScope.launch { recoverAppointmentsNow() }
+    }
+
+    /** Never fails the caller: what cannot be told now stays on the phone for the next try. */
+    private suspend fun recoverAppointmentsNow() {
+        val flow = appointments ?: return
+        runCatching { withContext(Dispatchers.IO) { flow.recover() } }
+            .onFailure { Log.w(TAG, "event=appointment_recovery_failed reason=${it.javaClass.simpleName}") }
+    }
+
+    /** The calendar's name, only if Android lets the app read it (never asked for here), and the phone's records. */
+    private suspend fun phoneCalendar() = withContext(Dispatchers.IO) {
+        val name = runCatching { if (calendarWriter.hasPermission()) calendarWriter.primaryWritableCalendar()?.name else null }
+            .getOrNull()
+        name to runCatching { appointmentMemory.all() }.getOrDefault(emptyMap())
+    }
 
     /** One decision of the person on the opened mission: the relay's answer as the toast, then the mission read again. */
     private fun decide(prefix: String, write: suspend (TdahApi, String) -> Toast) {

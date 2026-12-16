@@ -9,7 +9,18 @@ import com.example.hermes.tdah.data.TdahApi
  */
 object MissionToasts {
     fun granted(capability: String, receipt: TdahApi.WriteReceipt): Toast = written(receipt,
-        "Autorisation accordée : ${Capabilities.name(capability)}", "Déjà accordée : ${Capabilities.name(capability)}")
+        if (capability == "calendar.write") CALENDAR_GRANTED else "Autorisation accordée : ${Capabilities.name(capability)}",
+        "Déjà accordée : ${Capabilities.name(capability)}")
+
+    /** Mock-up 12b: the access granted, the person still confirms each appointment. */
+    private const val CALENDAR_GRANTED = "Accès accordé — Je ne crée toujours rien sans ta confirmation."
+
+    /** Mock-up 12a: an appointment refused; the relay gives no group back. */
+    fun appointmentRejected(): Toast = Toast("Refusé — Rien n’a été créé.")
+
+    /** Android did not give the calendar permission: nothing was sent to the relay, the proposal stays open. */
+    fun calendarDenied(cancelling: Boolean): Toast = Toast("Android n’a pas donné l’accès au calendrier : " +
+        "rien n’a été ${if (cancelling) "supprimé" else "créé"}. Tu peux l’accorder dans les réglages du téléphone.")
 
     fun revoked(capability: String, receipt: TdahApi.WriteReceipt): Toast = written(receipt,
         "Autorisation retirée : ${Capabilities.name(capability)}", "Déjà retirée : ${Capabilities.name(capability)}")
