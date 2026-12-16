@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MissionNoticeTest {
+    private fun MissionNotice.Check.rememberedAll() = remembered(posted = notices.map { it.missionId }.toSet())
+
     private fun mission(id: String, status: String, reason: String? = null) =
         Mission(id = id, projectId = "p1", goal = "Mettre la page en ligne", status = status, statusReason = reason)
 
@@ -38,7 +40,7 @@ class MissionNoticeTest {
     fun theSameStatusAndReasonAreNotAnnouncedTwice() {
         val list = projects(mission("m1", "needs_decision", "Accord ?"))
         val first = MissionNotice.check(list, emptyMap())
-        val second = MissionNotice.check(list, first.remembered(posted = true))
+        val second = MissionNotice.check(list, first.rememberedAll())
         assertEquals(1, first.notices.size)
         assertTrue(second.notices.isEmpty())
     }
@@ -46,7 +48,7 @@ class MissionNoticeTest {
     @Test
     fun aNewReasonOrANewMissionIsAnnounced() {
         val before = MissionNotice.check(projects(mission("m1", "needs_decision", "Accord ?")), emptyMap())
-            .remembered(posted = true)
+            .rememberedAll()
         val newReason = MissionNotice.check(projects(mission("m1", "needs_decision", "Autre question ?")), before)
         val nowBlocked = MissionNotice.check(projects(mission("m1", "blocked", "Accord ?")), before)
         val another = MissionNotice.check(projects(mission("m1", "needs_decision", "Accord ?"),
@@ -59,23 +61,23 @@ class MissionNoticeTest {
     @Test
     fun aMissionThatLeavesIsForgottenSoItsReturnIsAnnounced() {
         val waiting = projects(mission("m1", "needs_decision", "Accord ?"))
-        val notified = MissionNotice.check(waiting, emptyMap()).remembered(posted = true)
+        val notified = MissionNotice.check(waiting, emptyMap()).rememberedAll()
         val running = MissionNotice.check(projects(mission("m1", "running")), notified)
-        assertEquals(emptyMap<String, String>(), running.remembered(posted = true))
-        assertEquals(1, MissionNotice.check(waiting, running.remembered(posted = true)).notices.size)
+        assertEquals(emptyMap<String, String>(), running.rememberedAll())
+        assertEquals(1, MissionNotice.check(waiting, running.rememberedAll()).notices.size)
     }
 
     @Test
     fun aMissionNoLongerListedIsForgotten() {
-        val notified = MissionNotice.check(projects(mission("m1", "blocked")), emptyMap()).remembered(posted = true)
-        assertEquals(emptyMap<String, String>(), MissionNotice.check(emptyList(), notified).remembered(posted = true))
+        val notified = MissionNotice.check(projects(mission("m1", "blocked")), emptyMap()).rememberedAll()
+        assertEquals(emptyMap<String, String>(), MissionNotice.check(emptyList(), notified).rememberedAll())
     }
 
     @Test
     fun aNoticeNotPostedIsNotRemembered() {
         // Notifications refused: the mission is announced at a later check, once they are allowed.
         val check = MissionNotice.check(projects(mission("m1", "blocked")), emptyMap())
-        assertEquals(emptyMap<String, String>(), check.remembered(posted = false))
+        assertEquals(emptyMap<String, String>(), check.remembered(posted = emptySet()))
     }
 
     @Test
@@ -83,7 +85,7 @@ class MissionNoticeTest {
         val notified = mapOf("m1" to "blocked")
         val check = MissionNotice.check(null, notified)
         assertTrue(check.notices.isEmpty())
-        assertEquals(notified, check.remembered(posted = true))
+        assertEquals(notified, check.rememberedAll())
     }
 
     @Test
@@ -140,5 +142,12 @@ class MissionNoticeTest {
         val notice = MissionNotice.check(projects(mission("m1", "blocked", "Autorisation manquante : web.post")),
             emptyMap()).notices.single()
         assertEquals("Site du club de lecture : il manque une autorisation inconnue (web.post).", notice.text)
+    }
+
+    @Test
+    fun eachPostedNoticeIsRememberedOnItsOwn() {
+        // The second post failed: only the first mission is kept, the second is announced at a later check.
+        val check = MissionNotice.check(projects(mission("m1", "needs_decision"), mission("m2", "blocked")), emptyMap())
+        assertEquals(setOf("m1"), check.remembered(posted = setOf("m1")).keys)
     }
 }

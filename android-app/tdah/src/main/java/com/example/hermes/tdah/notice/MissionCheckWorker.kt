@@ -45,8 +45,15 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                 }
             }
         val check = MissionNotice.check(projects, MissionNotice.decode(settings.notifiedMissions()))
-        val posted = notify(applicationContext, check.notices)
+        // Saved first (missions that left are forgotten), then after each post, so a later failure keeps the earlier.
+        val posted = mutableSetOf<String>()
         settings.saveNotifiedMissions(MissionNotice.encode(check.remembered(posted)))
+        if (check.notices.isEmpty() || !canPost(applicationContext)) return Result.success()
+        for (notice in check.notices) {
+            if (!post(applicationContext, notice)) break
+            posted += notice.missionId
+            settings.saveNotifiedMissions(MissionNotice.encode(check.remembered(posted)))
+        }
         return Result.success()
     }
 
@@ -65,11 +72,10 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         }
 
         /**
-         * One notification per mission, each opening its own mission; a mission's next notice replaces its last one.
          * False when notifications are not allowed: nothing shows, and the missions are announced at a later check.
+         * Otherwise the « Missions » channel exists once this returns.
          */
-        private fun notify(context: Context, notices: List<MissionNotice.Notice>): Boolean {
-            if (notices.isEmpty()) return true
+        private fun canPost(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                     Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -77,32 +83,33 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                 context.getString(R.string.missions_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = context.getString(R.string.missions_channel_description)
             })
-            val notifications = NotificationManagerCompat.from(context)
-            if (!notifications.areNotificationsEnabled()) return false
-            for (notice in notices) {
-                val id = notice.missionId.hashCode()
-                val open = Intent(context, MainActivity::class.java)
-                    .putExtra(EXTRA_OPEN_MISSION, notice.missionId)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                // One request code per mission: otherwise every notice would carry the last mission's extra.
-                val tap = PendingIntent.getActivity(context, id, open,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                val notification = NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(R.drawable.ic_mission_notification)
-                    .setContentTitle(notice.title)
-                    .setContentText(notice.text)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
-                    .setContentIntent(tap)
-                    .addAction(0, context.getString(R.string.missions_notification_action), tap)
-                    .setAutoCancel(true)
-                    .build()
-                try {
-                    notifications.notify(id, notification)
-                } catch (e: SecurityException) {
-                    // The permission was withdrawn between the check above and now: nothing shows, nothing crashes.
-                    Log.w(TAG, "event=mission_notice_refused")
-                    return false
-                }
+            return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
+        /** One notification per mission, opening that mission; a mission's next notice replaces its last one. */
+        private fun post(context: Context, notice: MissionNotice.Notice): Boolean {
+            val id = notice.missionId.hashCode()
+            val open = Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_MISSION, notice.missionId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // One request code per mission: otherwise every notice would carry the last mission's extra.
+            val tap = PendingIntent.getActivity(context, id, open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_mission_notification)
+                .setContentTitle(notice.title)
+                .setContentText(notice.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
+                .setContentIntent(tap)
+                .addAction(0, context.getString(R.string.missions_notification_action), tap)
+                .setAutoCancel(true)
+                .build()
+            try {
+                NotificationManagerCompat.from(context).notify(id, notification)
+            } catch (e: SecurityException) {
+                // The permission was withdrawn between the check above and now: nothing shows, nothing crashes.
+                Log.w(TAG, "event=mission_notice_refused")
+                return false
             }
             return true
         }

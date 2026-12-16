@@ -18,11 +18,11 @@ object MissionNotice {
 
     /**
      * The outcome of one check. [notices]: to post now. [remembered] gives what to keep afterwards: the records
-     * still current, plus the new ones only when they were [posted] (refused notifications are tried again later).
+     * still current, plus the new ones whose mission id is in [posted] (one not posted is tried again later).
      */
     data class Check(val notices: List<Notice>, private val kept: Map<String, String>,
                      private val fresh: Map<String, String>) {
-        fun remembered(posted: Boolean): Map<String, String> = if (posted) kept + fresh else kept
+        fun remembered(posted: Set<String>): Map<String, String> = kept + fresh.filterKeys { it in posted }
     }
 
     /** What the check does after a failed read: [Stop] ends it quietly, [Retry] lets WorkManager try again. */
