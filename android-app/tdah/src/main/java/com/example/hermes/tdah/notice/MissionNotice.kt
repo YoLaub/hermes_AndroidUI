@@ -62,8 +62,15 @@ object MissionNotice {
     private fun notice(missionId: String, projectTitle: String, status: String, reason: String?): Notice {
         val decision = status == "needs_decision"
         val title = if (decision) "Une mission attend ta décision" else "Une mission est en pause"
-        val why = reason?.takeIf { it.isNotBlank() }?.trim()?.let(Capabilities::reason)?.let(::sentenceTail)
-            ?: if (decision) "l’agent attend ta réponse." else "l’agent ne peut pas avancer seul pour l’instant."
+        val given = reason?.takeIf { it.isNotBlank() }?.trim()
+        val missing = given?.let(Capabilities::missingKey)
+        val why = when {
+            missing != null && Capabilities.isKnown(missing) -> "il manque l’autorisation « ${Capabilities.name(missing)} »."
+            missing != null -> "il manque une autorisation inconnue ($missing)."
+            given != null -> sentenceTail(Capabilities.reason(given))
+            decision -> "l’agent attend ta réponse."
+            else -> "l’agent ne peut pas avancer seul pour l’instant."
+        }
         return Notice(missionId, title, "$projectTitle : $why")
     }
 

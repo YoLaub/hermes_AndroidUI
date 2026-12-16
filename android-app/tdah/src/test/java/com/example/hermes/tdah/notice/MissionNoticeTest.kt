@@ -109,7 +109,7 @@ class MissionNoticeTest {
         val notice = MissionNotice.check(projects(mission("m1", "blocked", "Autorisation manquante : calendar.read")),
             emptyMap()).notices.single()
         assertEquals("Une mission est en pause", notice.title)
-        assertEquals("Site du club de lecture : autorisation manquante : Lire ton calendrier", notice.text)
+        assertEquals("Site du club de lecture : il manque l’autorisation « Lire ton calendrier ».", notice.text)
     }
 
     @Test
@@ -133,5 +133,12 @@ class MissionNoticeTest {
         assertEquals(MissionNotice.AfterFailure.Retry, MissionNotice.afterFailure(java.io.IOException("offline")))
         assertEquals(MissionNotice.AfterFailure.Retry,
             MissionNotice.afterFailure(TdahApi.Refused("TDAH_NOT_FOUND", "absent")))
+    }
+
+    @Test
+    fun anUnknownMissingCapabilityIsNeverShownByItsKeyAlone() {
+        val notice = MissionNotice.check(projects(mission("m1", "blocked", "Autorisation manquante : web.post")),
+            emptyMap()).notices.single()
+        assertEquals("Site du club de lecture : il manque une autorisation inconnue (web.post).", notice.text)
     }
 }
