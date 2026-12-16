@@ -161,3 +161,80 @@ def test_the_mission_lists_the_proposed_appointment(tools):
     assert (shown["id"], shown["tool"], shown["status"], shown["reason"]) == (confirmation_id, "calendar_create",
                                                                               "open", REASON)
     assert shown["event"] == EVENT
+
+
+# ── The person's confirmation: the phone claims the event, the relay writes no calendar ──
+
+def app(tools):
+    return TdahTools(tools.store, actor="user", photos=tools.photos)
+
+
+def claim(tools, confirmation_id):
+    return app(tools).run_app("app_confirm", {"confirmation_id": confirmation_id})
+
+
+def refused_claim(tools, confirmation_id):
+    with pytest.raises(TdahError) as caught:
+        claim(tools, confirmation_id)
+    return caught.value
+
+
+def claimed(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    return mission_id, confirmation_id, claim(tools, confirmation_id)
+
+
+def test_confirming_claims_the_frozen_event_once_for_the_phone(tools):
+    mission_id, confirmation_id, receipt = claimed(tools)
+    assert receipt["event"] == EVENT and receipt["tool"] == "calendar_create"
+    assert receipt["confirmation_id"] == confirmation_id and receipt["mission_id"] == mission_id
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("running", "Rendez-vous en cours de création")
+    assert found["pending_actions"][0]["status"] == "confirmed"
+    changes = tools.store.changes(receipt["change_group_id"])
+    assert [(c["entity"], c["actor"]) for c in changes] == [("mission", "user")]
+    assert refused_claim(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert tools.store.count("item") == 0 and tools.store.count("mission_document") == 0
+
+
+def test_a_claim_needs_calendar_write_still_and_leaves_the_proposal_open(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    [row] = tools.store.rows("authorisation", mission_id=mission_id)
+    tools.store.apply("user", [Op.update("authorisation", row["id"], {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+    assert refused_claim(tools, confirmation_id).code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.open_pending_action(confirmation_id)
+    assert mission(tools, mission_id)["status_reason"] == REASON
+    grant(tools, mission_id)
+    assert claim(tools, confirmation_id)["event"] == EVENT
+
+
+def test_a_rejected_unknown_or_verified_proposal_is_not_claimed(tools):
+    mission_id = granted_mission(tools)
+    rejected = propose(tools, mission_id).payload["confirmation_id"]
+    assert tools.store.reject_pending_action(rejected)
+    assert refused_claim(tools, rejected).code == "TDAH_NOT_FOUND"
+    assert refused_claim(tools, "nope").code == "TDAH_NOT_FOUND"
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert refused_claim(tools, confirmation_id).code == "INVALID_ARGUMENTS"
+    assert tools.store.open_pending_action(confirmation_id)
+
+
+def test_the_agent_cannot_claim(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    with pytest.raises(TdahError) as caught:
+        tools.run_app("app_confirm", {"confirmation_id": confirmation_id})
+    assert caught.value.code == "TDAH_NOT_AUTHORISED" and tools.store.open_pending_action(confirmation_id)
+
+
+def test_a_claim_does_not_overwrite_a_newer_report(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Plus récent")
+    receipt = claim(tools, confirmation_id)
+    assert receipt["event"] == EVENT and receipt["change_group_id"] is None
+    assert mission(tools, mission_id)["status_reason"] == "Plus récent"
+    assert mission(tools, mission_id)["pending_actions"][0]["status"] == "confirmed"

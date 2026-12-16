@@ -16,7 +16,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import CONFIRMED_REASON, EXPIRED_REASON, PERSON, Op, TdahStore, UndoRefused
+from tdah_store import CALENDAR_CLAIMED_REASON, CONFIRMED_REASON, EXPIRED_REASON, PERSON, Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -768,16 +768,33 @@ class TdahTools:
         if pending is None:
             raise LookupError("confirmation unknown, already used, rejected or expired")
         claim = self.store.claim_pending_action(args.confirmation_id)
+        if pending["tool"] == CALENDAR_CREATE:
+            return self._claim_calendar_event(pending, claim)
 
         def guard(conn) -> None:
-            row = conn.execute("SELECT result_verified FROM mission WHERE id = ?", (pending["mission_id"],)).fetchone()
-            if row is None or row["result_verified"]:
-                raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
+            _not_verified(conn, pending["mission_id"])
             claim(conn)
         mission_ops = self.store.after_decision(pending, "running", CONFIRMED_REASON)
         receipt = _Frozen(self, pending["mission_id"], guard, actor=pending["actor"],
                           extra_ops=mission_ops).run(pending["tool"], pending["arguments"])
         return {**receipt, "confirmation_id": args.confirmation_id}
+
+    def _claim_calendar_event(self, pending: dict, claim: Callable) -> dict:
+        """The person confirmed an appointment: the relay writes no calendar, it hands the frozen event to the phone,
+        once, and the mission says it is being created (in a change of the person's). calendar.write is checked again
+        inside that change: if it was revoked meanwhile, nothing is claimed and the proposal stays open."""
+        mission_id = pending["mission_id"]
+        still_authorised = self._still_authorised(mission_id, "calendar.write")
+
+        def guard(conn) -> None:
+            _not_verified(conn, mission_id)
+            still_authorised(conn)
+            claim(conn)
+        ops = self.store.after_decision(pending, "running", CALENDAR_CLAIMED_REASON)
+        group = self.store.apply(PERSON, ops, guard)
+        return {"change_group_id": group if ops else None, "rows": len(ops), "summary": "appointment handed to the phone",
+                "confirmation_id": pending["id"], "mission_id": mission_id, "tool": CALENDAR_CREATE,
+                "event": calendar_event(pending["arguments"])}
 
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
         guard = self._checked(args.mission_id, "document.write")
@@ -946,6 +963,12 @@ class TdahTools:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
         return {"next_action": {**current, "item": item}}
+
+
+def _not_verified(conn, mission_id: str) -> None:
+    row = conn.execute("SELECT result_verified FROM mission WHERE id = ?", (mission_id,)).fetchone()
+    if row is None or row["result_verified"]:
+        raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
 
 
 class _AlreadyGranted(Exception):

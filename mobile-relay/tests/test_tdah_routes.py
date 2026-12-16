@@ -607,3 +607,25 @@ def test_an_appointment_without_location_shows_none(client, auth, agent):
     propose_event(client, auth, agent, location=None)
     [pending] = client.get("/api/tdah/pending", headers=auth).json()["pending"]
     assert pending["event"] == {**EVENT, "location": None}
+
+
+def test_confirming_an_appointment_hands_the_event_to_the_phone_once(client, auth, agent):
+    mission, confirmation = propose_event(client, auth, agent)
+    response = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["event"] == EVENT and body["tool"] == "calendar_create" and body["mission_id"] == mission
+    assert body["confirmation_id"] == confirmation and body["change_group_id"]
+    again = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert again.status_code == 404 and again.json()["error_code"] == "TDAH_NOT_FOUND"
+    found = agent("tdah_get_mission", mission_id=mission)["mission"]
+    assert (found["status"], found["status_reason"]) == ("running", "Rendez-vous en cours de création")
+
+
+def test_confirming_an_appointment_after_revoking_calendar_write_is_a_403(client, auth, agent):
+    mission, confirmation = propose_event(client, auth, agent)
+    [row] = agent("tdah_get_mission", mission_id=mission)["mission"]["authorisations"]
+    client.delete(f"/api/tdah/missions/{mission}/authorisations/{row['id']}", headers=auth)
+    refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert refused.status_code == 403 and refused.json()["error_code"] == "TDAH_NOT_AUTHORISED"
+    assert len(client.get("/api/tdah/pending", headers=auth).json()["pending"]) == 1

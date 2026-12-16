@@ -25,6 +25,8 @@ CHANGE_LOG_RETENTION = timedelta(days=90)
 CONFIRMED_REASON = "Action confirmée"
 REJECTED_REASON = "Action refusée"
 EXPIRED_REASON = "Proposition expirée"
+# What the mission says while the phone writes a confirmed appointment (issue #73).
+CALENDAR_CLAIMED_REASON = "Rendez-vous en cours de création"
 PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
