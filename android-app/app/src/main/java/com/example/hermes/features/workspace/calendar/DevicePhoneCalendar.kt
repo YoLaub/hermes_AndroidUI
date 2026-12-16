@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
-import com.example.hermes.core.mobilecontrol.CalendarWriter
+import com.example.hermes.core.calendar.CalendarWriter
 import com.example.hermes.core.mobilecontrol.RawCalendarRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

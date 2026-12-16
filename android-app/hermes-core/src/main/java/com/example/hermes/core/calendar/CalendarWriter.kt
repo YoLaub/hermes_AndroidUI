@@ -1,4 +1,4 @@
-package com.example.hermes.core.mobilecontrol
+package com.example.hermes.core.calendar
 
 import android.Manifest
 import android.content.ContentUris

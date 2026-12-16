@@ -181,7 +181,7 @@ Built 2026-12-16 (#73, relay part), appointments proposed by the agent. The pers
 5. **Cancel.** If the person taps "Annuler" after the creation, the phone deletes the event it created and calls `POST /calendar/:id/cancelled`: the mission goes `needs_decision` with "Rendez-vous annulé : <title>". Only after `created`, once.
 
 Each of claim, outcome and cancel is one change group of the person's (`actor = user`). The agent's `tdah_undo` refuses every change the person made to a mission (these, and a rejection: `TDAH_UNDO_REFUSED`); the person may undo them, which restores the mission's status only (the proposal and its outcome stay as recorded, like any decided proposal). Rejection and the 7-day expiry work as for any proposal (§5.2). The relay never stores the phone's event id and the agent reads only what the phone reported: the mission's status and reason, and each proposal's `status` and `outcome` in `tdah_get_mission`. These routes are app-only actions run as the person (`run_app`), never MCP tools.
-Note: `CalendarWriter` lives in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` means moving it first. Decided 2026-12-15: it moves in milestone 2 (§12.3).
+Note: `CalendarWriter` lived in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` meant moving it first. Decided 2026-12-15: it moves in milestone 2 (§12.3). Done in #73: `CalendarWriter`, `CalendarInfo` and the pure rules `CalendarWritePure` (with `EventFacts`, `ChangeText`, `Problem`) now live in `:hermes-core`, package `com.example.hermes.core.calendar`.
 
 ### 5.5 Error codes (Proposal)
 
