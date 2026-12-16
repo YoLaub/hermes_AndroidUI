@@ -69,6 +69,12 @@ class MissionDetailTest {
     }
 
     @Test
+    fun anUnknownCapabilityInAReasonIsSaidNaturally() {
+        assertEquals("Autorisation manquante : une autorisation inconnue (web.post)",
+            Capabilities.reason("Autorisation manquante : web.post"))
+    }
+
+    @Test
     fun anyOtherReasonIsShownInFull() {
         val long = "La page de test est prête. L’agent demande ton accord pour la mettre en ligne."
         assertEquals(long, MissionDetail.of(mission(reason = long), emptyList(), offline = false).reason)

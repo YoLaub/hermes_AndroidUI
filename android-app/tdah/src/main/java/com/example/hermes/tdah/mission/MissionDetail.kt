@@ -26,7 +26,8 @@ object Capabilities {
 
     fun reason(text: String): String {
         val prefix = naming.firstOrNull { text.startsWith(it) } ?: return text
-        return prefix + name(text.removePrefix(prefix).trim())
+        val key = text.removePrefix(prefix).trim()
+        return prefix + (names[key] ?: "une autorisation inconnue ($key)")
     }
 }
 
