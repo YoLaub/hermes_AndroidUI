@@ -882,3 +882,80 @@ def test_a_proposal_does_not_clear_a_block_for_a_missing_authorisation(tools):
     error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
     assert propose(tools, mission_id).code == "TDAH_NOT_AUTHORISED"
     assert mission(tools, mission_id)["status"] == "blocked" and tools.store.pending_actions() == []
+
+
+def app(tools):
+    return TdahTools(tools.store, actor="user", photos=tools.photos)
+
+
+def confirm(tools, confirmation_id):
+    return app(tools).run("tdah_confirm", {"confirmation_id": confirmation_id})
+
+
+def refused_confirm(tools, confirmation_id):
+    with pytest.raises(TdahError) as caught:
+        confirm(tools, confirmation_id)
+    return caught.value
+
+
+def test_the_persons_confirmation_runs_the_frozen_action_once_as_one_undoable_change(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    receipt = confirm(tools, confirmation_id)
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["title"] == "Envoyer la lettre" and receipt["id"] == item["id"]
+    [change] = tools.store.changes(receipt["change_group_id"])
+    assert change["actor"] == "agent" and item["source"] == "agent"
+    assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert tools.store.count("item") == 1 and tools.store.pending_actions() == []
+    tools.store.undo(receipt["change_group_id"], "user")
+    assert tools.store.count("item") == 0
+
+
+def test_a_confirmation_stands_for_that_one_action_and_grants_nothing(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id, tool="tdah_write_mission_document",
+                              arguments={"content": "Madame, Monsieur"}).payload["confirmation_id"]
+    confirm(tools, confirmation_id)
+    assert mission(tools, mission_id)["document"]["content"] == "Madame, Monsieur"
+    assert tools.store.count("authorisation") == 0
+    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id, content="Autre").code \
+        == "TDAH_NOT_AUTHORISED"
+
+
+def test_a_frozen_update_runs_with_its_frozen_arguments(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    confirmation_id = propose(tools, mission_id, tool="tdah_update_item", arguments={
+        "id": item_id, "state": "abandoned", "state_reason": "Plus utile"}).payload["confirmation_id"]
+    confirm(tools, confirmation_id)
+    found = tools.store.get("item", item_id)
+    assert (found["state"], found["state_reason"]) == ("abandoned", "Plus utile")
+
+
+def test_a_rejected_or_unknown_action_is_never_confirmed(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    assert tools.store.reject_pending_action(confirmation_id)
+    assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert refused_confirm(tools, "nope").code == "TDAH_NOT_FOUND"
+    assert tools.store.count("item") == 0
+
+
+def test_a_confirmation_is_refused_once_the_mission_was_verified(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert refused_confirm(tools, confirmation_id).code == "INVALID_ARGUMENTS"
+    assert tools.store.count("item") == 0
+
+
+def test_the_agent_can_neither_see_nor_run_the_confirmation(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    assert "tdah_confirm" not in {tool["name"] for tool in TOOLS}
+    assert error_of(tools, "tdah_confirm", confirmation_id=confirmation_id).code == "INVALID_ARGUMENTS"
+    with pytest.raises(TdahError) as caught:
+        tools.run("tdah_confirm", {"confirmation_id": confirmation_id})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    assert tools.store.count("item") == 0 and tools.store.open_pending_action(confirmation_id)
