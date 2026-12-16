@@ -1,6 +1,7 @@
 """Calendar appointments the agent proposes for a mission (issue #73, SPEC-tdah-hermes §5.4): the relay checks
 calendar.write and freezes the event; the phone writes it once the person confirms, then reports what happened."""
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -364,3 +365,30 @@ def test_the_agent_cannot_cancel(tools):
         tools.run_app("app_calendar_cancelled", {"confirmation_id": confirmation_id})
     assert caught.value.code == "TDAH_NOT_AUTHORISED"
     assert "app_calendar_cancelled" not in {tool["name"] for tool in TOOLS}
+
+
+# ── Rejection and expiry, as for every proposal ──────────────────────────────
+
+def test_a_rejected_appointment_is_never_handed_to_the_phone(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    assert tools.store.reject_pending_action(confirmation_id)
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Action refusée")
+    assert found["pending_actions"][0]["status"] == "rejected"
+    assert refused_claim(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert refused_report(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+
+
+def test_an_appointment_expires_after_seven_days(tmp_path):
+    now = [datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)]
+    tools = TdahTools(TdahStore(str(tmp_path / "tdah.db"), clock=lambda: now[0]))
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    now[0] += timedelta(days=7, seconds=1)
+    assert tools.store.pending_actions() == []
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Proposition expirée")
+    assert found["pending_actions"][0]["status"] == "expired"
+    assert refused_claim(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert not tools.store.reject_pending_action(confirmation_id)

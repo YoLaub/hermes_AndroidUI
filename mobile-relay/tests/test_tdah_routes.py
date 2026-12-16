@@ -687,3 +687,13 @@ def test_the_phone_reports_a_cancelled_appointment_after_creating_it(client, aut
     assert client.post(path, headers=auth).status_code == 404
     for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
         assert client.post(path, headers=headers).status_code == 401
+
+
+def test_an_appointment_is_rejected_like_any_proposal(client, auth, agent):
+    mission, confirmation = propose_event(client, auth, agent)
+    response = client.post(f"/api/tdah/pending/{confirmation}/reject", headers=auth)
+    assert response.status_code == 200 and response.json() == {"rejected": confirmation}
+    assert client.get("/api/tdah/pending", headers=auth).json()["pending"] == []
+    refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert refused.status_code == 404 and refused.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert agent("tdah_get_mission", mission_id=mission)["mission"]["status_reason"] == "Action refusée"
