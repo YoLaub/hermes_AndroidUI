@@ -160,7 +160,8 @@ CREATE TABLE IF NOT EXISTS pending_action (
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'confirmed', 'rejected')),
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
-    decided_at TEXT
+    decided_at TEXT,
+    change_group_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
 CREATE TABLE IF NOT EXISTS app_token (
@@ -369,14 +370,15 @@ class TdahStore:
         op = Op.update("next_action", current["id"], values) if current else Op.insert("next_action", values)
         return self.apply(actor, [op])
 
-    def apply(self, actor: str, ops: list, guard: Optional[Callable] = None) -> str:
+    def apply(self, actor: str, ops: list, guard: Optional[Callable] = None, group: Optional[str] = None) -> str:
         """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id. `guard(conn)`, if
-        given, runs first inside the same locked transaction: what it checks cannot change before the writes."""
+        given, runs first inside the same locked transaction: what it checks cannot change before the writes. `group`, if
+        given, is the change_group_id to use (so the guard can record it)."""
         self._check_actor(actor)
         for op in ops:
             self._check_op(op)
             self._check_person_only(actor, op)
-        group = uuid.uuid4().hex
+        group = group or uuid.uuid4().hex
         refs: dict = {}
         now = self._now()  # one timestamp per group, so retention never splits a group
         with self._connect() as conn:
@@ -420,6 +422,9 @@ class TdahStore:
                 raise UndoRefused("unknown or expired change group")
             if any(entry["undone_at"] for entry in entries):
                 raise UndoRefused("change group already undone")
+            if conn.execute("SELECT 1 FROM pending_action WHERE change_group_id = ? AND status = 'open'"
+                            " AND expires_at > ?", (change_group_id, self._now())).fetchone():
+                raise UndoRefused("this proposal waits for the person's decision: confirm or reject it first")
             if actor != PERSON and any(_person_only(entry) for entry in entries):
                 raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
             for entry in entries:
@@ -445,16 +450,16 @@ class TdahStore:
     def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
         """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
         reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days."""
-        pending_id = uuid.uuid4().hex
+        pending_id, group = uuid.uuid4().hex, uuid.uuid4().hex
         now = self._clock()
 
         def freeze(conn) -> None:
             conn.execute("INSERT INTO pending_action (id, mission_id, tool, actor, arguments, reason, created_at,"
-                         " expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         " expires_at, change_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (pending_id, mission_id, tool, actor, _dump(arguments), reason, _iso(now),
-                          _iso(now + PENDING_TTL)))
+                          _iso(now + PENDING_TTL), group))
         self.apply(actor, [Op.update("mission", mission_id, {"status": "needs_decision", "status_reason": reason})],
-                   freeze)
+                   freeze, group)
         return pending_id
 
     def open_pending_action(self, pending_id: str) -> Optional[dict]:

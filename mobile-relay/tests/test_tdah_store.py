@@ -512,3 +512,16 @@ def test_a_pending_action_expires_after_7_days(store, clock):
     assert not store.reject_pending_action(pending_id)
     [expired] = store.pending_actions(mission_id=mission_id, open_only=False)
     assert expired["status"] == "expired"
+
+
+def test_a_proposal_waiting_for_the_person_cannot_be_undone(store, clock):
+    mission_id = _mission(store)
+    _propose(store, mission_id)
+    group = store.change_groups()[0]["change_group_id"]
+    for actor in ("agent", "user"):
+        with pytest.raises(UndoRefused):
+            store.undo(group, actor)
+    assert store.get("mission", mission_id)["status_reason"] == "Hors limites : écrire au bailleur"
+    clock.now += timedelta(days=8)
+    store.undo(group, "agent")
+    assert store.get("mission", mission_id)["status_reason"] is None
