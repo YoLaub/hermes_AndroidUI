@@ -306,7 +306,7 @@ class ProposeAction(Args):
 
 CALENDAR_CREATE = "calendar_create"
 _LOCAL_SLOT = "%Y-%m-%dT%H:%M"
-_LOCAL_SLOT_FORMAT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+_LOCAL_SLOT_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$")
 _MAX_EVENT = timedelta(hours=24)
 
 
@@ -329,6 +329,13 @@ class ProposeCalendarEvent(Args):
     def _not_blank(cls, value):
         if not value.strip():
             raise ValueError("give a real text, not blanks")
+        return value
+
+    @field_validator("location")
+    @classmethod
+    def _real_location(cls, value):
+        if value is not None and not value.strip():
+            raise ValueError("leave location out rather than blank")
         return value
 
     @field_validator("start", "end")

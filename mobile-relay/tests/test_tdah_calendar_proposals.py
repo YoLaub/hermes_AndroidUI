@@ -117,7 +117,8 @@ def test_a_proposal_does_not_clear_a_block_for_another_missing_authorisation(too
     {"start": "2026-12-18"}, {"start": "2026-12-18T14:30:00"}, {"start": "2026-12-18T14:30+01:00"},
     {"start": "2026-12-18T14:30Z"}, {"start": "2026-02-30T10:00"}, {"start": "2026-12-18T25:00"},
     {"end": "2026-12-18T14:30"}, {"end": "2026-12-18T14:00"}, {"end": "2026-12-19T14:31"},
-    {"location": "x" * 201},
+    {"location": "x" * 201}, {"location": ""}, {"location": "   "},
+    {"start": "\u0662\u0660\u0662\u0666-12-18T14:30"}, {"start": "\uff12\uff10\uff12\uff16-12-18T14:30"},
 ])
 def test_the_event_must_be_a_real_local_slot(tools, event):
     mission_id = granted_mission(tools)
