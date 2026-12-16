@@ -1,4 +1,4 @@
-package com.example.hermes.core.mobilecontrol
+package com.example.hermes.core.calendar
 
 import org.junit.Assert.*
 import org.junit.Test

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.example.hermes.core.calendar.EventFacts
 
 data class CalendarInfo(val id: Long, val name: String?)
 
