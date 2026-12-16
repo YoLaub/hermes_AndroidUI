@@ -38,7 +38,8 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
                      "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
-                     "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document"}
+                     "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document",
+                     "tdah_propose_action"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -815,3 +816,69 @@ def test_a_verification_checks_the_result_again_inside_the_write(tools, monkeypa
         person.run_app("app_verify_result", {"mission_id": mission_id, "verified": True})
     assert caught.value.code == "INVALID_ARGUMENTS"
     assert mission(tools, mission_id)["result_verified"] is False
+
+
+# ── Confirmation beyond limits (T-23, spec §5.2) ─────────────────────────────
+
+BEYOND = "Envoyer la lettre dépasse mes limites : je te demande"
+
+
+def propose(tools, mission_id, /, tool="tdah_create_item", reason=BEYOND, arguments=None):
+    return error_of(tools, "tdah_propose_action", mission_id=mission_id, tool=tool,
+                    arguments=arguments or {"kind": "task", "title": "Envoyer la lettre"}, reason=reason)
+
+
+def test_a_proposal_writes_nothing_and_waits_for_the_persons_confirmation(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = propose(tools, mission_id)
+    assert refused.code == "TDAH_VALIDATION_REQUIRED"
+    assert refused.payload["confirmation_id"] and refused.payload["question"] == BEYOND
+    assert refused.payload["mission_id"] == mission_id and refused.payload["tool"] == "tdah_create_item"
+    assert call(tools, "tdah_list_items")["items"] == []
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", BEYOND)
+    [pending] = tools.store.pending_actions()
+    assert pending["id"] == refused.payload["confirmation_id"]
+    assert pending["arguments"] == {"kind": "task", "title": "Envoyer la lettre", "mission_id": mission_id}
+
+
+def test_a_proposal_needs_no_authorisation_and_widens_none(tools):
+    mission_id = new_mission(tools)["id"]
+    assert propose(tools, mission_id, tool="tdah_write_mission_document",
+                   arguments={"content": "Madame, Monsieur"}).code \
+        == "TDAH_VALIDATION_REQUIRED"
+    assert mission(tools, mission_id)["authorisations"] == []
+    assert tools.store.count("mission_document") == 0
+
+
+def test_a_proposal_is_checked_like_the_real_write(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    for tool, arguments in [("tdah_create_item", {"kind": "task"}),
+                            ("tdah_create_item", {"kind": "task", "title": "x", "due_at": "jeudi"}),
+                            ("tdah_update_item", {"id": item_id, "state": "abandoned"}),
+                            ("tdah_write_mission_document", {"content": "   "}),
+                            ("tdah_create_item", {"kind": "task", "title": "x", "mission_id": "another"}),
+                            ("tdah_undo", {"change_group_id": "x"}),
+                            ("tdah_upsert_project", {"title": "x", "kind": "idea"})]:
+        refused = propose(tools, mission_id, tool=tool, arguments=arguments)
+        assert refused.code == "INVALID_ARGUMENTS", (tool, arguments)
+    assert propose(tools, mission_id, tool="tdah_update_item", arguments={"id": "nope", "title": "x"}).code == "TDAH_NOT_FOUND"
+    assert propose(tools, mission_id, reason="  ").code == "INVALID_ARGUMENTS"
+    assert tools.store.pending_actions(open_only=False) == []
+    assert mission(tools, mission_id)["status"] == "needs_decision" and mission(tools, mission_id)["status_reason"] is None
+
+
+def test_a_proposal_for_an_unknown_or_verified_mission_is_refused(tools):
+    assert propose(tools, "nope").code == "TDAH_NOT_FOUND"
+    mission_id = new_mission(tools)["id"]
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert propose(tools, mission_id).code == "INVALID_ARGUMENTS"
+    assert tools.store.pending_actions(open_only=False) == []
+
+
+def test_a_proposal_does_not_clear_a_block_for_a_missing_authorisation(tools):
+    mission_id = new_mission(tools)["id"]
+    error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
+    assert propose(tools, mission_id).code == "TDAH_NOT_AUTHORISED"
+    assert mission(tools, mission_id)["status"] == "blocked" and tools.store.pending_actions() == []

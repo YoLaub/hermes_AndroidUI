@@ -108,3 +108,24 @@ def test_a_mission_write_without_authorisation_is_refused_through_mcp(client):
     assert refused["isError"] and text.startswith("TDAH_NOT_AUTHORISED:") and "items.write" in text
     items = json.loads(tool("tdah_list_items")["content"][0]["text"])["items"]
     assert items == []
+
+
+def call_tool(client, name, arguments, token="tdah-test"):
+    return rpc(client, "tools/call", {"name": name, "arguments": arguments}, token=token)
+
+
+def test_a_proposal_beyond_the_limits_answers_validation_required_with_its_confirmation_id(client):
+    project = json.loads(call_tool(client, "tdah_upsert_project", {"title": "Lettre", "kind": "digital"})
+                         ["content"][0]["text"])["id"]
+    mission = json.loads(call_tool(client, "tdah_create_mission", {"project_id": project, "goal": "Rédiger"})
+                         ["content"][0]["text"])["id"]
+    result = call_tool(client, "tdah_propose_action", {
+        "mission_id": mission, "tool": "tdah_create_item", "arguments": {"kind": "task", "title": "Envoyer"},
+        "reason": "Envoyer dépasse mes limites"})
+    assert result["isError"]
+    code, _, body = result["content"][0]["text"].partition(": ")
+    payload = json.loads(body)
+    assert code == "TDAH_VALIDATION_REQUIRED" and payload["confirmation_id"]
+    assert payload["question"] == "Envoyer dépasse mes limites"
+    items = json.loads(call_tool(client, "tdah_list_items", {})["content"][0]["text"])["items"]
+    assert items == []
