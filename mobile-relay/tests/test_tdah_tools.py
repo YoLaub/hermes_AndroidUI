@@ -40,7 +40,7 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
                      "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document",
-                     "tdah_propose_action"}
+                     "tdah_propose_action", "tdah_propose_calendar_event"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 

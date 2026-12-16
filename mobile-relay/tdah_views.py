@@ -1,5 +1,6 @@
 """Read views of the TDAH app (SPEC-tdah-hermes §6), computed from the store; no writes here."""
 from tdah_store import TdahStore
+from tdah_tools import CALENDAR_CREATE, calendar_event
 
 HOME_DEADLINES = 5
 
@@ -26,14 +27,16 @@ def home(store: TdahStore) -> dict:
 
 def pending(store: TdahStore) -> list:
     """The open pending actions, each with the title of the item it touches, so the person sees what they confirm:
-    the title a frozen creation will give, the item's current title for a frozen update, None for a document."""
+    the title a frozen creation will give, the item's current title for a frozen update, None for a document or an
+    appointment. An appointment (calendar_create) also has its event: title, start, end, location; None otherwise."""
     found = []
     for action in store.pending_actions():
         arguments, title = action["arguments"], None
+        event = calendar_event(arguments) if action["tool"] == CALENDAR_CREATE else None
         if action["tool"] == "tdah_create_item":
             title = arguments.get("title")
         elif action["tool"] == "tdah_update_item":
             item = store.get("item", arguments.get("id", ""))
             title = item["title"] if item else None
-        found.append({**action, "item_title": title})
+        found.append({**action, "item_title": title, "event": event})
     return found

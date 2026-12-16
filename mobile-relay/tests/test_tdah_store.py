@@ -69,6 +69,23 @@ def test_opening_a_file_made_before_groups_adds_them_and_keeps_its_data(tmp_path
     assert store.get("item_group", store.get("item", "i1")["group_id"])["name"] == "Voiture"
 
 
+def test_opening_a_file_made_before_calendar_outcomes_adds_the_column_and_keeps_its_proposals(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    store = TdahStore(path)
+    pending_id = _propose(store, _mission(store))
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE pending_action DROP COLUMN outcome")
+    reopened = TdahStore(path)
+    [pending] = reopened.pending_actions()
+    assert pending["id"] == pending_id and pending["outcome"] is None
+
+
+def test_a_pending_action_outcome_is_one_of_the_phones_reports(store):
+    pending_id = _propose(store, _mission(store))
+    with pytest.raises(sqlite3.IntegrityError), store._connect() as conn:
+        conn.execute("UPDATE pending_action SET outcome = 'maybe' WHERE id = ?", (pending_id,))
+
+
 def test_the_file_is_its_own(tmp_path):
     path = tmp_path / "tdah.db"
     TdahStore(str(path))
