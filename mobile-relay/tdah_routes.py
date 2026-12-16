@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 
 APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
-_STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_UNDO_REFUSED": 409}
+_STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_NOT_AUTHORISED": 403, "TDAH_UNDO_REFUSED": 409}
 _TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to"}
 ORPHAN_PHOTO_SECONDS = 24 * 3600
 

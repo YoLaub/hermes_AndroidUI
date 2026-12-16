@@ -496,3 +496,12 @@ def test_undoing_a_revocation_is_refused_while_another_valid_row_holds_that_capa
         agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
     assert refused.value.code == "TDAH_NOT_AUTHORISED"
     assert not [a for a in agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"] if a["valid"]]
+
+
+def test_a_missing_authorisation_is_a_403(client, auth, agent, monkeypatch):
+    """Spec §6: TDAH_NOT_AUTHORISED maps to 403, here when the app's action is run by a non-person actor."""
+    monkeypatch.setattr(tdah_tools, "tools_for", lambda actor: tdah_tools.TdahTools(
+        tdah_tools.default_tools().store, actor="agent"))
+    _, mission_id = new_mission(agent)
+    response = grant(client, auth, mission_id)
+    assert response.status_code == 403 and response.json()["error_code"] == "TDAH_NOT_AUTHORISED"
