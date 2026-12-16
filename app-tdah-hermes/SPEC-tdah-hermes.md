@@ -220,6 +220,9 @@ Notes on the mock-ups:
 - "The audio is not kept" (Capture, My data) is a promise to the user: it may ship only once verified on a device (see the `SpeechRecognitionManager` caution in §4).
 - "Grant access" to the calendar covers two things: the Android calendar permission and the mission authorisation (§5.2). Both are needed, each revocable.
 - Still to mock up: a first-launch connection screen (server and token), as Budget's `SetupScreen`.
+- Screen 10 (idea, `Idee-jardinage`): Built #74. Tapping an idea in the Overview opens its sheet: interest, benefits, constraints, unknowns, first action, each labelled; an empty field reads « Pas encore exploré. », never hidden; « Explorer n’engage à rien » is stated and no button creates anything. Read-only: the mock-up's « En faire un projet / Garder l’idée / Abandonner » need a project state route the relay does not have (the person asks the agent); the mind map is its own issue (§12.3).
+- Screen 11 (real project, `Projet-bureau`): Built #75. Tapping a real-world project opens its plan: outcome and limits when set, the steps by `position` with « Terminée » / « À faire », the first to do marked « Prochaine étape », and « N étapes sur M » as on the Overview. Read-only (steps change through the agent). Not built: the mock-up's « Bloquée » step (a step is only `todo` or `done`, §4) and the framing card (« Demander un créneau », « Laisser en attente »), which has no relay field.
+- Both read the projects the Overview already loaded; offline they show its snapshot under the unavailable banner (§9).
 
 ## 8. Notifications
 

@@ -29,10 +29,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hermes.tdah.AppState
 import com.example.hermes.tdah.TdahViewModel
 import com.example.hermes.tdah.offline.OfflineText
+import com.example.hermes.tdah.project.ProjectDetail
 import com.example.hermes.tdah.ui.agent.AgentScreen
 import com.example.hermes.tdah.ui.now.CaptureSheet
 import com.example.hermes.tdah.ui.now.NowScreen
 import com.example.hermes.tdah.ui.overview.OverviewScreen
+import com.example.hermes.tdah.ui.project.ProjectScreen
 import com.example.hermes.tdah.ui.setup.SetupScreen
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
@@ -60,6 +62,8 @@ fun TdahApp(vm: TdahViewModel) {
 private fun Tabs(vm: TdahViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     var capturing by rememberSaveable { mutableStateOf(false) }
+    // The idea sheet or plan opened from the Overview (#74, #75); back returns to the Overview.
+    var openProject by rememberSaveable { mutableStateOf<String?>(null) }
     val chat by vm.chat.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
@@ -81,7 +85,7 @@ private fun Tabs(vm: TdahViewModel) {
             NavigationBar(containerColor = TdahColors.Card) {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
-                        selected = tab == entry, onClick = { tab = entry },
+                        selected = tab == entry, onClick = { tab = entry; openProject = null },
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(entry.label, style = TdahType.Label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -101,9 +105,13 @@ private fun Tabs(vm: TdahViewModel) {
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
                     onSeeAll = { tab = Tab.Overview })
-                Tab.Overview -> OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
+                Tab.Overview -> openProject?.let { id ->
+                    ProjectScreen(ProjectDetail.of(overview.projects, id), overview.offline, overview.syncedAt,
+                        onBack = { openProject = null }, onRetry = vm::refreshOverview)
+                } ?: OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection, waiting = waiting, toast = now.toast, onUndo = vm::undoToast,
-                    onDismissToast = vm::dismissToast)
+                    onDismissToast = vm::dismissToast,
+                    onOpenProject = { id -> if (ProjectDetail.of(overview.projects, id) != null) openProject = id })
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
                     waiting = waiting.map { it.text }, onCapture = { capturing = true })
