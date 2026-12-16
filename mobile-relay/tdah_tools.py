@@ -694,6 +694,7 @@ class TdahTools:
         changes = self.store.changes(args.change_group_id)
         if self.actor == ACTOR:
             self._may_undo_documents(changes)
+        self._may_undo_revocations(changes)
         self.store.undo(args.change_group_id, self.actor)
         for change in changes:  # a photo goes with its drop (decided 2026-12-14)
             if change["entity"] == "capture" and change["before"] is None and (change["after"] or {}).get("file_ref"):
@@ -744,6 +745,20 @@ class TdahTools:
                 message = f"undoing this document write needs the document.write authorisation of mission {mission_id}"
                 raise TdahError("TDAH_NOT_AUTHORISED", message,
                                 {"message": message, "mission_id": mission_id, "capability": "document.write"})
+
+    def _may_undo_revocations(self, changes: list) -> None:
+        """Undoing a revocation makes the row valid again: refused while another valid row holds that capability for
+        that mission, so one revocation always ends the capability."""
+        for change in changes:
+            before, after = change["before"], change["after"]
+            if change["entity"] != "authorisation" or not before or not after:
+                continue
+            if before["revoked_at"] is None and after["revoked_at"] is not None:
+                others = [row for row in self._valid_authorisations(after["mission_id"], after["capability"])
+                          if row["id"] != change["entity_id"]]
+                if others:
+                    raise TdahError("TDAH_UNDO_REFUSED", f"mission {after['mission_id']} holds {after['capability']} "
+                                                         "again through a later grant: revoke that one instead")
 
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [_authorisation_view(row) for row in self.store.rows("authorisation", mission_id=mission["id"])]

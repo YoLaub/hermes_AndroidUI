@@ -482,3 +482,17 @@ def test_mission_writes_need_the_app_token(client, auth, agent):
     found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
     assert [a["capability"] for a in found["authorisations"]] == ["document.write"]
     assert found["authorisations"][0]["valid"] is True
+
+
+def test_undoing_a_revocation_is_refused_while_another_valid_row_holds_that_capability(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    first = grant(client, auth, mission_id).json()
+    revoked = revoke(client, auth, mission_id, first["id"]).json()
+    second = grant(client, auth, mission_id).json()
+    response = client.post(f"/api/tdah/undo/{revoked['change_group_id']}", headers=auth)
+    assert response.status_code == 409 and response.json()["error_code"] == "TDAH_UNDO_REFUSED"
+    revoke(client, auth, mission_id, second["id"])
+    with pytest.raises(tdah_tools.TdahError) as refused:
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    assert refused.value.code == "TDAH_NOT_AUTHORISED"
+    assert not [a for a in agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"] if a["valid"]]
