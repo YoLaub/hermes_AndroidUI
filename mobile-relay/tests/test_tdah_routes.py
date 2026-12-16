@@ -365,3 +365,53 @@ def test_undoing_the_grant_puts_the_mission_back_as_blocked(client, auth, agent)
     assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
     found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
     assert found["status"] == "blocked" and found["authorisations"] == []
+
+
+def revoke(client, auth, mission_id, authorisation_id):
+    return client.delete(f"/api/tdah/missions/{mission_id}/authorisations/{authorisation_id}", headers=auth)
+
+
+def test_the_person_revokes_an_authorisation_which_stays_in_history_and_can_undo_it(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    response = revoke(client, auth, mission_id, granted["id"])
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["change_group_id"] and receipt["summary"] == "authorisation revoked"
+    assert receipt["authorisation"]["valid"] is False and receipt["authorisation"]["revoked_at"]
+    [row] = agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]
+    assert row["id"] == granted["id"] and row["valid"] is False
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"][0]["actor"] == "user"
+    with pytest.raises(tdah_tools.TdahError) as refused:
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    assert refused.value.code == "TDAH_NOT_AUTHORISED"
+    grant_again = grant(client, auth, mission_id).json()
+    assert grant_again["id"] != granted["id"] and grant_again["change_group_id"]
+
+
+def test_undoing_a_revocation_makes_the_authorisation_valid_again(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    receipt = revoke(client, auth, mission_id, granted["id"]).json()
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    [row] = agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]
+    assert row["valid"] is True
+
+
+def test_revoking_twice_is_idempotent(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    first = revoke(client, auth, mission_id, granted["id"]).json()
+    again = revoke(client, auth, mission_id, granted["id"])
+    assert again.status_code == 200 and again.json()["change_group_id"] is None
+    assert again.json()["authorisation"]["revoked_at"] == first["authorisation"]["revoked_at"]
+
+
+def test_revoking_an_unknown_or_another_missions_authorisation_is_not_found(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    other = agent("tdah_create_mission", project_id=project_id, goal="Autre lettre")["id"]
+    granted = grant(client, auth, other).json()
+    for mission, authorisation in ((mission_id, granted["id"]), (mission_id, "nope"), ("nope", granted["id"])):
+        response = revoke(client, auth, mission, authorisation)
+        assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert agent("tdah_get_mission", mission_id=other)["mission"]["authorisations"][0]["valid"] is True

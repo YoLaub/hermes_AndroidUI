@@ -291,6 +291,12 @@ class GrantAuthorisation(Args):
         return value
 
 
+class RevokeAuthorisation(Args):
+    """The person revokes one authorisation of a mission: it ends (revoked_at), it is never deleted."""
+    mission_id: str = Field(**ID)
+    authorisation_id: str = Field(**ID)
+
+
 class GetProject(Args):
     """One project, shaped as in tdah_list_projects."""
     project_id: str = Field(**ID)
@@ -321,6 +327,7 @@ MODELS = {
 APP_MODELS = {
     "app_get_project": GetProject,
     "app_grant_authorisation": GrantAuthorisation,
+    "app_revoke_authorisation": RevokeAuthorisation,
 }
 
 
@@ -379,6 +386,7 @@ class TdahTools:
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
             "app_grant_authorisation": self._grant_authorisation,
+            "app_revoke_authorisation": self._revoke_authorisation,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -650,6 +658,19 @@ class TdahTools:
             return {"change_group_id": None, "rows": 0, "summary": "already granted", "id": existing["id"],
                     "authorisation": _authorisation_view(existing)}
         return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", receipt["id"]))}
+
+    def _revoke_authorisation(self, args: RevokeAuthorisation) -> dict:
+        """Ends one authorisation of this mission. Revoking one already revoked writes nothing and answers its row, so
+        a repeated request is harmless."""
+        row = self.store.get("authorisation", args.authorisation_id)
+        if row is None or row["mission_id"] != args.mission_id:
+            raise LookupError(f"authorisation {args.authorisation_id} of mission {args.mission_id} not found")
+        if row["revoked_at"] is not None:
+            return {"change_group_id": None, "rows": 0, "summary": "already revoked", "id": row["id"],
+                    "authorisation": _authorisation_view(row)}
+        receipt = self._write([Op.update("authorisation", row["id"], {"revoked_at": self.store._now()})],
+                              "authorisation revoked")
+        return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", row["id"]))}
 
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)

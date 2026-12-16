@@ -90,6 +90,11 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     def grant(request: Request, mission_id: str, body: JsonObject):
         return run_app(authorize(request), "app_grant_authorisation", {**body, "mission_id": mission_id})
 
+    @router.delete("/missions/{mission_id}/authorisations/{authorisation_id}")
+    def revoke(request: Request, mission_id: str, authorisation_id: str):
+        return run_app(authorize(request), "app_revoke_authorisation",
+                       {"mission_id": mission_id, "authorisation_id": authorisation_id})
+
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):
         tools = authorize(request)
