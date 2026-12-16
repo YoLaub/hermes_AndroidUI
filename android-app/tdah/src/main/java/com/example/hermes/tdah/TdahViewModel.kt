@@ -400,6 +400,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val state = _detail.value ?: return
         val missionId = state.mission?.id ?: return
         if (!state.canWrite) return
+        val from = state.opened
         _detail.update { it?.writing() }
         viewModelScope.launch {
             val toast = try {
@@ -410,7 +411,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 MissionToasts.refusal(e, prefix)
             }
             // Still locked: a second tap before the reload would act on what the first one already changed.
-            _detail.update { it?.written(toast) }
+            _detail.update { it?.written(from, toast) }
             loadDetail()
         }
     }

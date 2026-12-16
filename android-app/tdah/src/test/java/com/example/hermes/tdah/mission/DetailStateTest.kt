@@ -76,7 +76,7 @@ class DetailStateTest {
     fun aWriteStaysLockedUntilTheMissionIsReadAgain() {
         val sent = ready.writing()
         assertFalse(sent.canWrite)
-        val answered = sent.written(Toast("Autorisation accordée : Lire ton calendrier", "g1"))
+        val answered = sent.written(Opened.Mission("m1"), Toast("Autorisation accordée : Lire ton calendrier", "g1"))
         assertFalse("still locked: the reload is not done", answered.canWrite)
         assertEquals("g1", answered.toast!!.changeGroupId)
         val reread = answered.loaded(project, mission, open, at = 6)
@@ -86,8 +86,14 @@ class DetailStateTest {
 
     @Test
     fun aFailedReloadUnlocksToo() {
-        val answered = ready.writing().written(Toast("x", "g1"))
+        val answered = ready.writing().written(Opened.Mission("m1"), Toast("x", "g1"))
         assertFalse(answered.failed(Problem.Network, known = null).busy)
         assertFalse(answered.refused("Lecture impossible").busy)
+    }
+
+    @Test
+    fun anAnswerOnlyShowsOnTheScreenItBelongsTo() {
+        val elsewhere = DetailState(Opened.Mission("m2")).loaded(project, mission, open, at = 5)
+        assertEquals(elsewhere, elsewhere.written(Opened.Mission("m1"), Toast("Résultat vérifié", "g1")))
     }
 }

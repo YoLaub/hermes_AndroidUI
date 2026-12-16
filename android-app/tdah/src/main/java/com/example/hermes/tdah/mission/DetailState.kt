@@ -33,8 +33,11 @@ data class DetailState(
     /** A write leaves: every gesture is off until the mission is read again. */
     fun writing(): DetailState = copy(busy = true)
 
-    /** The relay answered the write: its toast shows, the gestures stay off until the reload ends. */
-    fun written(toast: Toast): DetailState = copy(toast = toast)
+    /**
+     * The relay answered the write made on [from]: its toast shows there, the gestures stay off until the reload ends.
+     * The person may have left that screen meanwhile: another screen never gets it.
+     */
+    fun written(from: Opened, toast: Toast): DetailState = if (opened == from) copy(toast = toast) else this
 
     /** The relay refused the read, in its words. */
     fun refused(text: String): DetailState = copy(loading = false, refusal = text, busy = false)
