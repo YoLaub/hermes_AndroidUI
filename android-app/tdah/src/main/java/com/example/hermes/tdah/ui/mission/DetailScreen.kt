@@ -39,8 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.agent.InlineMarkdown
 import com.example.hermes.tdah.mission.AuthorisationRow
 import com.example.hermes.tdah.mission.DetailState
+import com.example.hermes.tdah.mission.DocumentMarkdown
 import com.example.hermes.tdah.mission.MissionDetail
 import com.example.hermes.tdah.mission.MissionView
 import com.example.hermes.tdah.mission.Opened
@@ -50,6 +52,7 @@ import com.example.hermes.tdah.overview.Projects
 import com.example.hermes.tdah.ui.OfflineBanner
 import com.example.hermes.tdah.ui.OfflineReason
 import com.example.hermes.tdah.ui.ToastBar
+import com.example.hermes.tdah.ui.inlineText
 import com.example.hermes.tdah.ui.overview.missionLooks
 import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
@@ -155,12 +158,43 @@ private fun LazyListScope.missionItems(view: MissionView, projectTitle: String?,
     if (view.showVerify) item { Verify(view.verified, view.canVerify && canWrite, actions.onVerify) }
     view.document?.let { text ->
         item { SectionTitle("Document") }
-        item {
-            SelectionContainer {
-                Text(text, style = TdahType.Body, modifier = Modifier.fillMaxWidth()
-                    .background(TdahColors.Card, RoundedCornerShape(16.dp)).padding(16.dp))
+        item { Document(text) }
+    }
+}
+
+/** The mission document, its basic Markdown rendered with the type scale (#118); all of it stays selectable. */
+@Composable
+private fun Document(text: String) {
+    val blocks = remember(text) { DocumentMarkdown.parse(text) }
+    SelectionContainer {
+        Column(
+            Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(16.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            blocks.forEach { block ->
+                when (block) {
+                    is DocumentMarkdown.Block.Heading -> Text(inlineText(block.spans), style = documentHeadingStyle(block.level))
+                    is DocumentMarkdown.Block.Paragraph -> Text(inlineText(block.spans), style = TdahType.Body)
+                    is DocumentMarkdown.Block.Bullets -> block.items.forEach { ListItem("•", it) }
+                    is DocumentMarkdown.Block.Numbered -> block.items.forEach { ListItem(it.number, it.spans) }
+                }
             }
         }
+    }
+}
+
+/** A document heading level (1 to 3) on the type scale: the sheet heading, the page title, then bold body. */
+internal fun documentHeadingStyle(level: Int) = when (level) {
+    1 -> TdahType.Heading
+    2 -> TdahType.PageTitle
+    else -> TdahType.BodyStrong
+}
+
+@Composable
+private fun ListItem(marker: String, spans: List<InlineMarkdown.Span>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(marker, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
+        Text(inlineText(spans), style = TdahType.Body, modifier = Modifier.weight(1f))
     }
 }
 
