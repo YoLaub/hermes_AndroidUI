@@ -95,6 +95,10 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         return run_app(authorize(request), "app_revoke_authorisation",
                        {"mission_id": mission_id, "authorisation_id": authorisation_id})
 
+    @router.post("/missions/{mission_id}/verify")
+    def verify(request: Request, mission_id: str, body: JsonObject):
+        return run_app(authorize(request), "app_verify_result", {**body, "mission_id": mission_id})
+
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):
         tools = authorize(request)

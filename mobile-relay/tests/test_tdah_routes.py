@@ -415,3 +415,70 @@ def test_revoking_an_unknown_or_another_missions_authorisation_is_not_found(clie
         response = revoke(client, auth, mission, authorisation)
         assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
     assert agent("tdah_get_mission", mission_id=other)["mission"]["authorisations"][0]["valid"] is True
+
+
+def verify(client, auth, mission_id, **body):
+    return client.post(f"/api/tdah/missions/{mission_id}/verify", headers=auth, json=body)
+
+
+def done_mission(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    grant(client, auth, mission_id)
+    agent("tdah_report_mission_status", mission_id=mission_id, status="done", reason="Lettre rédigée",
+          result="La lettre est dans le document")
+    return mission_id
+
+
+def test_the_person_verifies_a_done_result_and_can_undo_it(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    response = verify(client, auth, mission_id, verified=True)
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["change_group_id"] and receipt["summary"] == "result verified"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is True
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"][0]["actor"] == "user"
+    with pytest.raises(tdah_tools.TdahError):
+        agent("tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je reprends")
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+
+
+def test_the_person_can_unverify_a_result(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    verify(client, auth, mission_id, verified=True)
+    response = verify(client, auth, mission_id, verified=False)
+    assert response.status_code == 200 and response.json()["summary"] == "result no longer verified"
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert found["result_verified"] is False and found["status"] == "done"
+
+
+def test_only_a_done_mission_with_a_result_can_be_verified(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    response = verify(client, auth, mission_id, verified=True)
+    assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+    response = verify(client, auth, "nope", verified=True)
+    assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_a_verification_takes_a_boolean_and_no_note(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    for body in ({}, {"verified": "yes"}, {"verified": True, "note": "Parfait"}):
+        response = client.post(f"/api/tdah/missions/{mission_id}/verify", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+
+
+def test_mission_writes_need_the_app_token(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    aid = grant(client, auth, mission_id).json()["id"]
+    calls = ((client.post, f"/api/tdah/missions/{mission_id}/authorisations", {"capability": "items.write"}),
+             (client.delete, f"/api/tdah/missions/{mission_id}/authorisations/{aid}", None),
+             (client.post, f"/api/tdah/missions/{mission_id}/verify", {"verified": False}))
+    for method, path, body in calls:
+        kwargs = {} if body is None else {"json": body}
+        for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+            assert method(path, headers=headers, **kwargs).status_code == 401
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert [a["capability"] for a in found["authorisations"]] == ["document.write"]
+    assert found["authorisations"][0]["valid"] is True

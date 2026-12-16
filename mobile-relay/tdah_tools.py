@@ -297,6 +297,13 @@ class RevokeAuthorisation(Args):
     authorisation_id: str = Field(**ID)
 
 
+class VerifyResult(Args):
+    """The person checks a mission's result: verified true for a done mission with a result, false to take it back.
+    No note: no field holds one; the person says more to the agent in the chat."""
+    mission_id: str = Field(**ID)
+    verified: bool
+
+
 class GetProject(Args):
     """One project, shaped as in tdah_list_projects."""
     project_id: str = Field(**ID)
@@ -328,6 +335,7 @@ APP_MODELS = {
     "app_get_project": GetProject,
     "app_grant_authorisation": GrantAuthorisation,
     "app_revoke_authorisation": RevokeAuthorisation,
+    "app_verify_result": VerifyResult,
 }
 
 
@@ -387,6 +395,7 @@ class TdahTools:
             "app_get_project": self._get_project,
             "app_grant_authorisation": self._grant_authorisation,
             "app_revoke_authorisation": self._revoke_authorisation,
+            "app_verify_result": self._verify_result,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -671,6 +680,15 @@ class TdahTools:
         receipt = self._write([Op.update("authorisation", row["id"], {"revoked_at": self.store._now()})],
                               "authorisation revoked")
         return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", row["id"]))}
+
+    def _verify_result(self, args: VerifyResult) -> dict:
+        mission = self.store.get("mission", args.mission_id)
+        if mission is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        if args.verified and (mission["status"] != "done" or mission["result"] is None):
+            raise TdahError("INVALID_ARGUMENTS", "only a done mission with a result can be verified")
+        summary = "result verified" if args.verified else "result no longer verified"
+        return self._write([Op.update("mission", args.mission_id, {"result_verified": int(args.verified)})], summary)
 
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
