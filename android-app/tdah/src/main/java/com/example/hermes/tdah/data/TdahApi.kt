@@ -72,6 +72,62 @@ data class Change(
 @Serializable
 data class Group(val id: String, val name: String)
 
+/** One step of a real_world project's plan (spec §4, project_step): state todo or done. */
+@Serializable
+data class ProjectStep(val id: String, val title: String, val state: String = "todo", val position: Int = 0)
+
+/** One capability granted to a mission (spec §12.3); [scope] is the JSON object as the relay keeps it, a string. */
+@Serializable
+data class Authorisation(
+    val id: String,
+    val capability: String,
+    val scope: String = "{}",
+    @SerialName("granted_at") val grantedAt: String? = null,
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    val valid: Boolean = false,
+)
+
+/**
+ * Delegated work on a digital project (spec §4). status: todo, running, needs_decision, blocked, done, failed;
+ * [statusReason] says why; [resultVerified] is set by the person only; [hasDocument]: the relay holds its document.
+ */
+@Serializable
+data class Mission(
+    val id: String,
+    @SerialName("project_id") val projectId: String? = null,
+    val goal: String,
+    val limits: String = "",
+    val status: String = "needs_decision",
+    @SerialName("status_reason") val statusReason: String? = null,
+    val result: String? = null,
+    @SerialName("result_verified") val resultVerified: Boolean = false,
+    val authorisations: List<Authorisation> = emptyList(),
+    @SerialName("has_document") val hasDocument: Boolean = false,
+)
+
+/**
+ * A project (spec §4): kind idea, real_world or digital; state exploring, planned, delegated, done or abandoned. The
+ * idea sheet is [interest] to [firstAction]; a real_world project has ordered [steps]; a digital one has [missions].
+ */
+@Serializable
+data class Project(
+    val id: String,
+    val title: String,
+    val kind: String,
+    val state: String = "exploring",
+    val outcome: String = "",
+    val limits: String = "",
+    val interest: String = "",
+    val benefits: String = "",
+    val constraints: String = "",
+    val unknowns: String = "",
+    @SerialName("first_action") val firstAction: String = "",
+    val steps: List<ProjectStep> = emptyList(),
+    @SerialName("steps_total") val stepsTotal: Int = 0,
+    @SerialName("steps_done") val stepsDone: Int = 0,
+    val missions: List<Mission> = emptyList(),
+)
+
 /** The relay's TDAH app API, with the TDAH token. It never sees the WebUI cookie. */
 class TdahApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
     class TokenRejected : IOException("tdah token rejected")
@@ -87,6 +143,9 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
 
     @Serializable
     private data class GroupList(val groups: List<Group> = emptyList())
+
+    @Serializable
+    private data class ProjectList(val projects: List<Project> = emptyList())
 
     @Serializable
     private data class ChangeList(val changes: List<Change> = emptyList())
@@ -112,6 +171,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
 
     suspend fun groups(): List<Group> =
         json.decodeFromString(GroupList.serializer(), get("$relayUrl/api/tdah/groups")).groups
+
+    /** Every project, with its steps and its missions (GET /api/tdah/projects, no filter: nothing hidden). */
+    suspend fun projects(): List<Project> =
+        json.decodeFromString(ProjectList.serializer(), get("$relayUrl/api/tdah/projects")).projects
 
     /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
      *  names who takes it. */

@@ -137,4 +137,89 @@ class TdahApiTest {
         }
         assertEquals("INVALID_ARGUMENTS", refused.code)
     }
+
+    /** Copied from the relay's own tdah_list_projects output (ids shortened), plus one field it may add later. */
+    private val projectsJson = """{"projects":[
+        {"id":"p1","title":"Lettre au bailleur","kind":"digital","state":"exploring","outcome":"Une lettre prête",
+         "limits":"Pas d envoi","interest":"","benefits":"","constraints":"","unknowns":"","first_action":"",
+         "created_at":"2026-12-16T09:46:39.095325+00:00","updated_at":"2026-12-16T09:46:39.095325+00:00",
+         "steps":[],"steps_total":0,"steps_done":0,"missions":[
+          {"id":"m1","project_id":"p1","goal":"Rédiger la lettre","limits":"Brouillon seulement","status":"blocked",
+           "status_reason":"Autorisation manquante : document.write","result":null,"result_verified":false,
+           "created_at":"2026-12-16T09:46:39.096168+00:00","updated_at":"2026-12-16T09:46:39.096795+00:00",
+           "authorisations":[{"id":"a1","mission_id":"m1","capability":"document.write",
+             "scope":"{\"folder\": \"lettres\"}","granted_at":"2026-12-16T09:46:43.044568+00:00",
+             "revoked_at":null,"created_at":"2026-12-16T09:46:43.044719+00:00",
+             "updated_at":"2026-12-16T09:46:43.044719+00:00","valid":true}],
+           "has_document":true,"someday":"ignored"}]},
+        {"id":"p2","title":"Bureau","kind":"real_world","state":"planned","outcome":"","limits":"","interest":"",
+         "benefits":"","constraints":"","unknowns":"","first_action":"",
+         "created_at":"2026-12-16T09:46:39.097293+00:00","updated_at":"2026-12-16T09:46:39.097293+00:00",
+         "steps":[{"id":"s1","project_id":"p2","position":0,"title":"Vider","state":"done",
+           "created_at":"2026-12-16T09:46:39.097293+00:00","updated_at":"2026-12-16T09:46:39.097293+00:00"},
+          {"id":"s2","project_id":"p2","position":1,"title":"Trier","state":"todo",
+           "created_at":"2026-12-16T09:46:39.097293+00:00","updated_at":"2026-12-16T09:46:39.097293+00:00"}],
+         "steps_total":2,"steps_done":1,"missions":[]},
+        {"id":"p3","title":"Jardin","kind":"idea","state":"exploring","outcome":"","limits":"","interest":"Calme",
+         "benefits":"De l air","constraints":"Peu de place","unknowns":"Le sol","first_action":"Lister les plantes",
+         "created_at":"2026-12-16T09:46:39.097898+00:00","updated_at":"2026-12-16T09:46:39.097898+00:00",
+         "steps":[],"steps_total":0,"steps_done":0,"missions":[],"mind_map":{}}]}"""
+
+    @Test
+    fun projectsReadEveryProjectWithItsStepsAndMissions() = runTest {
+        relay.reply = 200 to projectsJson
+        val projects = api.projects()
+        assertEquals("GET /api/tdah/projects", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals(listOf("p1", "p2", "p3"), projects.map { it.id })
+
+        val letter = projects[0]
+        assertEquals("Lettre au bailleur", letter.title)
+        assertEquals("digital", letter.kind)
+        assertEquals("exploring", letter.state)
+        assertEquals("Une lettre prête", letter.outcome)
+        assertEquals("Pas d envoi", letter.limits)
+        val mission = letter.missions.single()
+        assertEquals("m1", mission.id)
+        assertEquals("p1", mission.projectId)
+        assertEquals("Rédiger la lettre", mission.goal)
+        assertEquals("Brouillon seulement", mission.limits)
+        assertEquals("blocked", mission.status)
+        assertEquals("Autorisation manquante : document.write", mission.statusReason)
+        assertNull(mission.result)
+        assertEquals(false, mission.resultVerified)
+        assertEquals(true, mission.hasDocument)
+        val grant = mission.authorisations.single()
+        assertEquals("document.write", grant.capability)
+        assertEquals("{\"folder\": \"lettres\"}", grant.scope)
+        assertEquals("2026-12-16T09:46:43.044568+00:00", grant.grantedAt)
+        assertNull(grant.revokedAt)
+        assertTrue(grant.valid)
+
+        val office = projects[1]
+        assertEquals("real_world", office.kind)
+        assertEquals("planned", office.state)
+        assertEquals(2, office.stepsTotal)
+        assertEquals(1, office.stepsDone)
+        assertEquals(listOf("Vider" to "done", "Trier" to "todo"), office.steps.map { it.title to it.state })
+        assertEquals(listOf(0, 1), office.steps.map { it.position })
+
+        val garden = projects[2]
+        assertEquals("Calme", garden.interest)
+        assertEquals("De l air", garden.benefits)
+        assertEquals("Peu de place", garden.constraints)
+        assertEquals("Le sol", garden.unknowns)
+        assertEquals("Lister les plantes", garden.firstAction)
+    }
+
+    @Test
+    fun aVerifiedMissionWithAResultIsRead() = runTest {
+        relay.reply = 200 to """{"projects":[{"id":"p1","title":"Lettre","kind":"digital","state":"delegated",
+            "steps":[],"steps_total":0,"steps_done":0,"missions":[{"id":"m1","project_id":"p1","goal":"Rédiger",
+            "status":"done","status_reason":"Prête","result":"La lettre est écrite","result_verified":true,
+            "authorisations":[],"has_document":true}]}]}"""
+        val mission = api.projects().single().missions.single()
+        assertEquals("La lettre est écrite", mission.result)
+        assertTrue(mission.resultVerified)
+    }
 }

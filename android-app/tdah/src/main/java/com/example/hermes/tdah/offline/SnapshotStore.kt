@@ -1,6 +1,5 @@
 package com.example.hermes.tdah.offline
 
-import com.example.hermes.tdah.data.Item
 import java.io.File
 
 /**
@@ -12,9 +11,9 @@ class SnapshotStore(private val dir: File) {
     private val overviewFile = File(dir, "tdah_overview.json")
 
     fun now(): Snapshot<NowData>? = Snapshot.decodeNow(read(nowFile))
-    fun overview(): Snapshot<List<Item>>? = Snapshot.decodeOverview(read(overviewFile))
+    fun overview(): Snapshot<OverviewData>? = Snapshot.decodeOverview(read(overviewFile))
     fun saveNow(snapshot: Snapshot<NowData>) = write(nowFile, Snapshot.encodeNow(snapshot))
-    fun saveOverview(snapshot: Snapshot<List<Item>>) = write(overviewFile, Snapshot.encodeOverview(snapshot))
+    fun saveOverview(snapshot: Snapshot<OverviewData>) = write(overviewFile, Snapshot.encodeOverview(snapshot))
 
     /** Another relay or account: what was kept belongs to the old one. */
     fun clear() {

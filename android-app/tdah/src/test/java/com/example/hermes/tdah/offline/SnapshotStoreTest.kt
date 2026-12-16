@@ -15,7 +15,7 @@ class SnapshotStoreTest {
     @Test
     fun whatWasSavedIsReadBackByANewStore() {
         val now = Snapshot(NowData(Home(toTriage = 1), stillToDo = false), savedAt = 7)
-        val overview = Snapshot(listOf(Item(id = "i", kind = "idea", title = "Semis")), savedAt = 8)
+        val overview = Snapshot(OverviewData(listOf(Item(id = "i", kind = "idea", title = "Semis"))), savedAt = 8)
         SnapshotStore(folder.root).apply { saveNow(now); saveOverview(overview) }
 
         val restarted = SnapshotStore(folder.root)
@@ -28,7 +28,7 @@ class SnapshotStoreTest {
         val store = SnapshotStore(folder.root)
         assertNull(store.now())
         store.saveNow(Snapshot(NowData(Home(), stillToDo = false), savedAt = 1))
-        store.saveOverview(Snapshot(emptyList(), savedAt = 1))
+        store.saveOverview(Snapshot(OverviewData(emptyList()), savedAt = 1))
         store.clear()
         assertNull(store.now())
         assertNull(store.overview())

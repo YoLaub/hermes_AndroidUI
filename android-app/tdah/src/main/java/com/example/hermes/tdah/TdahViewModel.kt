@@ -18,6 +18,7 @@ import com.example.hermes.tdah.data.Connection
 import com.example.hermes.tdah.data.ConnectionForm
 import com.example.hermes.tdah.data.Home
 import com.example.hermes.tdah.data.Item
+import com.example.hermes.tdah.data.Project
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
 import com.example.hermes.tdah.now.NextActionAsk
@@ -32,6 +33,7 @@ import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.OutboxStore
 import com.example.hermes.tdah.offline.OutboxTriggers
 import com.example.hermes.tdah.offline.PendingCapture
+import com.example.hermes.tdah.offline.OverviewData
 import com.example.hermes.tdah.offline.Snapshot
 import com.example.hermes.tdah.offline.SnapshotStore
 import com.example.hermes.tdah.offline.Unreachable
@@ -69,10 +71,14 @@ data class NowState(val loading: Boolean = true, val home: Home? = null, val pro
                     val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
                     val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
 
-/** [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot. */
+/**
+ * [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot.
+ * [projects]: every project with its missions, kept in the offline snapshot with the items; null when they could
+ * not be read while the items could, and none were known before (unknown).
+ */
 data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null,
                          val syncedAt: Long? = null, val offline: Boolean = false,
-                         val groups: Map<String, String> = emptyMap())
+                         val groups: Map<String, String> = emptyMap(), val projects: List<Project>? = null)
 
 /** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
 class TdahViewModel(app: Application) : AndroidViewModel(app) {
@@ -281,12 +287,17 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 // Groups only add a detail: without them (or on a relay without the route) the list still shows.
                 val groups = runCatching { relay.groups().associate { it.id to it.name } }.getOrDefault(emptyMap())
-                relay.items() to groups
+                // Projects failing alone leave the items shown; the section says they could not be loaded.
+                val items = relay.items()
+                val projects = runCatching { relay.projects() }
+                val previous = if (projects.isSuccess) null
+                    else _overview.value.projects ?: kept { snapshots.overview() }?.value?.projects
+                OverviewData.of(items, projects, previous) to groups
             }
-                .onSuccess { (items, groups) ->
-                    val snapshot = Snapshot(items, System.currentTimeMillis())
+                .onSuccess { (data, groups) ->
+                    val snapshot = Snapshot(data, System.currentTimeMillis())
                     _relayDown.value = false
-                    _overview.update { it.loaded(items, snapshot.savedAt).copy(groups = groups) }
+                    _overview.update { it.loaded(data, snapshot.savedAt).copy(groups = groups) }
                     keep { snapshots.saveOverview(snapshot) }
                 }
                 .onFailure { e ->
