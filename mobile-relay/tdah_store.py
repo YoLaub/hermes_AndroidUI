@@ -456,13 +456,18 @@ class TdahStore:
 
     # ── Pending actions (spec §5.2): outside change_log, like Budget's confirmations ──
 
-    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
+    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str,
+                       guard: Optional[Callable] = None) -> str:
         """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
-        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days."""
+        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days. `guard`,
+        if given, runs first inside that transaction (a capability check repeated, so a revocation made meanwhile
+        wins)."""
         pending_id, group = uuid.uuid4().hex, uuid.uuid4().hex
         now = self._clock()
 
         def freeze(conn) -> None:
+            if guard is not None:
+                guard(conn)
             conn.execute("INSERT INTO pending_action (id, mission_id, tool, actor, arguments, reason, created_at,"
                          " expires_at, change_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (pending_id, mission_id, tool, actor, _dump(arguments), reason, _iso(now),

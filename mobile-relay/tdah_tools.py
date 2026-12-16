@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime, timedelta
 from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -291,6 +292,52 @@ class ProposeAction(Args):
         return value
 
 
+CALENDAR_CREATE = "calendar_create"
+_LOCAL_SLOT = "%Y-%m-%dT%H:%M"
+_LOCAL_SLOT_FORMAT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+_MAX_EVENT = timedelta(hours=24)
+
+
+class ProposeCalendarEvent(Args):
+    """Propose an appointment in the person's calendar for a mission. Nothing is created yet: the relay checks the
+    mission's calendar.write authorisation, freezes the event, sets the mission needs_decision with your reason (the
+    question for the person) and answers TDAH_VALIDATION_REQUIRED with a confirmation_id. The person confirms on the
+    phone, which writes the event itself and reports. Read the outcome with tdah_get_mission (status and reason);
+    never say the appointment is created before it says so. start and end are the person's local wall-clock time,
+    YYYY-MM-DDTHH:MM with no offset: the phone applies its own time zone. At most 24 hours."""
+    mission_id: str = Field(**ID)
+    title: str = Field(min_length=1, max_length=200)
+    start: str = Field(description="Local wall-clock start, YYYY-MM-DDTHH:MM, no offset.")
+    end: str = Field(description="Local wall-clock end, YYYY-MM-DDTHH:MM, no offset, after start, 24 hours at most.")
+    location: Optional[str] = Field(None, max_length=200)
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("title", "reason")
+    @classmethod
+    def _not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("give a real text, not blanks")
+        return value
+
+    @field_validator("start", "end")
+    @classmethod
+    def _local_slot(cls, value):
+        if not _LOCAL_SLOT_FORMAT.match(value):
+            raise ValueError("expected local wall-clock time YYYY-MM-DDTHH:MM, with no offset")
+        try:
+            datetime.strptime(value, _LOCAL_SLOT)
+        except ValueError:
+            raise ValueError("expected local wall-clock time YYYY-MM-DDTHH:MM, with no offset") from None
+        return value
+
+    @model_validator(mode="after")
+    def _slot_rule(self):
+        length = datetime.strptime(self.end, _LOCAL_SLOT) - datetime.strptime(self.start, _LOCAL_SLOT)
+        if length <= timedelta(0) or length > _MAX_EVENT:
+            raise ValueError("end comes after start, 24 hours at most")
+        return self
+
+
 class Confirm(Args):
     """The person's confirmation of a frozen action, from the TDAH app only: runs it once, exactly as frozen."""
     confirmation_id: str = Field(**ID)
@@ -358,6 +405,7 @@ MODELS = {
     "tdah_get_mission": GetMission,
     "tdah_write_mission_document": WriteMissionDocument,
     "tdah_propose_action": ProposeAction,
+    "tdah_propose_calendar_event": ProposeCalendarEvent,
 }
 
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
@@ -422,6 +470,7 @@ class TdahTools:
             "tdah_get_mission": self._get_mission,
             "tdah_write_mission_document": self._write_mission_document,
             "tdah_propose_action": self._propose_action,
+            "tdah_propose_calendar_event": self._propose_calendar_event,
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
@@ -690,6 +739,21 @@ class TdahTools:
                      "yourself. tdah_get_mission shows their decision.")
         raise TdahError("TDAH_VALIDATION_REQUIRED", f"{args.reason} {next_step}",
                         {"confirmation_id": confirmation_id, "mission_id": args.mission_id, "tool": args.tool,
+                         "question": args.reason, "next": next_step})
+
+    def _propose_calendar_event(self, args: ProposeCalendarEvent) -> dict:
+        """The relay never writes the person's calendar (it lives on the phone): it checks calendar.write like any
+        mission write, then freezes the event for the person's confirmation, every time (spec §5.4)."""
+        guard = self._checked(args.mission_id, "calendar.write")
+        self._refuse_over_missing_block(self.store.get("mission", args.mission_id))
+        arguments = args.model_dump(exclude_none=True, exclude={"reason"})
+        confirmation_id = self.store.propose_action(self.actor, args.mission_id, CALENDAR_CREATE, arguments,
+                                                    args.reason, guard)
+        next_step = ("Nothing is in the calendar yet. The person confirms on the phone, which then creates the "
+                     "appointment and reports; read the outcome with tdah_get_mission. Never say it is created before "
+                     "that.")
+        raise TdahError("TDAH_VALIDATION_REQUIRED", f"{args.reason} {next_step}",
+                        {"confirmation_id": confirmation_id, "mission_id": args.mission_id, "tool": CALENDAR_CREATE,
                          "question": args.reason, "next": next_step})
 
     def _confirm(self, args: Confirm) -> dict:
