@@ -20,6 +20,7 @@ class DocumentMarkdownTest {
             is Block.Paragraph -> block.spans.joinToString("") { it.text }
             is Block.Bullets -> block.items.joinToString("\n") { item -> item.joinToString("") { it.text } }
             is Block.Numbered -> block.items.joinToString("\n") { item -> item.spans.joinToString("") { it.text } }
+            is Block.Code -> block.text
         }
     }
 
@@ -102,16 +103,31 @@ class DocumentMarkdownTest {
             |---|---|
             | 1 | 2 |
 
-            ```kotlin
-            val x = 1
-            ```
-
             Voir [le site](https://exemple.fr) et <b>ceci</b>.
             > citation
             ---
         """.trimIndent()
         val text = textOf(parse(doc))
         doc.lines().filter { it.isNotBlank() }.forEach { line -> assertTrue("missing: $line", text.contains(line.trim())) }
+    }
+
+    @Test
+    fun linesBetweenFencesAreOneVerbatimCodeBlock() {
+        assertEquals(
+            listOf(Block.Code("# install deps\n\n- run it"), Block.Paragraph(plain("après"))),
+            parse("```bash\n# install deps\n\n- run it\n```\naprès"),
+        )
+        assertEquals(listOf(Block.Code("a **b** `c`")), parse("```\na **b** `c`\n```"))
+    }
+
+    @Test
+    fun anUnclosedFenceRunsToTheEnd() {
+        assertEquals(listOf(Block.Paragraph(plain("avant")), Block.Code("x\n\n## y")), parse("avant\n```\nx\n\n## y"))
+    }
+
+    @Test
+    fun aHashWithoutTextIsNotAnEmptyHeading() {
+        assertEquals(listOf(Block.Paragraph(plain("# "))), parse("# "))
     }
 
     @Test

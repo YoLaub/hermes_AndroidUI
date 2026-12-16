@@ -175,6 +175,7 @@ private fun Document(text: String) {
                 when (block) {
                     is DocumentMarkdown.Block.Heading -> Text(inlineText(block.spans), style = documentHeadingStyle(block.level))
                     is DocumentMarkdown.Block.Paragraph -> Text(inlineText(block.spans), style = TdahType.Body)
+                    is DocumentMarkdown.Block.Code -> Text(block.text, style = TdahType.Body)
                     is DocumentMarkdown.Block.Bullets -> block.items.forEach { ListItem("•", it) }
                     is DocumentMarkdown.Block.Numbered -> block.items.forEach { ListItem(it.number, it.spans) }
                 }
