@@ -137,4 +137,25 @@ class DetailStateTest {
         assertNull(group)
         assertNull(state.toast)
     }
+
+    // ── Appointments: Android's permission asked in the middle of a tap (#73) ──
+
+    @Test
+    fun askingAndroidsPermissionUnlocksTheScreenAndRemembersTheTap() {
+        val opened = Opened.Mission("m1")
+        val busy = DetailState(opened).loaded(project, mission, open, at = 5).writing()
+        val asking = busy.askCalendar(opened, CalendarAsk("c1", cancelling = false))
+        assertEquals(CalendarAsk("c1", cancelling = false), asking.calendarAsk)
+        assertTrue(asking.canWrite)
+        assertNull(asking.calendarAnswered().calendarAsk)
+        // The person left that mission meanwhile: another screen never asks for it.
+        assertEquals(busy, busy.askCalendar(Opened.Mission("m2"), CalendarAsk("c1", cancelling = false)))
+    }
+
+    @Test
+    fun whatThePhoneKnowsSurvivesAReload() {
+        val state = DetailState(Opened.Mission("m1")).withPhone("Perso", emptyMap())
+            .loaded(project, mission, open, at = 5)
+        assertEquals("Perso", state.calendarName)
+    }
 }

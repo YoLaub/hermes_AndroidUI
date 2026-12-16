@@ -2,6 +2,7 @@ package com.example.hermes.tdah.mission
 
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.Toast
+import com.example.hermes.tdah.calendar.LocalAppointment
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.PendingAction
 import com.example.hermes.tdah.data.Project
@@ -14,6 +15,9 @@ sealed interface Opened {
     data class Mission(override val id: String) : Opened
 }
 
+/** An appointment tap waiting on Android's calendar permission: « Valider » on [id], or « Annuler » when [cancelling]. */
+data class CalendarAsk(val id: String, val cancelling: Boolean)
+
 /**
  * Screen 4 of spec §7. [project]: the opened project, or the mission's own when known; [open]: the relay's open pending
  * actions (null when not read); [offline]: shown from the phone, read-only (spec §9); [refusal]: the relay refused
@@ -23,6 +27,8 @@ data class DetailState(
     val opened: Opened, val loading: Boolean = true, val project: Project? = null, val mission: Mission? = null,
     val open: List<PendingAction>? = null, val problem: Problem? = null, val refusal: String? = null,
     val offline: Boolean = false, val syncedAt: Long? = null, val busy: Boolean = false, val toast: Toast? = null,
+    val calendarName: String? = null, val appointments: Map<String, LocalAppointment> = emptyMap(),
+    val calendarAsk: CalendarAsk? = null,
 ) {
     /** A write goes to the relay only when what is shown was just read from it, and none is under way. */
     val canWrite: Boolean get() = !offline && !busy && problem == null && refusal == null && !loading
@@ -30,6 +36,16 @@ data class DetailState(
     fun loaded(project: Project?, mission: Mission?, open: List<PendingAction>?, at: Long): DetailState =
         copy(loading = false, project = project, mission = mission, open = open, problem = null, refusal = null,
             offline = false, syncedAt = at, busy = false)
+
+    /** What the phone knows (#73): its calendar's name, if it may read it, and its appointment records. */
+    fun withPhone(calendarName: String?, appointments: Map<String, LocalAppointment>): DetailState =
+        copy(calendarName = calendarName, appointments = appointments)
+
+    /** The tap on [from] needs Android's permission first: the screen asks it, the gestures come back meanwhile. */
+    fun askCalendar(from: Opened, ask: CalendarAsk): DetailState =
+        if (opened == from) copy(busy = false, calendarAsk = ask) else this
+
+    fun calendarAnswered(): DetailState = copy(calendarAsk = null)
 
     /** A write leaves: every gesture is off until the mission is read again. */
     fun writing(): DetailState = copy(busy = true)
