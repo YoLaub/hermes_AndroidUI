@@ -148,7 +148,7 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
 
     @router.get("/pending")
     def pending(request: Request):
-        return {"pending": authorize(request).store.pending_actions()}
+        return {"pending": tdah_views.pending(authorize(request).store)}
 
     @router.post("/confirmations/{confirmation_id}")
     def confirm(request: Request, confirmation_id: str):

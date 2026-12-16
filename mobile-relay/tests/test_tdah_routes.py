@@ -564,3 +564,16 @@ def test_pending_routes_need_the_app_token(client, auth, agent):
         assert client.post(f"/api/tdah/pending/{confirmation}/reject", headers=headers).status_code == 401
     assert agent("tdah_list_items")["items"] == []
     assert len(client.get("/api/tdah/pending", headers=auth).json()["pending"]) == 1
+
+
+def test_the_pending_list_names_the_item_the_person_confirms(client, auth, agent):
+    mission, _ = propose(agent)
+    item = agent("tdah_create_item", kind="task", title="Appeler le bailleur")["id"]
+    try:
+        agent("tdah_propose_action", mission_id=mission, tool="tdah_update_item",
+              arguments={"id": item, "state": "abandoned", "state_reason": "Plus utile"}, reason="Abandonner ?")
+    except tdah_tools.TdahError:
+        pass
+    agent("tdah_update_item", id=item, title="Appeler la propriétaire")
+    created, updated = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert created["item_title"] == "Envoyer" and updated["item_title"] == "Appeler la propriétaire"
