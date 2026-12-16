@@ -114,6 +114,9 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - `mission_id`, `capability` (list decided in §12.3), `scope` (JSON), `granted_at`, `revoked_at`
 - Built 2026-12-16 (#68): missions and authorisations are never deleted (`revoked_at` ends an authorisation). A mission is for a `digital` project only, and such a project stays `digital`. The store itself refuses any write or undo by the agent that touches an authorisation or `result_verified`; a verified mission takes no more status reports.
 
+**mission_document** (built 2026-12-16, #109)
+- `mission_id` (one document per mission), `content` (text, Markdown, up to 50,000 characters). The written result of a digital project (§12.3). The agent writes it whole with `tdah_write_mission_document`, checked by the relay like item writes (`document.write`, §5.2); each rewrite is logged, so undo brings back the previous text (undoing the first write removes the document; no write deletes it). The agent undoes a document write only with `document.write` still valid, and never once the person verified the result. The project list says whether a mission has a document; the text itself comes with the mission.
+
 **change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention **90 days**, purged like Budget's (Decided 2026-12-13); past that, a change can no longer be undone, the current state stays.
 
 ## 5. Agent contract

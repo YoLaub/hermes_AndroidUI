@@ -428,3 +428,13 @@ def test_only_the_person_marks_a_result_verified(store):
         store.undo(verified, "agent")
     store.undo(verified, "user")
     assert store.get("mission", mission_id)["result_verified"] == 0
+
+
+def test_a_mission_has_at_most_one_document_never_deleted(store):
+    mission_id = _mission(store)
+    group = store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "Brouillon"})])
+    document_id = store.changes(group)[0]["entity_id"]
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "Autre"})])
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("mission_document", document_id)])

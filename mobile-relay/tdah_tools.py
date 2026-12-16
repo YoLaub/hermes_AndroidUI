@@ -253,6 +253,20 @@ class GetMission(Args):
     mission_id: str = Field(**ID)
 
 
+class WriteMissionDocument(Args):
+    """Write the whole document of a mission (the written result of a digital project), replacing the previous text:
+    the person can undo it. Needs the document.write authorisation of that mission, checked by the relay."""
+    mission_id: str = Field(**ID)
+    content: str = Field(min_length=1, max_length=50000)
+
+    @field_validator("content")
+    @classmethod
+    def _not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("the document is empty")
+        return value
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -276,6 +290,7 @@ MODELS = {
     "tdah_create_mission": CreateMission,
     "tdah_report_mission_status": ReportMissionStatus,
     "tdah_get_mission": GetMission,
+    "tdah_write_mission_document": WriteMissionDocument,
 }
 
 def _inline_refs(schema: dict) -> dict:
@@ -328,6 +343,7 @@ class TdahTools:
             "tdah_create_mission": self._create_mission,
             "tdah_report_mission_status": self._report_mission_status,
             "tdah_get_mission": self._get_mission,
+            "tdah_write_mission_document": self._write_mission_document,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -550,8 +566,24 @@ class TdahTools:
         values = {"status": args.status, "status_reason": args.reason, "result": args.result}
         return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
 
+    def _write_mission_document(self, args: WriteMissionDocument) -> dict:
+        self._authorise(args.mission_id, "document.write")
+        guard = self._still_authorised(args.mission_id, "document.write")
+        [current] = self.store.rows("mission_document", mission_id=args.mission_id) or [None]
+        if current is None:
+            try:
+                return self._write([Op.insert("mission_document", {"mission_id": args.mission_id,
+                                                                   "content": args.content})],
+                                   "mission document written", guard)
+            except sqlite3.IntegrityError:  # another write made the first document meanwhile: rewrite it
+                [current] = self.store.rows("mission_document", mission_id=args.mission_id)
+        return self._write([Op.update("mission_document", current["id"], {"content": args.content})],
+                           "mission document written", guard)
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
+        if self.actor == ACTOR:
+            self._may_undo_documents(changes)
         self.store.undo(args.change_group_id, self.actor)
         for change in changes:  # a photo goes with its drop (decided 2026-12-14)
             if change["entity"] == "capture" and change["before"] is None and (change["after"] or {}).get("file_ref"):
@@ -573,10 +605,27 @@ class TdahTools:
         found = []
         for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
             steps = self.store.steps(project["id"])
-            missions = [self._mission_view(m) for m in self.store.rows("mission", project_id=project["id"])]
+            missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
+                                                                                         mission_id=m["id"]))}
+                        for m in self.store.rows("mission", project_id=project["id"])]
             found.append({**project, "steps": steps, "steps_total": len(steps),
                           "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions})
         return {"projects": found}
+
+    def _may_undo_documents(self, changes: list) -> None:
+        """Undoing a document write is writing the document: the agent needs document.write still, and a verified
+        document is the person's checked result, left as it is."""
+        for change in changes:
+            if change["entity"] != "mission_document":
+                continue
+            mission_id = (change["after"] or change["before"])["mission_id"]
+            mission = self.store.get("mission", mission_id)
+            if mission and mission["result_verified"]:
+                raise TdahError("TDAH_UNDO_REFUSED", "the person verified this mission's document: it stays as it is")
+            if not self._valid_authorisations(mission_id, "document.write"):
+                message = f"undoing this document write needs the document.write authorisation of mission {mission_id}"
+                raise TdahError("TDAH_NOT_AUTHORISED", message,
+                                {"message": message, "mission_id": mission_id, "capability": "document.write"})
 
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [{**row, "valid": row["revoked_at"] is None}
@@ -587,7 +636,8 @@ class TdahTools:
         found = self.store.get("mission", args.mission_id)
         if found is None:
             raise LookupError(f"mission {args.mission_id} not found")
-        return {"mission": self._mission_view(found)}
+        [document] = self.store.rows("mission_document", mission_id=found["id"]) or [None]
+        return {"mission": {**self._mission_view(found), "document": document}}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
