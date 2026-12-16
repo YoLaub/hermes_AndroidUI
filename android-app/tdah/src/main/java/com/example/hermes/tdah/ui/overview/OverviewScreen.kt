@@ -135,7 +135,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                         }
                     }
                 }
-                sections.isEmpty() && projects.isEmpty() -> item {
+                sections.isEmpty() && state.projects?.isEmpty() == true -> item {
                     Text("Rien pour l’instant. Ce que tu déposes apparaîtra ici, trié par l’agent.", style = TdahType.Secondary)
                 }
             }
@@ -145,7 +145,9 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                     Text("Projets", Modifier.padding(top = 14.dp),
                         style = TdahType.PageTitle.copy(fontSize = 20.sp, lineHeight = 28.sp))
                 }
-                if (projects.isEmpty()) item(key = "projects-empty") { Text(Projects.EMPTY, style = TdahType.Secondary) }
+                Projects.note(state.projects)?.let { line ->
+                    item(key = "projects-note") { Text(line, style = TdahType.Secondary) }
+                }
                 items(projects, key = { "p-${it.id}" }) { ProjectCard(it, onOpenProject, onOpenMission) }
             }
             sectionItems(rest, opened) { opened = !opened }

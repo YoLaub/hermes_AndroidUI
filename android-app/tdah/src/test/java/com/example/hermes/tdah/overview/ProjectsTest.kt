@@ -106,7 +106,14 @@ class ProjectsTest {
 
     @Test
     fun noProjectGivesAShortLine() {
-        assertEquals("Aucun projet pour l’instant.", Projects.EMPTY)
+        assertEquals("Aucun projet pour l’instant.", Projects.note(emptyList()))
         assertTrue(Projects.of(emptyList()).isEmpty())
+        assertNull(Projects.note(listOf(project("a"))))
+    }
+
+    @Test
+    fun projectsThatCouldNotBeReadAreNeverShownAsNoProject() {
+        assertEquals("Projets indisponibles pour l’instant.", Projects.note(null))
+        assertTrue(Projects.of(null).isEmpty())
     }
 }

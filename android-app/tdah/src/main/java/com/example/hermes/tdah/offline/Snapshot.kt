@@ -12,9 +12,18 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class NowData(val home: Home, val stillToDo: Boolean)
 
-/** What the Overview shows, as last read from the relay: the items and the projects with their missions. */
+/**
+ * What the Overview shows, as last read from the relay: the items and the projects with their missions. [projects]
+ * is null when they could not be read while the items could: said as such, never shown as "no project".
+ */
 @Serializable
-data class OverviewData(val items: List<Item>, val projects: List<Project> = emptyList())
+data class OverviewData(val items: List<Item>, val projects: List<Project>? = emptyList()) {
+    companion object {
+        /** A failed projects read alone does not fail the Overview: the items still show. */
+        fun of(items: List<Item>, projects: Result<List<Project>>): OverviewData =
+            OverviewData(items, projects.getOrNull())
+    }
+}
 
 /** The last data the relay gave, and when (epoch millis): kept on the phone so it stays readable offline (spec §9). */
 @Serializable

@@ -73,11 +73,12 @@ data class NowState(val loading: Boolean = true, val home: Home? = null, val pro
 
 /**
  * [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot.
- * [projects]: every project with its missions, kept in the offline snapshot with the items.
+ * [projects]: every project with its missions, kept in the offline snapshot with the items; null when they could
+ * not be read while the items could.
  */
 data class OverviewState(val loading: Boolean = true, val items: List<Item> = emptyList(), val problem: Problem? = null,
                          val syncedAt: Long? = null, val offline: Boolean = false,
-                         val groups: Map<String, String> = emptyMap(), val projects: List<Project> = emptyList())
+                         val groups: Map<String, String> = emptyMap(), val projects: List<Project>? = emptyList())
 
 /** Holds the connection, the Now and Overview data from the relay, and the conversation with the agent. */
 class TdahViewModel(app: Application) : AndroidViewModel(app) {
@@ -286,7 +287,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 // Groups only add a detail: without them (or on a relay without the route) the list still shows.
                 val groups = runCatching { relay.groups().associate { it.id to it.name } }.getOrDefault(emptyMap())
-                OverviewData(relay.items(), relay.projects()) to groups
+                // Projects failing alone leave the items shown; the section says they could not be loaded.
+                val items = relay.items()
+                OverviewData.of(items, runCatching { relay.projects() }) to groups
             }
                 .onSuccess { (data, groups) ->
                     val snapshot = Snapshot(data, System.currentTimeMillis())

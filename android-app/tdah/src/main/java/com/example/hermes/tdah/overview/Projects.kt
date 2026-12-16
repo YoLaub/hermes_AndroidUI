@@ -21,6 +21,14 @@ data class ProjectRow(val id: String, val title: String, val detail: String, val
 object Projects {
     const val UNKNOWN = "unknown"
     const val EMPTY = "Aucun projet pour l’instant."
+    const val UNAVAILABLE = "Projets indisponibles pour l’instant."
+
+    /** The line in place of the rows: [projects] null could not be read, which is not "no project". */
+    fun note(projects: List<Project>?): String? = when {
+        projects == null -> UNAVAILABLE
+        projects.isEmpty() -> EMPTY
+        else -> null
+    }
 
     private val kinds = mapOf("idea" to "Idée", "real_world" to "Projet réel", "digital" to "Projet numérique")
     private val states = mapOf("exploring" to "à explorer", "planned" to "planifié", "delegated" to "confié à l’agent",
@@ -30,7 +38,7 @@ object Projects {
         "blocked" to "Bloquée", "done" to "Terminée", "failed" to "Échouée")
     private val waitingOnYou = setOf("needs_decision", "blocked")
 
-    fun of(projects: List<Project>, offline: Boolean = false): List<ProjectRow> = projects.map { project ->
+    fun of(projects: List<Project>?, offline: Boolean = false): List<ProjectRow> = projects.orEmpty().map { project ->
         ProjectRow(project.id, project.title, detail(project), project.missions.map { row(it, offline) })
     }
 

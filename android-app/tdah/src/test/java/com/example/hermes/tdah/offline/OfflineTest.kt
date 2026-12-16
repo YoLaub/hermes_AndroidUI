@@ -109,6 +109,21 @@ class OfflineTest {
     }
 
     @Test
+    fun projectsThatCouldNotBeReadLeaveTheItemsShownAndSaySo() {
+        val data = OverviewData.of(listOf(item), Result.failure(java.io.IOException("HTTP 500")))
+        assertEquals(listOf(item), data.items)
+        assertNull(data.projects)
+        val state = OverviewState().loaded(data, at = 700)
+        assertEquals(listOf(item), state.items)
+        assertNull(state.problem)
+        assertFalse(state.offline)
+        assertNull(state.projects)
+
+        val read = OverviewData.of(listOf(item), Result.success(listOf(office)))
+        assertEquals(listOf(office), OverviewState().loaded(read, at = 800).projects)
+    }
+
+    @Test
     fun theBannerSaysWhenTheDataWasLastUpdated() {
         val zone = ZoneId.of("Europe/Paris")
         fun at(day: Int, hour: Int, minute: Int) =
