@@ -1,6 +1,11 @@
 package com.example.hermes.tdah.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,11 +30,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hermes.tdah.AppState
 import com.example.hermes.tdah.TdahViewModel
 import com.example.hermes.tdah.mission.Opened
+import com.example.hermes.tdah.notice.MissionNotice
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.project.ProjectDetail
 import com.example.hermes.tdah.ui.agent.AgentScreen
@@ -58,7 +66,26 @@ fun TdahApp(vm: TdahViewModel) {
             CircularProgressIndicator(color = TdahColors.Accent)
         }
         is AppState.Setup -> SetupScreen(state.form, state.saving, state.failure, vm::save)
-        is AppState.Ready -> Tabs(vm)
+        is AppState.Ready -> {
+            AskNotifications(relaySetUp = state.connection.tdahToken != null)
+            Tabs(vm)
+        }
+    }
+}
+
+/** Asks POST_NOTIFICATIONS once the relay is set up (spec §8); refused, the background check shows nothing. */
+@Composable
+private fun AskNotifications(relaySetUp: Boolean) {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(relaySetUp) {
+        val granted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,
+            Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!asked && MissionNotice.askPermission(Build.VERSION.SDK_INT, granted, relaySetUp)) {
+            asked = true
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 

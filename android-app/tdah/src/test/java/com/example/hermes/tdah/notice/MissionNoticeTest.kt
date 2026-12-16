@@ -165,4 +165,14 @@ class MissionNoticeTest {
         assertEquals(MissionNotice.AfterFailure.Retry,
             MissionNotice.afterFailure(TdahApi.Refused("TDAH_NOT_FOUND", "absent")))
     }
+
+    @Test
+    fun notificationsAreAskedOnlyOnceTheRelayIsSetUp() {
+        assertTrue(MissionNotice.askPermission(sdk = 33, granted = false, relaySetUp = true))
+        // The connection screen, or a connection without a TDAH token: the check could announce nothing yet.
+        assertEquals(false, MissionNotice.askPermission(sdk = 33, granted = false, relaySetUp = false))
+        assertEquals(false, MissionNotice.askPermission(sdk = 33, granted = true, relaySetUp = true))
+        // Before Android 13 notifications need no runtime permission.
+        assertEquals(false, MissionNotice.askPermission(sdk = 32, granted = false, relaySetUp = true))
+    }
 }

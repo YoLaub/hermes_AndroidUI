@@ -35,6 +35,12 @@ object MissionNotice {
     fun afterFailure(error: Throwable): AfterFailure =
         if (error is TdahApi.TokenRejected) AfterFailure.Stop else AfterFailure.Retry
 
+    /**
+     * Whether to ask POST_NOTIFICATIONS now: Android 13+, not granted yet, and only once the relay is set up with a
+     * TDAH token (never on the connection screen, when the check could announce nothing).
+     */
+    fun askPermission(sdk: Int, granted: Boolean, relaySetUp: Boolean): Boolean = sdk >= 33 && !granted && relaySetUp
+
     private val waitingOnYou = setOf("needs_decision", "blocked")
 
     /** What identifies one announcement of a mission: its status and its reason. */
