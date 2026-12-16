@@ -250,7 +250,8 @@ class ReportMissionStatus(Args):
 
 
 class GetMission(Args):
-    """One mission with its authorisations (which capability, valid or revoked)."""
+    """One mission with its authorisations (which capability, valid or revoked), its document, and the actions you
+    proposed with the person's decision (open, confirmed, rejected, or expired after 30 minutes)."""
     mission_id: str = Field(**ID)
 
 
@@ -871,7 +872,8 @@ class TdahTools:
         if found is None:
             raise LookupError(f"mission {args.mission_id} not found")
         [document] = self.store.rows("mission_document", mission_id=found["id"]) or [None]
-        return {"mission": {**self._mission_view(found), "document": document}}
+        pending = self.store.pending_actions(mission_id=found["id"], open_only=False)
+        return {"mission": {**self._mission_view(found), "document": document, "pending_actions": pending}}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()

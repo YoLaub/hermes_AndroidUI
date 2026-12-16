@@ -959,3 +959,17 @@ def test_the_agent_can_neither_see_nor_run_the_confirmation(tools):
         tools.run("tdah_confirm", {"confirmation_id": confirmation_id})
     assert caught.value.code == "INVALID_ARGUMENTS"
     assert tools.store.count("item") == 0 and tools.store.open_pending_action(confirmation_id)
+
+
+def test_the_mission_shows_its_pending_actions_and_the_persons_decision(tools):
+    mission_id = new_mission(tools)["id"]
+    first = propose(tools, mission_id).payload["confirmation_id"]
+    second = propose(tools, mission_id, reason="Autre question").payload["confirmation_id"]
+    shown = mission(tools, mission_id)["pending_actions"]
+    assert [(p["id"], p["status"], p["reason"]) for p in shown] == [(first, "open", BEYOND),
+                                                                   (second, "open", "Autre question")]
+    assert shown[0]["tool"] == "tdah_create_item" and shown[0]["arguments"]["title"] == "Envoyer la lettre"
+    confirm(tools, first)
+    tools.store.reject_pending_action(second)
+    assert [p["status"] for p in mission(tools, mission_id)["pending_actions"]] == ["confirmed", "rejected"]
+    assert mission(tools, new_mission(tools)["id"])["pending_actions"] == []
