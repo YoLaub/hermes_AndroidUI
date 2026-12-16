@@ -2,8 +2,9 @@
 
 Every route but /app-token needs the dedicated TDAH token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), and storing the file of
-a photo drop, which the agent then records as a capture (issue #61).
+blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), storing the file of
+a photo drop, which the agent then records as a capture (issue #61), and the person's own mission decisions: granting and
+revoking an authorisation, verifying a result (issue #71).
 """
 from typing import Annotated, Optional
 
