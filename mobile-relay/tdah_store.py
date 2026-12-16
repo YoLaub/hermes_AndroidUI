@@ -343,8 +343,9 @@ class TdahStore:
         op = Op.update("next_action", current["id"], values) if current else Op.insert("next_action", values)
         return self.apply(actor, [op])
 
-    def apply(self, actor: str, ops: list) -> str:
-        """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id."""
+    def apply(self, actor: str, ops: list, guard: Optional[Callable] = None) -> str:
+        """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id. `guard(conn)`, if
+        given, runs first inside the same locked transaction: what it checks cannot change before the writes."""
         self._check_actor(actor)
         for op in ops:
             self._check_op(op)
@@ -353,6 +354,9 @@ class TdahStore:
         refs: dict = {}
         now = self._now()  # one timestamp per group, so retention never splits a group
         with self._connect() as conn:
+            if guard is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                guard(conn)
             for op in ops:
                 values = {k: (refs[v.name] if isinstance(v, Ref) else v) for k, v in op.values.items()}
                 if op.kind == "insert":

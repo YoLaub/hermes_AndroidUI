@@ -506,6 +506,8 @@ def test_the_mission_shows_its_authorisations_and_which_are_valid(tools):
 
 def test_a_mission_report_is_undoable_and_projects_list_their_missions(tools):
     mission_id = new_mission(tools)["id"]
+    tools.store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": "document.write",
+                                                           "granted_at": "2026-12-16T09:00:00+00:00"})])
     receipt = call(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige")
     call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
     assert mission(tools, mission_id)["status"] == "needs_decision"
@@ -540,3 +542,105 @@ def test_a_person_only_write_by_the_agent_is_a_coded_refusal(tools, monkeypatch)
         raise PermissionError("only the person grants or revokes an authorisation")
     monkeypatch.setitem(tools._handlers, "tdah_list_projects", refuse)
     assert error_of(tools, "tdah_list_projects").code == "TDAH_NOT_AUTHORISED"
+
+
+# ── Independent authorisation check (T-22, spec §5.2) ────────────────────────
+
+def grant(tools, mission_id, capability, revoked_at=None):
+    group = tools.store.apply("user", [Op.insert("authorisation", {
+        "mission_id": mission_id, "capability": capability, "granted_at": "2026-12-16T09:00:00+00:00",
+        "revoked_at": revoked_at})])
+    return tools.store.changes(group)[0]["entity_id"]
+
+
+def test_an_item_for_a_mission_needs_items_write(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = error_of(tools, "tdah_create_item", kind="task", title="Relire la lettre", mission_id=mission_id)
+    assert refused.code == "TDAH_NOT_AUTHORISED"
+    assert refused.payload["capability"] == "items.write" and refused.payload["mission_id"] == mission_id
+    assert call(tools, "tdah_list_items")["items"] == []
+    found = mission(tools, mission_id)
+    assert found["status"] == "blocked" and "items.write" in found["status_reason"]
+
+
+def test_a_valid_authorisation_lets_the_write_through(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "items.write")
+    item_id = new_item(tools, mission_id=mission_id)
+    call(tools, "tdah_update_item", id=item_id, title="Relire la lettre", mission_id=mission_id)
+    assert call(tools, "tdah_list_items")["items"][0]["title"] == "Relire la lettre"
+
+
+def test_a_revoked_or_other_capability_does_not_count(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "items.write", revoked_at="2026-12-16T10:00:00+00:00")
+    grant(tools, mission_id, "document.write")
+    item_id = new_item(tools)
+    assert error_of(tools, "tdah_update_item", id=item_id, title="x",
+                    mission_id=mission_id).code == "TDAH_NOT_AUTHORISED"
+    assert call(tools, "tdah_list_items")["items"][0]["title"] == "Appeler le garage"
+
+
+def test_an_authorisation_of_another_mission_does_not_count(tools):
+    first, second = new_mission(tools)["id"], new_mission(tools)["id"]
+    grant(tools, first, "items.write")
+    assert error_of(tools, "tdah_create_item", kind="task", title="x",
+                    mission_id=second).code == "TDAH_NOT_AUTHORISED"
+
+
+def test_an_unknown_or_verified_mission_acts_for_nothing(tools):
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", mission_id="nope").code == "TDAH_NOT_FOUND"
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "items.write")
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="ok", result="La lettre")
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert error_of(tools, "tdah_create_item", kind="task", title="x",
+                    mission_id=mission_id).code == "INVALID_ARGUMENTS"
+    assert call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_mission_runs_only_once_the_person_granted_something(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige")
+    assert refused.code == "TDAH_NOT_AUTHORISED"
+    assert mission(tools, mission_id)["status"] == "needs_decision"
+    grant(tools, mission_id, "document.write")
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige")
+    assert mission(tools, mission_id)["status"] == "running"
+
+
+def test_the_refusal_tells_the_agent_what_is_missing(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
+    assert refused.payload["message"] and "items.write" in refused.payload["message"]
+
+
+def test_a_block_for_a_missing_authorisation_stays_until_the_person_grants_it(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
+    for status, extra in (("running", {}), ("needs_decision", {}), ("done", {"result": "La lettre"})):
+        refused = error_of(tools, "tdah_report_mission_status", mission_id=mission_id, status=status,
+                           reason="Je continue", **extra)
+        assert refused.code == "TDAH_NOT_AUTHORISED"
+    found = mission(tools, mission_id)
+    assert found["status"] == "blocked" and "items.write" in found["status_reason"]
+    grant(tools, mission_id, "items.write")
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je reprends")
+    assert mission(tools, mission_id)["status"] == "running"
+
+
+def test_a_revocation_between_the_check_and_the_write_wins(tools, monkeypatch):
+    mission_id = new_mission(tools)["id"]
+    authorisation_id = grant(tools, mission_id, "items.write")
+    check = tools._valid_authorisations
+
+    def revoke_after_check(*args):
+        found = check(*args)
+        tools.store.apply("user", [Op.update("authorisation", authorisation_id,
+                                             {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+        return found
+    monkeypatch.setattr(tools, "_valid_authorisations", revoke_after_check)
+    assert error_of(tools, "tdah_create_item", kind="task", title="x",
+                    mission_id=mission_id).code == "TDAH_NOT_AUTHORISED"
+    assert call(tools, "tdah_list_items")["items"] == []

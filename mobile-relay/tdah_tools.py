@@ -3,7 +3,9 @@
 Only the `tdah` profile may use them. Every write is direct, undoable, and returns a receipt with the
 change_group_id. There is no delete tool: abandoning is a state, given with a reason when the agent does it.
 Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. No tool grants an authorisation
-or marks a result verified: those are the person's, in the app. The authorisation check comes with a later step.
+or marks a result verified: those are the person's, in the app. A write made for a mission (mission_id given) is
+checked here, not by the agent: without a valid authorisation for its capability nothing is written, the answer is
+TDAH_NOT_AUTHORISED and the mission is blocked (spec §5.2).
 """
 import os
 import re
@@ -26,6 +28,7 @@ ItemKind = Literal["task", "deadline", "thought", "idea"]
 ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
 ProjectKind = Literal["idea", "real_world", "digital"]
 ProjectState = Literal["exploring", "planned", "delegated", "done", "abandoned"]
+_MISSING = "Autorisation manquante : "
 _PROJECT_TEXTS = ("outcome", "limits", "interest", "benefits", "constraints", "unknowns", "first_action")
 
 
@@ -93,6 +96,9 @@ class CreateItem(NewItem):
     itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
     invent a precise date."""
     capture_id: Optional[str] = Field(None, **ID)
+    mission_id: Optional[str] = Field(None, **ID, description=(
+        "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
+        "mission; if not, nothing is written and the mission is blocked."))
 
 
 class AddCaptureWithItems(AddCapture):
@@ -118,6 +124,9 @@ class UpdateItem(Args):
     postponed_until: Optional[str] = None
     delegated_to: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
+    mission_id: Optional[str] = Field(None, **ID, description=(
+        "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
+        "mission; if not, nothing is written and the mission is blocked."))
 
     @model_validator(mode="after")
     def _rules(self):
@@ -361,8 +370,46 @@ class TdahTools:
         if args.source == "photo" and self.store.rows("capture", file_ref=args.file_ref):
             raise TdahError("INVALID_ARGUMENTS", "this photo is already recorded as a capture: one photo, one drop")
 
-    def _write(self, ops: list, summary: str) -> dict:
-        group = self.store.apply(self.actor, ops)
+    def _authorise(self, mission_id: Optional[str], capability: str) -> None:
+        """The independent check (spec §5.2): a write for a mission needs a valid authorisation of that mission for
+        that capability. Without one, nothing is written, the mission goes blocked with the missing capability as its
+        reason, and the agent is told what is missing."""
+        if mission_id is None:
+            return
+        mission = self.store.get("mission", mission_id)
+        if mission is None:
+            raise LookupError(f"mission {mission_id} not found")
+        if mission["result_verified"]:
+            raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
+        if self._valid_authorisations(mission_id, capability):
+            return
+        reason = f"{_MISSING}{capability}"
+        if (mission["status"], mission["status_reason"]) != ("blocked", reason):
+            self.store.apply(self.actor, [Op.update("mission", mission_id, {"status": "blocked",
+                                                                           "status_reason": reason})])
+        message = (f"mission {mission_id} has no valid {capability} authorisation: nothing written, mission blocked. "
+                   "Ask the person to grant it in the app.")
+        raise TdahError("TDAH_NOT_AUTHORISED", message,
+                        {"message": message, "mission_id": mission_id, "capability": capability})
+
+    def _valid_authorisations(self, mission_id: str, capability: Optional[str] = None) -> list:
+        rows = self.store.rows("authorisation", mission_id=mission_id, revoked_at=None)
+        return [row for row in rows if capability is None or row["capability"] == capability]
+
+    @staticmethod
+    def _still_authorised(mission_id: Optional[str], capability: str) -> Optional[Callable]:
+        """The same check again, inside the write's transaction, so a revocation made meanwhile wins."""
+        if mission_id is None:
+            return None
+
+        def guard(conn) -> None:
+            if not conn.execute("SELECT 1 FROM authorisation WHERE mission_id = ? AND capability = ?"
+                                " AND revoked_at IS NULL LIMIT 1", (mission_id, capability)).fetchone():
+                raise PermissionError(f"mission {mission_id}: the {capability} authorisation was revoked meanwhile")
+        return guard
+
+    def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
+        group = self.store.apply(self.actor, ops, guard)
         changes = self.store.changes(group)
         return {"change_group_id": group, "rows": len(changes), "summary": summary, "id": changes[0]["entity_id"]}
 
@@ -391,9 +438,11 @@ class TdahTools:
         return self._write([Op.update("capture", args.id, {"status": args.status})], f"capture {args.status}")
 
     def _create_item(self, args: CreateItem) -> dict:
+        self._authorise(args.mission_id, "items.write")
         self._require("capture", args.capture_id)
-        values = {**_bools_as_ints(args.model_dump(exclude_none=True)), "source": self.actor}
-        return self._write([Op.insert("item", values)], f"{args.kind} created")
+        values = {**_bools_as_ints(args.model_dump(exclude_none=True, exclude={"mission_id"})), "source": self.actor}
+        return self._write([Op.insert("item", values)], f"{args.kind} created",
+                           self._still_authorised(args.mission_id, "items.write"))
 
     def _update_item(self, args: UpdateItem) -> dict:
         # The agent always explains a postpone or an abandon; for the person the reason is optional (decided 2026-12-12).
@@ -401,9 +450,11 @@ class TdahTools:
             raise TdahError("INVALID_ARGUMENTS", f"give a short state_reason when the item is {args.state}")
         if args.state == "delegated" and not (args.delegated_to or "").strip():
             raise TdahError("INVALID_ARGUMENTS", "say who takes it in delegated_to when the item is delegated")
+        self._authorise(args.mission_id, "items.write")
         self._require("item", args.id)
-        values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id"}))
-        return self._write([Op.update("item", args.id, values)], "item updated")
+        values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
+        return self._write([Op.update("item", args.id, values)], "item updated",
+                           self._still_authorised(args.mission_id, "items.write"))
 
     def _group_items(self, args: GroupItems) -> dict:
         for item_id in args.item_ids:
@@ -486,6 +537,16 @@ class TdahTools:
             raise LookupError(f"mission {args.mission_id} not found")
         if current["result_verified"]:
             raise TdahError("INVALID_ARGUMENTS", "the person verified this result: the mission is closed")
+        missing = current["status_reason"] or ""
+        if current["status"] == "blocked" and missing.startswith(_MISSING):
+            capability = missing[len(_MISSING):]
+            if not self._valid_authorisations(args.mission_id, capability):
+                message = f"this mission is blocked until the person grants {capability}: tell them, do not report over it"
+                raise TdahError("TDAH_NOT_AUTHORISED", message,
+                                {"message": message, "mission_id": args.mission_id, "capability": capability})
+        if args.status == "running" and not self._valid_authorisations(args.mission_id):
+            message = "the person has granted nothing to this mission yet: it cannot run"
+            raise TdahError("TDAH_NOT_AUTHORISED", message, {"message": message, "mission_id": args.mission_id})
         values = {"status": args.status, "status_reason": args.reason, "result": args.result}
         return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
 
