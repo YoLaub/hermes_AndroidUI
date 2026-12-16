@@ -19,7 +19,9 @@ data class ProjectRow(val id: String, val title: String, val detail: String, val
  * gives the last known one.
  */
 object Projects {
+    /** The chip key and word of a status not known: offline, or one this app does not know yet (never a raw key). */
     const val UNKNOWN = "unknown"
+    private const val UNKNOWN_CHIP = "État inconnu"
     const val EMPTY = "Aucun projet pour l’instant."
     const val UNAVAILABLE = "Projets indisponibles pour l’instant."
 
@@ -43,8 +45,8 @@ object Projects {
     }
 
     private fun detail(project: Project): String = listOfNotNull(
-        kinds[project.kind] ?: project.kind,
-        states[project.state] ?: project.state,
+        kinds[project.kind] ?: "Projet",
+        states[project.state] ?: "état inconnu",
         if (project.kind == "real_world") steps(project.stepsDone, project.stepsTotal) else null,
     ).joinToString(" · ")
 
@@ -53,15 +55,16 @@ object Projects {
         if (total == 0) "pas encore d’étape" else "$done ${if (done <= 1) "étape" else "étapes"} sur $total"
 
     private fun row(mission: Mission, offline: Boolean): MissionRow {
-        val chip = chips[mission.status] ?: mission.status
+        val chip = chips[mission.status] ?: UNKNOWN_CHIP
+        val status = if (mission.status in chips) mission.status else UNKNOWN
         val reason = mission.statusReason?.takeIf { it.isNotBlank() }
         val checked = if (mission.status == "done" && mission.result != null)
             if (mission.resultVerified) "résultat vérifié" else "résultat à vérifier" else null
         val known = listOfNotNull(reason, checked).joinToString(" · ").ifEmpty { null }
         val needsYou = mission.status in waitingOnYou
-        if (!offline) return MissionRow(mission.id, mission.goal, mission.status, chip, known, needsYou)
+        if (!offline) return MissionRow(mission.id, mission.goal, status, chip, known, needsYou)
         val last = "Dernier état connu : " + chip.replaceFirstChar { it.lowercase() }
-        return MissionRow(mission.id, mission.goal, UNKNOWN, "État inconnu",
+        return MissionRow(mission.id, mission.goal, UNKNOWN, UNKNOWN_CHIP,
             listOfNotNull(last, known).joinToString(" · "), needsYou)
     }
 }

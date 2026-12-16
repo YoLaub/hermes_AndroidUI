@@ -105,6 +105,16 @@ class ProjectsTest {
     }
 
     @Test
+    fun anUnknownKindStateOrStatusIsSaidInFrenchNotAsARawKey() {
+        val row = Projects.of(listOf(project("p", kind = "garden", state = "paused",
+            missions = listOf(mission("m", "sleeping", "Attente"))))).single()
+        assertEquals("Projet · état inconnu", row.detail)
+        assertEquals(Projects.UNKNOWN, row.missions.single().status)
+        assertEquals("État inconnu", row.missions.single().chip)
+        assertEquals("Attente", row.missions.single().detail)
+    }
+
+    @Test
     fun noProjectGivesAShortLine() {
         assertEquals("Aucun projet pour l’instant.", Projects.note(emptyList()))
         assertTrue(Projects.of(emptyList()).isEmpty())
