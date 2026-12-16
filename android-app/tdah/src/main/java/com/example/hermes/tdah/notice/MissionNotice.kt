@@ -1,6 +1,7 @@
 package com.example.hermes.tdah.notice
 
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.mission.Capabilities
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -23,6 +24,13 @@ object MissionNotice {
                      private val fresh: Map<String, String>) {
         fun remembered(posted: Boolean): Map<String, String> = if (posted) kept + fresh else kept
     }
+
+    /** What the check does after a failed read: [Stop] ends it quietly, [Retry] lets WorkManager try again. */
+    enum class AfterFailure { Stop, Retry }
+
+    /** A rejected token stays rejected until the person pastes a new one: retrying would only spin. */
+    fun afterFailure(error: Throwable): AfterFailure =
+        if (error is TdahApi.TokenRejected) AfterFailure.Stop else AfterFailure.Retry
 
     private val waitingOnYou = setOf("needs_decision", "blocked")
 

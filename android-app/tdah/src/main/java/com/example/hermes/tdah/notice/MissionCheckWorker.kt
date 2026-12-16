@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Every few hours, reads the projects from the relay and announces each mission that needs a decision or is blocked,
  * once per (status, reason) (spec §8). The phone fetches; nothing is pushed to it, so a notice can come a few hours
- * late. A failure is never announced: the check ends quietly and WorkManager tries again later.
+ * late. A failure is never announced: the check ends quietly; WorkManager tries again later, except after a rejected
+ * token.
  */
 class MissionCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -38,7 +39,10 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val projects = runCatching { TdahApi(connection.relayUrl, token).projects() }
             .getOrElse { error ->
                 Log.w(TAG, "event=mission_check_failed reason=${error.javaClass.simpleName}")
-                return Result.retry()
+                return when (MissionNotice.afterFailure(error)) {
+                    MissionNotice.AfterFailure.Stop -> Result.success()
+                    MissionNotice.AfterFailure.Retry -> Result.retry()
+                }
             }
         val check = MissionNotice.check(projects, MissionNotice.decode(settings.notifiedMissions()))
         val posted = notify(applicationContext, check.notices)

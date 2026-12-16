@@ -2,6 +2,7 @@ package com.example.hermes.tdah.notice
 
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.data.TdahApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -124,5 +125,13 @@ class MissionNoticeTest {
         val notice = MissionNotice.check(projects(mission("m1", "needs_decision", "PDF prêt, je l’envoie ?")),
             emptyMap()).notices.single()
         assertEquals("Site du club de lecture : PDF prêt, je l’envoie ?", notice.text)
+    }
+
+    @Test
+    fun aRejectedTokenEndsTheCheckQuietlyAndAnythingElseIsTriedAgain() {
+        assertEquals(MissionNotice.AfterFailure.Stop, MissionNotice.afterFailure(TdahApi.TokenRejected()))
+        assertEquals(MissionNotice.AfterFailure.Retry, MissionNotice.afterFailure(java.io.IOException("offline")))
+        assertEquals(MissionNotice.AfterFailure.Retry,
+            MissionNotice.afterFailure(TdahApi.Refused("TDAH_NOT_FOUND", "absent")))
     }
 }
