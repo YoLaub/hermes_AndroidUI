@@ -629,3 +629,46 @@ def test_confirming_an_appointment_after_revoking_calendar_write_is_a_403(client
     refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
     assert refused.status_code == 403 and refused.json()["error_code"] == "TDAH_NOT_AUTHORISED"
     assert len(client.get("/api/tdah/pending", headers=auth).json()["pending"]) == 1
+
+
+def claim_event(client, auth, agent):
+    mission, confirmation = propose_event(client, auth, agent)
+    client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    return mission, confirmation
+
+
+def test_the_phone_reports_a_created_appointment_once(client, auth, agent):
+    mission, confirmation = claim_event(client, auth, agent)
+    path = f"/api/tdah/calendar/{confirmation}/outcome"
+    response = client.post(path, headers=auth, json={"outcome": "created"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["outcome"] == "created" and body["confirmation_id"] == confirmation and body["change_group_id"]
+    found = agent("tdah_get_mission", mission_id=mission)["mission"]
+    assert (found["status"], found["status_reason"]) == ("running",
+                                                         "Rendez-vous créé : Dentiste, le 18 décembre 2026 à 14 h 30")
+    again = client.post(path, headers=auth, json={"outcome": "created"})
+    assert again.status_code == 404 and again.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_a_failed_appointment_carries_the_phones_detail(client, auth, agent):
+    mission, confirmation = claim_event(client, auth, agent)
+    response = client.post(f"/api/tdah/calendar/{confirmation}/outcome", headers=auth,
+                           json={"outcome": "failed", "detail": "Calendrier introuvable"})
+    assert response.status_code == 200
+    found = agent("tdah_get_mission", mission_id=mission)["mission"]
+    assert (found["status"], found["status_reason"]) == ("needs_decision",
+                                                         "Le rendez-vous n'a pas pu être créé : Calendrier introuvable")
+
+
+def test_an_outcome_route_refuses_a_bad_body_or_an_unclaimed_proposal(client, auth, agent):
+    _, confirmation = propose_event(client, auth, agent)
+    path = f"/api/tdah/calendar/{confirmation}/outcome"
+    refused = client.post(path, headers=auth, json={"outcome": "created"})
+    assert refused.status_code == 404 and refused.json()["error_code"] == "TDAH_NOT_FOUND"
+    client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    for body in ({}, {"outcome": "maybe"}, {"outcome": "created", "event_id": "42"}):
+        refused = client.post(path, headers=auth, json=body)
+        assert refused.status_code == 400 and refused.json()["error_code"] == "INVALID_ARGUMENTS"
+    for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+        assert client.post(path, headers=headers, json={"outcome": "created"}).status_code == 401

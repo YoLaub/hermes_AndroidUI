@@ -4,8 +4,9 @@ Every route but /app-token needs the dedicated TDAH token (Authorization: Bearer
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
 blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), storing the file of
 a photo drop, which the agent then records as a capture (issue #61), the person's own mission decisions: granting and
-revoking an authorisation, verifying a result (issue #71), and confirming or rejecting an action the agent froze beyond
-a mission's limits (issue #70).
+revoking an authorisation, verifying a result (issue #71), confirming or rejecting an action the agent froze beyond
+a mission's limits (issue #70), and reporting what the phone did with a confirmed appointment (issue #73): the relay
+never writes the calendar.
 """
 from typing import Annotated, Optional
 
@@ -153,6 +154,11 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.post("/confirmations/{confirmation_id}")
     def confirm(request: Request, confirmation_id: str):
         return run_app(authorize(request), "app_confirm", {"confirmation_id": confirmation_id})
+
+    @router.post("/calendar/{confirmation_id}/outcome")
+    def calendar_outcome(request: Request, confirmation_id: str, body: JsonObject):
+        """The phone reports what happened to a confirmed appointment it tried to write (issue #73)."""
+        return run_app(authorize(request), "app_calendar_outcome", {**body, "confirmation_id": confirmation_id})
 
     @router.post("/pending/{confirmation_id}/reject")
     def reject(request: Request, confirmation_id: str):

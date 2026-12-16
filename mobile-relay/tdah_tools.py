@@ -16,7 +16,18 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import CALENDAR_CLAIMED_REASON, CONFIRMED_REASON, EXPIRED_REASON, PERSON, Op, TdahStore, UndoRefused
+from tdah_store import (
+    CALENDAR_CLAIMED_REASON,
+    CALENDAR_CREATED_REASON,
+    CALENDAR_FAILED_REASON,
+    CALENDAR_UNKNOWN_REASON,
+    CONFIRMED_REASON,
+    EXPIRED_REASON,
+    PERSON,
+    Op,
+    TdahStore,
+    UndoRefused,
+)
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -343,6 +354,31 @@ def calendar_event(arguments: dict) -> dict:
     return {key: arguments.get(key) for key in ("title", "start", "end", "location")}
 
 
+_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+           "novembre", "décembre")
+
+
+def _french_moment(local: str) -> str:
+    """'2026-12-18T14:30' as the person reads it: 'le 18 décembre 2026 à 14 h 30'."""
+    moment = datetime.strptime(local, _LOCAL_SLOT)
+    minutes = f" {moment.minute:02d}" if moment.minute else ""
+    return f"le {moment.day} {_MONTHS[moment.month - 1]} {moment.year} à {moment.hour} h{minutes}"
+
+
+class CalendarOutcome(Args):
+    """What the phone reports once it tried to write a confirmed appointment: created, failed (with an optional short
+    detail for the person), or unknown (the app stopped between writing and reporting)."""
+    confirmation_id: str = Field(**ID)
+    outcome: Literal["created", "failed", "unknown"]
+    detail: Optional[str] = Field(None, min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def _detail_rule(self):
+        if self.detail is not None and (self.outcome != "failed" or not self.detail.strip()):
+            raise ValueError("a detail is a short real text, given only when the appointment failed")
+        return self
+
+
 class Confirm(Args):
     """The person's confirmation of a frozen action, from the TDAH app only: runs it once, exactly as frozen."""
     confirmation_id: str = Field(**ID)
@@ -420,6 +456,7 @@ APP_MODELS = {
     "app_revoke_authorisation": RevokeAuthorisation,
     "app_verify_result": VerifyResult,
     "app_confirm": Confirm,
+    "app_calendar_outcome": CalendarOutcome,
 }
 
 
@@ -483,6 +520,7 @@ class TdahTools:
             "app_revoke_authorisation": self._revoke_authorisation,
             "app_verify_result": self._verify_result,
             "app_confirm": self._confirm,
+            "app_calendar_outcome": self._calendar_outcome,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -795,6 +833,32 @@ class TdahTools:
         return {"change_group_id": group if ops else None, "rows": len(ops), "summary": "appointment handed to the phone",
                 "confirmation_id": pending["id"], "mission_id": mission_id, "tool": CALENDAR_CREATE,
                 "event": calendar_event(pending["arguments"])}
+
+    def _calendar_outcome(self, args: CalendarOutcome) -> dict:
+        pending = self._calendar_pending(args.confirmation_id)
+        title = pending["arguments"]["title"]
+        status, reason = {
+            "created": ("running", f"{CALENDAR_CREATED_REASON}{title}, {_french_moment(pending['arguments']['start'])}"),
+            "failed": ("needs_decision", CALENDAR_FAILED_REASON + (f" : {args.detail}" if args.detail else "")),
+            "unknown": ("needs_decision", CALENDAR_UNKNOWN_REASON),
+        }[args.outcome]
+        return self._calendar_report(pending, args.outcome, None, status, reason)
+
+    def _calendar_pending(self, confirmation_id: str) -> dict:
+        pending = self.store.get_pending_action(confirmation_id)
+        if pending is None or pending["tool"] != CALENDAR_CREATE:
+            raise LookupError("no confirmed appointment waiting for this report")
+        return pending
+
+    def _calendar_report(self, pending: dict, outcome: str, after: Optional[str], status: str, reason: str) -> dict:
+        """Records the phone's report once, and the mission tells it in a change of the person's: the phone's report is
+        the newest fact about the calendar. A mission whose result the person verified is left as it is."""
+        mission = self.store.get("mission", pending["mission_id"])
+        ops = [] if mission is None or mission["result_verified"] else [
+            Op.update("mission", pending["mission_id"], {"status": status, "status_reason": reason})]
+        group = self.store.apply(PERSON, ops, self.store.record_calendar_outcome(pending["id"], outcome, after))
+        return {"change_group_id": group if ops else None, "rows": len(ops), "summary": f"appointment {outcome}",
+                "confirmation_id": pending["id"], "mission_id": pending["mission_id"], "outcome": outcome}
 
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
         guard = self._checked(args.mission_id, "document.write")

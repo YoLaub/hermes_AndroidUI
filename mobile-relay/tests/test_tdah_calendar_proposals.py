@@ -238,3 +238,87 @@ def test_a_claim_does_not_overwrite_a_newer_report(tools):
     assert receipt["event"] == EVENT and receipt["change_group_id"] is None
     assert mission(tools, mission_id)["status_reason"] == "Plus récent"
     assert mission(tools, mission_id)["pending_actions"][0]["status"] == "confirmed"
+
+
+# ── The phone reports what happened ──────────────────────────────────────────
+
+def report(tools, confirmation_id, outcome, **extra):
+    return app(tools).run_app("app_calendar_outcome", {"confirmation_id": confirmation_id, "outcome": outcome, **extra})
+
+
+def refused_report(tools, confirmation_id, outcome="created", **extra):
+    with pytest.raises(TdahError) as caught:
+        report(tools, confirmation_id, outcome, **extra)
+    return caught.value
+
+
+@pytest.mark.parametrize("outcome, extra, status, reason", [
+    ("created", {}, "running", "Rendez-vous créé : Dentiste, le 18 décembre 2026 à 14 h 30"),
+    ("failed", {}, "needs_decision", "Le rendez-vous n'a pas pu être créé"),
+    ("failed", {"detail": "Calendrier introuvable"}, "needs_decision",
+     "Le rendez-vous n'a pas pu être créé : Calendrier introuvable"),
+    ("unknown", {}, "needs_decision", "Je ne sais pas si le rendez-vous a été créé : vérifie ton calendrier"),
+])
+def test_the_phone_reports_the_outcome_once_and_the_mission_tells_it(tools, outcome, extra, status, reason):
+    mission_id, confirmation_id, _ = claimed(tools)
+    receipt = report(tools, confirmation_id, outcome, **extra)
+    assert receipt["outcome"] == outcome and receipt["confirmation_id"] == confirmation_id
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == (status, reason)
+    assert found["pending_actions"][0]["outcome"] == outcome
+    assert [(c["entity"], c["actor"]) for c in tools.store.changes(receipt["change_group_id"])] == [("mission", "user")]
+    assert refused_report(tools, confirmation_id, outcome).code == "TDAH_NOT_FOUND"
+    assert mission(tools, mission_id)["status_reason"] == reason
+
+
+def test_a_whole_hour_reads_naturally(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id, start="2026-01-05T09:00", end="2026-01-05T10:00").payload[
+        "confirmation_id"]
+    claim(tools, confirmation_id)
+    report(tools, confirmation_id, "created")
+    assert mission(tools, mission_id)["status_reason"] == "Rendez-vous créé : Dentiste, le 5 janvier 2026 à 9 h"
+
+
+def test_an_outcome_needs_a_claimed_appointment(tools):
+    mission_id = granted_mission(tools)
+    open_one = propose(tools, mission_id).payload["confirmation_id"]
+    assert refused_report(tools, open_one).code == "TDAH_NOT_FOUND"
+    assert refused_report(tools, "nope").code == "TDAH_NOT_FOUND"
+    assert tools.store.reject_pending_action(open_one)
+    assert refused_report(tools, open_one).code == "TDAH_NOT_FOUND"
+    grant(tools, mission_id, "items.write")
+    other = error_of(tools, "tdah_propose_action", mission_id=mission_id, tool="tdah_create_item",
+                     arguments={"kind": "task", "title": "x"}, reason="Ok ?").payload["confirmation_id"]
+    claim(tools, other)
+    assert refused_report(tools, other).code == "TDAH_NOT_FOUND"
+
+
+@pytest.mark.parametrize("outcome, extra", [
+    ("maybe", {}), ("failed", {"detail": "   "}), ("failed", {"detail": "x" * 301}),
+    ("created", {"detail": "Ok"}), ("unknown", {"detail": "Plantage"}), ("failed", {"event_id": "42"}),
+])
+def test_an_outcome_is_one_of_three_with_a_detail_only_on_failure(tools, outcome, extra):
+    mission_id, confirmation_id, _ = claimed(tools)
+    assert refused_report(tools, confirmation_id, outcome, **extra).code == "INVALID_ARGUMENTS"
+    assert mission(tools, mission_id)["pending_actions"][0]["outcome"] is None
+
+
+def test_the_agent_cannot_report_an_outcome(tools):
+    _, confirmation_id, _ = claimed(tools)
+    assert "app_calendar_outcome" not in {tool["name"] for tool in TOOLS}
+    with pytest.raises(TdahError) as caught:
+        tools.run_app("app_calendar_outcome", {"confirmation_id": confirmation_id, "outcome": "created"})
+    assert caught.value.code == "TDAH_NOT_AUTHORISED"
+    assert error_of(tools, "app_calendar_outcome", confirmation_id=confirmation_id, outcome="created").code \
+        == "INVALID_ARGUMENTS"
+
+
+def test_an_outcome_leaves_a_verified_mission_as_it_is(tools):
+    mission_id, confirmation_id, _ = claimed(tools)
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    receipt = report(tools, confirmation_id, "created")
+    assert receipt["change_group_id"] is None
+    found = mission(tools, mission_id)
+    assert found["status_reason"] == "Rendez-vous en cours de création" and found["pending_actions"][0]["outcome"] \
+        == "created"

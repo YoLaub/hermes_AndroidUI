@@ -27,6 +27,10 @@ REJECTED_REASON = "Action refusée"
 EXPIRED_REASON = "Proposition expirée"
 # What the mission says while the phone writes a confirmed appointment (issue #73).
 CALENDAR_CLAIMED_REASON = "Rendez-vous en cours de création"
+# What it says once the phone reported (issue #73); a creation adds the title and the date.
+CALENDAR_CREATED_REASON = "Rendez-vous créé : "
+CALENDAR_FAILED_REASON = "Le rendez-vous n'a pas pu être créé"
+CALENDAR_UNKNOWN_REASON = "Je ne sais pas si le rendez-vous a été créé : vérifie ton calendrier"
 PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
@@ -163,7 +167,8 @@ CREATE TABLE IF NOT EXISTS pending_action (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     decided_at TEXT,
-    change_group_id TEXT NOT NULL
+    change_group_id TEXT NOT NULL,
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('created', 'failed', 'unknown', 'cancelled'))
 );
 CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
 CREATE TABLE IF NOT EXISTS app_token (
@@ -234,6 +239,10 @@ class TdahStore:
             os.makedirs(directory, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Additive migration for files created by an earlier version (issue #73).
+            if "outcome" not in {row["name"] for row in conn.execute("PRAGMA table_info(pending_action)")}:
+                conn.execute("ALTER TABLE pending_action ADD COLUMN outcome TEXT CHECK (outcome IS NULL OR outcome IN"
+                             " ('created', 'failed', 'unknown', 'cancelled'))")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -546,6 +555,22 @@ class TdahStore:
                             " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
                 raise LookupError("confirmation unknown, already used, rejected or expired")
         return claim
+
+    def get_pending_action(self, pending_id: str) -> Optional[dict]:
+        """One pending action whatever its status, or None."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_action WHERE id = ?", (pending_id,)).fetchone()
+        return self._decode_pending(row) if row else None
+
+    def record_calendar_outcome(self, pending_id: str, outcome: str, after: Optional[str]) -> Callable:
+        """A guard for `apply`: records what the phone reports for a confirmed appointment, once, and only right after
+        `after` (None: nothing reported yet); raises LookupError (nothing written) otherwise. The phone's own event id
+        is never stored."""
+        def record(conn) -> None:
+            if conn.execute("UPDATE pending_action SET outcome = ? WHERE id = ? AND tool = 'calendar_create'"
+                            " AND status = 'confirmed' AND outcome IS ?", (outcome, pending_id, after)).rowcount != 1:
+                raise LookupError("no confirmed appointment waiting for this report")
+        return record
 
     def _decode_pending(self, row: sqlite3.Row) -> dict:
         pending = dict(row)
