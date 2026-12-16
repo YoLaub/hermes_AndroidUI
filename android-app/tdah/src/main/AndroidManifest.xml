@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 13+: the mission notices of the background check (spec §8). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Appointments the person validated on a mission (spec §5.4): CalendarWriter checks both before writing. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <!-- Android 11+ package visibility: lets SpeechRecognizer find the phone's recognition service. -->
     <queries>
