@@ -21,6 +21,10 @@ import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.Project
 import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.data.TdahSettings
+import com.example.hermes.tdah.mission.AuthorisationRow
+import com.example.hermes.tdah.mission.DetailState
+import com.example.hermes.tdah.mission.MissionToasts
+import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
@@ -107,6 +111,11 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     val now: StateFlow<NowState> = _now
     private val _overview = MutableStateFlow(OverviewState())
     val overview: StateFlow<OverviewState> = _overview
+    private val _detail = MutableStateFlow<DetailState?>(null)
+    /** The project or mission opened from the Overview (screen 4 of spec §7); null: the Overview itself. */
+    val detail: StateFlow<DetailState?> = _detail
+    /** The screens opened before the current detail, so Back goes to the one before, then to the Overview. */
+    private val detailBack = ArrayDeque<Opened>()
     private val _relayDown = MutableStateFlow(false)
     /** The last relay read failed on the network: the gestures that need the relay or the agent are off. */
     val relayDown: StateFlow<Boolean> = _relayDown
@@ -308,6 +317,120 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
     }
+
+    // ── Project / mission detail ─────────────────────────────────────────────
+
+    fun openDetail(opened: Opened) {
+        _detail.value?.let { detailBack.addLast(it.opened) }
+        _detail.value = DetailState(opened)
+        loadDetail()
+    }
+
+    /** Back: the screen before, else the Overview, read again since the person may have decided something. */
+    fun closeDetail() {
+        if (_detail.value == null) return
+        val previous = detailBack.removeLastOrNull()
+        _detail.value = previous?.let(::DetailState)
+        if (previous != null) loadDetail() else refreshOverview()
+    }
+
+    /** Leaving the Overview tab leaves its detail screens too. */
+    fun leaveDetail() {
+        detailBack.clear()
+        _detail.value = null
+    }
+
+    fun loadDetail() {
+        val opened = _detail.value?.opened ?: return
+        val relay = api ?: run { _detail.update { it?.copy(loading = false, problem = Problem.NoToken) }; return }
+        _detail.update { it?.copy(loading = it.mission == null && it.project == null, problem = null, refusal = null) }
+        viewModelScope.launch {
+            runCatching {
+                when (opened) {
+                    is Opened.Project -> Triple(relay.project(opened.id), null, null)
+                    is Opened.Mission -> {
+                        val mission = relay.mission(opened.id)
+                        // The open list only adds the item each proposal touches: without it the mission's own list says.
+                        val open = runCatching { relay.pending() }.getOrNull()
+                        Triple(_overview.value.projects?.firstOrNull { it.id == mission.projectId }, mission, open)
+                    }
+                }
+            }
+                .onSuccess { (project, mission, open) ->
+                    _relayDown.value = false
+                    _detail.update { if (it?.opened == opened) it.loaded(project, mission, open, System.currentTimeMillis()) else it }
+                }
+                .onFailure { e ->
+                    if (e is TdahApi.Refused) {
+                        val text = MissionToasts.refusal(e, "Lecture impossible").text
+                        _detail.update { if (it?.opened == opened) it.refused(text) else it }
+                        return@onFailure
+                    }
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val overview = _overview.value
+                    val kept = if (overview.projects == null) kept { snapshots.overview() } else null
+                    val known = overview.projects ?: kept?.value?.projects
+                    val keptAt = if (overview.projects != null) overview.syncedAt else kept?.savedAt
+                    _detail.update { if (it?.opened == opened) it.failed(problem, known, keptAt) else it }
+                }
+        }
+    }
+
+    fun grant(capability: String) = decide("Pas accordée") { relay, missionId ->
+        MissionToasts.granted(capability, relay.grant(missionId, capability))
+    }
+
+    fun revoke(row: AuthorisationRow) {
+        val id = row.authorisationId ?: return
+        decide("Pas retirée") { relay, missionId -> MissionToasts.revoked(row.key, relay.revoke(missionId, id)) }
+    }
+
+    fun verify(verified: Boolean) = decide("Pas enregistré") { relay, missionId ->
+        MissionToasts.verified(verified, relay.verify(missionId, verified))
+    }
+
+    fun confirmPending(id: String) = decide("Pas confirmée") { relay, _ -> MissionToasts.confirmed(relay.confirm(id)) }
+
+    fun rejectPending(id: String) = decide("Pas refusée") { relay, _ -> relay.reject(id); MissionToasts.rejected() }
+
+    /** One decision of the person on the opened mission: the relay's answer as the toast, then the mission read again. */
+    private fun decide(prefix: String, write: suspend (TdahApi, String) -> Toast) {
+        val relay = api ?: return
+        val state = _detail.value ?: return
+        val missionId = state.mission?.id ?: return
+        if (!state.canWrite) return
+        val from = state.opened
+        _detail.update { it?.writing() }
+        viewModelScope.launch {
+            val toast = try {
+                write(relay, missionId)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=mission_write_failed reason=${e.javaClass.simpleName}")
+                MissionToasts.refusal(e, prefix)
+            }
+            // Still locked: a second tap before the reload would act on what the first one already changed.
+            _detail.update { it?.written(from, toast) }
+            loadDetail()
+        }
+    }
+
+    fun undoDetailToast() {
+        val relay = api ?: return
+        val state = _detail.value ?: return
+        val (next, group) = state.startUndo()
+        _detail.value = next
+        if (group == null) return
+        viewModelScope.launch {
+            val failure = runCatching { relay.undo(group) }.exceptionOrNull()
+                ?.let { e -> if (e is kotlinx.coroutines.CancellationException) throw e else MissionToasts.refusal(e, "Annulation impossible") }
+            _detail.update { it?.undone(state.opened, failure) }
+            loadDetail()
+        }
+    }
+
+    fun dismissDetailToast() = _detail.update { it?.copy(toast = null) }
 
     // ── Agent ────────────────────────────────────────────────────────────────
 
