@@ -25,3 +25,17 @@ def test_the_profile_teaches_the_mission_tools():
 
 def test_the_profile_tells_the_agent_to_give_the_mission_id():
     assert "mission_id" in SOUL
+
+
+def _paragraph_with(text: str) -> str:
+    return next(block for block in SOUL.split("\n- ") if text in block)
+
+
+def test_the_mission_id_rule_names_the_tools_that_take_it():
+    rule = _paragraph_with("mission_id")
+    assert "tdah_create_item" in rule and "tdah_update_item" in rule
+    assert "tdah_add_capture_with_items" in rule  # never used for a mission's items: it skips the check
+
+
+def test_a_proposal_answer_is_named_so_it_is_not_taken_for_a_failure():
+    assert "TDAH_VALIDATION_REQUIRED" in _paragraph_with("tdah_propose_action")
