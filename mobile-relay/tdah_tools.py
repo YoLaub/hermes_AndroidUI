@@ -14,7 +14,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import Op, TdahStore, UndoRefused
+from tdah_store import PERSON, Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -272,6 +272,11 @@ class Undo(Args):
     change_group_id: str = Field(**ID)
 
 
+class GetProject(Args):
+    """One project, shaped as in tdah_list_projects."""
+    project_id: str = Field(**ID)
+
+
 MODELS = {
     "tdah_add_capture": AddCapture,
     "tdah_update_capture": UpdateCapture,
@@ -292,6 +297,12 @@ MODELS = {
     "tdah_get_mission": GetMission,
     "tdah_write_mission_document": WriteMissionDocument,
 }
+
+# The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
+APP_MODELS = {
+    "app_get_project": GetProject,
+}
+
 
 def _inline_refs(schema: dict) -> dict:
     """The schema with every local $ref replaced by its definition, for MCP clients that do not resolve them."""
@@ -345,6 +356,9 @@ class TdahTools:
             "tdah_get_mission": self._get_mission,
             "tdah_write_mission_document": self._write_mission_document,
         }
+        self._app_handlers: dict[str, Callable] = {
+            "app_get_project": self._get_project,
+        }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
         if str(profile or "").strip().lower() != TDAH_PROFILE:
@@ -353,7 +367,17 @@ class TdahTools:
 
     def run(self, name: str, arguments: dict) -> dict:
         """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
-        model = MODELS.get(name)
+        return self._dispatch(MODELS, self._handlers, name, arguments)
+
+    def run_app(self, name: str, arguments: dict) -> dict:
+        """Runs one of the app's own actions; they are the person's, so the agent's tools refuse them."""
+        if self.actor != PERSON:
+            raise TdahError("TDAH_NOT_AUTHORISED", "this action is the person's, in the app")
+        return self._dispatch(APP_MODELS, self._app_handlers, name, arguments)
+
+    @staticmethod
+    def _dispatch(models: dict, handlers: dict, name: str, arguments: dict) -> dict:
+        model = models.get(name)
         if model is None:
             raise TdahError("INVALID_ARGUMENTS", f"unknown tdah tool: {name}")
         try:
@@ -362,7 +386,7 @@ class TdahTools:
             details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in error.errors())
             raise TdahError("INVALID_ARGUMENTS", details) from None
         try:
-            return self._handlers[name](args)
+            return handlers[name](args)
         except LookupError as error:
             raise TdahError("TDAH_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
@@ -602,15 +626,23 @@ class TdahTools:
         return {"groups": self.store.rows("item_group")}
 
     def _list_projects(self, args: ListProjects) -> dict:
-        found = []
-        for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
-            steps = self.store.steps(project["id"])
-            missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
-                                                                                         mission_id=m["id"]))}
-                        for m in self.store.rows("mission", project_id=project["id"])]
-            found.append({**project, "steps": steps, "steps_total": len(steps),
-                          "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions})
-        return {"projects": found}
+        return {"projects": [self._project_view(p)
+                             for p in self.store.rows("project", **args.model_dump(exclude_none=True))]}
+
+    def _get_project(self, args: GetProject) -> dict:
+        found = self.store.get("project", args.project_id)
+        if found is None:
+            raise LookupError(f"project {args.project_id} not found")
+        return {"project": self._project_view(found)}
+
+    def _project_view(self, project: dict) -> dict:
+        """A project with its steps in order, how many are done, and its missions (each saying if it has a document)."""
+        steps = self.store.steps(project["id"])
+        missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
+                                                                                     mission_id=m["id"]))}
+                    for m in self.store.rows("mission", project_id=project["id"])]
+        return {**project, "steps": steps, "steps_total": len(steps),
+                "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions}
 
     def _may_undo_documents(self, changes: list) -> None:
         """Undoing a document write is writing the document: the agent needs document.write still, and a verified

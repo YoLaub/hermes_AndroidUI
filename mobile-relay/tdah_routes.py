@@ -45,6 +45,12 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         except tdah_tools.TdahError as error:
             return _error(error)
 
+    def run_app(tools: tdah_tools.TdahTools, name: str, arguments: dict):
+        try:
+            return tools.run_app(name, arguments)
+        except tdah_tools.TdahError as error:
+            return _error(error)
+
     @router.post("/app-token")
     def issue_token(request: Request):
         authenticate_admin_request(request)
@@ -66,6 +72,19 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.get("/groups")
     def groups(request: Request):
         return run(authorize(request), "tdah_list_groups", {})
+
+    @router.get("/projects")
+    def projects(request: Request, state: Optional[str] = None, kind: Optional[str] = None):
+        filters = {k: v for k, v in {"state": state, "kind": kind}.items() if v is not None}
+        return run(authorize(request), "tdah_list_projects", filters)
+
+    @router.get("/projects/{project_id}")
+    def project(request: Request, project_id: str):
+        return run_app(authorize(request), "app_get_project", {"project_id": project_id})
+
+    @router.get("/missions/{mission_id}")
+    def mission(request: Request, mission_id: str):
+        return run(authorize(request), "tdah_get_mission", {"mission_id": mission_id})
 
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):

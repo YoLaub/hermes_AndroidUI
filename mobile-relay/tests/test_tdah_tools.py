@@ -757,3 +757,22 @@ def test_projects_list_their_missions_without_the_full_document(tools):
     write_document(tools, mission_id, "x" * 1000)
     [listed] = projects(tools)[0]["missions"]
     assert "document" not in listed and listed["has_document"] is True
+
+
+# ── The app's own actions (T-24, issue #71) ──────────────────────────────────
+
+def test_the_apps_own_actions_are_no_mcp_tools_and_the_agent_cannot_run_them(tools):
+    from tdah_tools import APP_MODELS
+    assert not set(APP_MODELS) & {tool["name"] for tool in TOOLS}
+    assert error_of(tools, "app_get_project", project_id="x").code == "INVALID_ARGUMENTS"
+    for name in APP_MODELS:
+        with pytest.raises(TdahError) as caught:
+            tools.run_app(name, {})
+        assert caught.value.code == "TDAH_NOT_AUTHORISED"
+
+
+def test_one_project_is_shaped_as_in_the_list(tmp_path):
+    person = TdahTools(TdahStore(str(tmp_path / "tdah.db")), actor="user")
+    project_id = call(TdahTools(person.store), "tdah_upsert_project", title="Bureau", kind="real_world",
+                      steps=[{"title": "Vider"}])["id"]
+    assert person.run_app("app_get_project", {"project_id": project_id})["project"] == projects(person)[0]

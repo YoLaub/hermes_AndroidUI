@@ -241,3 +241,56 @@ def test_only_an_image_within_the_limit_is_stored(client, auth):
         assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
     too_big = post_photo(client, auth, JPEG + b"\x00" * (10 * 1024 * 1024))
     assert too_big.status_code == 413 and too_big.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+# ── Projects and missions (T-24, issue #71) ──────────────────────────────────
+
+MISSION_PATHS = ("/api/tdah/projects", "/api/tdah/projects/{project}", "/api/tdah/missions/{mission}")
+
+
+def new_mission(agent):
+    project_id = agent("tdah_upsert_project", title="Lettre au bailleur", kind="digital",
+                       outcome="Une lettre prête à envoyer")["id"]
+    mission_id = agent("tdah_create_mission", project_id=project_id, goal="Rédiger la lettre")["id"]
+    return project_id, mission_id
+
+
+def test_the_app_reads_projects_as_the_agent_does(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    agent("tdah_upsert_project", title="Bureau", kind="real_world", steps=[{"title": "Vider", "state": "done"},
+                                                                          {"title": "Trier"}])
+    listed = client.get("/api/tdah/projects", headers=auth).json()
+    assert listed == agent("tdah_list_projects")
+    assert [p["title"] for p in listed["projects"]] == ["Lettre au bailleur", "Bureau"]
+    assert listed["projects"][1]["steps_done"] == 1 and listed["projects"][1]["steps_total"] == 2
+    filtered = client.get("/api/tdah/projects?kind=real_world&state=exploring", headers=auth).json()
+    assert [p["title"] for p in filtered["projects"]] == ["Bureau"]
+    bad = client.get("/api/tdah/projects?kind=nope", headers=auth)
+    assert bad.status_code == 400 and bad.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_the_app_reads_one_project_and_one_mission(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    project = client.get(f"/api/tdah/projects/{project_id}", headers=auth).json()
+    assert project == {"project": agent("tdah_list_projects")["projects"][0]}
+    assert [m["id"] for m in project["project"]["missions"]] == [mission_id]
+    assert project["project"]["missions"][0]["has_document"] is False
+    found = client.get(f"/api/tdah/missions/{mission_id}", headers=auth).json()
+    assert found == agent("tdah_get_mission", mission_id=mission_id)
+    assert found["mission"]["authorisations"] == [] and found["mission"]["document"] is None
+
+
+def test_an_unknown_project_or_mission_is_not_found(client, auth):
+    for path in ("/api/tdah/projects/nope", "/api/tdah/missions/nope"):
+        response = client.get(path, headers=auth)
+        assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_project_and_mission_reads_need_the_app_token(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    for template in MISSION_PATHS:
+        path = template.format(project=project_id, mission=mission_id)
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=ADMIN).status_code == 401
+        assert client.get(path, headers={"Authorization": "Bearer tdah-test"}).status_code == 401
+        assert client.get(path, headers=auth).status_code == 200
