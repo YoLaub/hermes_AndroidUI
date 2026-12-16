@@ -358,7 +358,6 @@ MODELS = {
     "tdah_get_mission": GetMission,
     "tdah_write_mission_document": WriteMissionDocument,
     "tdah_propose_action": ProposeAction,
-    "tdah_confirm": Confirm,
 }
 
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
@@ -367,11 +366,9 @@ APP_MODELS = {
     "app_grant_authorisation": GrantAuthorisation,
     "app_revoke_authorisation": RevokeAuthorisation,
     "app_verify_result": VerifyResult,
+    "app_confirm": Confirm,
 }
 
-
-# Run by the TDAH app only (the person's own gesture): never listed nor callable over MCP.
-APP_ONLY = {"tdah_confirm"}
 
 def _inline_refs(schema: dict) -> dict:
     """The schema with every local $ref replaced by its definition, for MCP clients that do not resolve them."""
@@ -392,7 +389,7 @@ def _inline_refs(schema: dict) -> dict:
 TOOLS = [
     {"name": name, "description": " ".join((model.__doc__ or "").split()),
      "inputSchema": _inline_refs(model.model_json_schema())}
-    for name, model in MODELS.items() if name not in APP_ONLY
+    for name, model in MODELS.items()
 ]
 
 
@@ -425,20 +422,18 @@ class TdahTools:
             "tdah_get_mission": self._get_mission,
             "tdah_write_mission_document": self._write_mission_document,
             "tdah_propose_action": self._propose_action,
-            "tdah_confirm": self._confirm,
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
             "app_grant_authorisation": self._grant_authorisation,
             "app_revoke_authorisation": self._revoke_authorisation,
             "app_verify_result": self._verify_result,
+            "app_confirm": self._confirm,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
         if str(profile or "").strip().lower() != TDAH_PROFILE:
             raise TdahError("PROFILE_DENIED", f"tdah tools are reserved to the {TDAH_PROFILE} profile")
-        if name in APP_ONLY:
-            raise TdahError("INVALID_ARGUMENTS", "only the person confirms a frozen action, in the TDAH app")
         return self.run(name, arguments)
 
     def run(self, name: str, arguments: dict) -> dict:
@@ -700,8 +695,6 @@ class TdahTools:
     def _confirm(self, args: Confirm) -> dict:
         """Runs the frozen action once, under its author (the agent, as Budget runs a confirmed write under hermes):
         the person's confirmation stands in for the capability check of this one action and grants nothing."""
-        if self.actor != PERSON:
-            raise TdahError("INVALID_ARGUMENTS", "only the person confirms a frozen action, in the TDAH app")
         pending = self.store.open_pending_action(args.confirmation_id)
         if pending is None:
             raise LookupError("confirmation unknown, already used, rejected or expired")

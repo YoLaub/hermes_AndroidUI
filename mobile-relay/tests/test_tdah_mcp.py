@@ -132,6 +132,8 @@ def test_a_proposal_beyond_the_limits_answers_validation_required_with_its_confi
 
 
 def test_the_agent_cannot_confirm_over_mcp(client):
-    assert "tdah_confirm" not in names(rpc(client, "tools/list"))
-    result = call_tool(client, "tdah_confirm", {"confirmation_id": "x"})
-    assert result["isError"] and result["content"][0]["text"].startswith("INVALID_ARGUMENTS:")
+    assert not {"app_confirm", "tdah_confirm"} & names(rpc(client, "tools/list"))
+    for name in ("app_confirm", "tdah_confirm"):
+        result = call_tool(client, name, {"confirmation_id": "x"})
+        assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
+                                                                                   "PROFILE_DENIED")

@@ -152,7 +152,7 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
 
     @router.post("/confirmations/{confirmation_id}")
     def confirm(request: Request, confirmation_id: str):
-        return run(authorize(request), "tdah_confirm", {"confirmation_id": confirmation_id})
+        return run_app(authorize(request), "app_confirm", {"confirmation_id": confirmation_id})
 
     @router.post("/pending/{confirmation_id}/reject")
     def reject(request: Request, confirmation_id: str):

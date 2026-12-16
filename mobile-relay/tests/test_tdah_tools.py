@@ -890,7 +890,7 @@ def app(tools):
 
 
 def confirm(tools, confirmation_id):
-    return app(tools).run("tdah_confirm", {"confirmation_id": confirmation_id})
+    return app(tools).run_app("app_confirm", {"confirmation_id": confirmation_id})
 
 
 def refused_confirm(tools, confirmation_id):
@@ -952,13 +952,16 @@ def test_a_confirmation_is_refused_once_the_mission_was_verified(tools):
 
 
 def test_the_agent_can_neither_see_nor_run_the_confirmation(tools):
+    from tdah_tools import APP_MODELS
     mission_id = new_mission(tools)["id"]
     confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
-    assert "tdah_confirm" not in {tool["name"] for tool in TOOLS}
-    assert error_of(tools, "tdah_confirm", confirmation_id=confirmation_id).code == "INVALID_ARGUMENTS"
+    assert "app_confirm" in APP_MODELS
+    assert not {"app_confirm", "tdah_confirm"} & {tool["name"] for tool in TOOLS}
+    for name in ("app_confirm", "tdah_confirm"):
+        assert error_of(tools, name, confirmation_id=confirmation_id).code == "INVALID_ARGUMENTS"
     with pytest.raises(TdahError) as caught:
-        tools.run("tdah_confirm", {"confirmation_id": confirmation_id})
-    assert caught.value.code == "INVALID_ARGUMENTS"
+        tools.run_app("app_confirm", {"confirmation_id": confirmation_id})
+    assert caught.value.code == "TDAH_NOT_AUTHORISED"
     assert tools.store.count("item") == 0 and tools.store.open_pending_action(confirmation_id)
 
 
