@@ -11,7 +11,9 @@ import com.example.hermes.core.accessibility.CaptureOutcome
 import com.example.hermes.core.accessibility.HermesAccessibilityService
 import com.example.hermes.HermesApp
 import com.example.hermes.core.network.DocumentsApi
+import com.example.hermes.core.calendar.CalendarInfo
 import com.example.hermes.core.calendar.CalendarWritePure
+import com.example.hermes.core.calendar.CalendarWriter
 import com.example.hermes.core.calendar.ChangeText
 import com.example.hermes.core.calendar.EventFacts
 import kotlinx.coroutines.flow.first

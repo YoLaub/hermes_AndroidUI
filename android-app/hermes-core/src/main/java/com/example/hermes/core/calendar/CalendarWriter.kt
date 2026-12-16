@@ -1,4 +1,4 @@
-package com.example.hermes.core.mobilecontrol
+package com.example.hermes.core.calendar
 
 import android.Manifest
 import android.content.ContentUris
@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
-import com.example.hermes.core.calendar.EventFacts
 
 data class CalendarInfo(val id: Long, val name: String?)
 
