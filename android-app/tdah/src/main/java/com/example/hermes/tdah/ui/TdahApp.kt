@@ -75,6 +75,15 @@ private fun Tabs(vm: TdahViewModel) {
     val agentDown by vm.agentDown.collectAsStateWithLifecycle()
     val waiting by vm.waitingCaptures.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
+    val missionRequest by vm.missionRequest.collectAsStateWithLifecycle()
+    // A mission notice (spec §8) opens that mission's screen, under the Overview tab as from its list.
+    LaunchedEffect(missionRequest) {
+        if (missionRequest != null) {
+            tab = Tab.Overview
+            openProject = null
+            vm.openRequestedMission()
+        }
+    }
     BackHandler(enabled = detail != null && openProject == null) { vm.closeDetail() }
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {

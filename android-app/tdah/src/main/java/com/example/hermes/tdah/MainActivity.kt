@@ -1,6 +1,7 @@
 package com.example.hermes.tdah
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,17 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (savedInstanceState == null) openFrom(intent)
         setContent { TdahTheme { TdahApp(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    /** A mission notice opens that mission's screen (#76). */
+    private fun openFrom(intent: Intent?) {
+        intent?.getStringExtra(MissionCheckWorker.EXTRA_OPEN_MISSION)?.let(vm::requestMission)
     }
 }

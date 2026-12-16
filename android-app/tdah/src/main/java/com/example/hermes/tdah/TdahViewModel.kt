@@ -334,6 +334,22 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         if (previous != null) loadDetail() else refreshOverview()
     }
 
+    private val _missionRequest = MutableStateFlow<String?>(null)
+    /** A mission notice was tapped: the tabs switch to the Overview, then call [openRequestedMission]. */
+    val missionRequest: StateFlow<String?> = _missionRequest
+
+    fun requestMission(id: String) {
+        _missionRequest.value = id
+    }
+
+    /** Opens the requested mission on its own, the screens opened before are left. */
+    fun openRequestedMission() {
+        val id = _missionRequest.value ?: return
+        _missionRequest.value = null
+        leaveDetail()
+        openDetail(Opened.Mission(id))
+    }
+
     /** Leaving the Overview tab leaves its detail screens too. */
     fun leaveDetail() {
         detailBack.clear()
