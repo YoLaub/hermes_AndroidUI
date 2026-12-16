@@ -5,6 +5,7 @@ import com.example.hermes.tdah.OverviewState
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.data.Home
 import com.example.hermes.tdah.data.Item
+import com.example.hermes.tdah.data.Project
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -18,6 +19,7 @@ import org.junit.Test
  * that need the relay or the agent.
  */
 class OfflineTest {
+    private val office = Project(id = "p1", title = "Bureau", kind = "real_world", stepsTotal = 5, stepsDone = 2)
     private val fresh = NowData(Home(toTriage = 1), stillToDo = true)
     private val older = Snapshot(NowData(Home(toTriage = 5), stillToDo = false), savedAt = 100)
     private val item = Item(id = "i", kind = "task", title = "Appeler le garage")
@@ -82,14 +84,17 @@ class OfflineTest {
 
     @Test
     fun theOverviewFollowsTheSameRules() {
-        val kept = Snapshot(listOf(item), savedAt = 100)
+        val kept = Snapshot(OverviewData(listOf(item), listOf(office)), savedAt = 100)
         val atStart = OverviewState().failed(Problem.Network, kept)
         assertEquals(listOf(item), atStart.items)
+        assertEquals(listOf(office), atStart.projects)
         assertTrue(atStart.offline)
         assertEquals(100L, atStart.syncedAt)
 
-        val afterRead = OverviewState().loaded(emptyList(), at = 500).failed(Problem.Network, kept)
+        val afterRead = OverviewState().loaded(OverviewData(emptyList(), listOf(office)), at = 500)
+            .failed(Problem.Network, kept)
         assertEquals(emptyList<Item>(), afterRead.items)
+        assertEquals(listOf(office), afterRead.projects)
         assertEquals(500L, afterRead.syncedAt)
         assertTrue(afterRead.offline)
 
@@ -97,9 +102,10 @@ class OfflineTest {
         assertEquals(Problem.Network, nothing.problem)
         assertFalse(nothing.offline)
 
-        val back = atStart.loaded(listOf(item), at = 900)
+        val back = atStart.loaded(OverviewData(listOf(item)), at = 900)
         assertFalse(back.offline)
         assertEquals(900L, back.syncedAt)
+        assertEquals(emptyList<Project>(), back.projects)
     }
 
     @Test
