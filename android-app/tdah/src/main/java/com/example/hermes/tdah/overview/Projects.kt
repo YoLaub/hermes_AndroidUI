@@ -50,8 +50,8 @@ object Projects {
         if (project.kind == "real_world") steps(project.stepsDone, project.stepsTotal) else null,
     ).joinToString(" · ")
 
-    /** French counts 0 and 1 in the singular. */
-    private fun steps(done: Int, total: Int): String =
+    /** « N étapes sur M », also on the plan (#75); French counts 0 and 1 in the singular. */
+    fun steps(done: Int, total: Int): String =
         if (total == 0) "pas encore d’étape" else "$done ${if (done <= 1) "étape" else "étapes"} sur $total"
 
     private fun row(mission: Mission, offline: Boolean): MissionRow {
