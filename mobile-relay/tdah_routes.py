@@ -3,8 +3,9 @@
 Every route but /app-token needs the dedicated TDAH token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
 blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), storing the file of
-a photo drop, which the agent then records as a capture (issue #61), and the person's own mission decisions: granting and
-revoking an authorisation, verifying a result (issue #71).
+a photo drop, which the agent then records as a capture (issue #61), the person's own mission decisions: granting and
+revoking an authorisation, verifying a result (issue #71), and confirming or rejecting an action the agent froze beyond
+a mission's limits (issue #70).
 """
 from typing import Annotated, Optional
 
@@ -144,5 +145,20 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.post("/undo/{change_group_id}")
     def undo(request: Request, change_group_id: str):
         return run(authorize(request), "tdah_undo", {"change_group_id": change_group_id})
+
+    @router.get("/pending")
+    def pending(request: Request):
+        return {"pending": authorize(request).store.pending_actions()}
+
+    @router.post("/confirmations/{confirmation_id}")
+    def confirm(request: Request, confirmation_id: str):
+        return run(authorize(request), "tdah_confirm", {"confirmation_id": confirmation_id})
+
+    @router.post("/pending/{confirmation_id}/reject")
+    def reject(request: Request, confirmation_id: str):
+        if not authorize(request).store.reject_pending_action(confirmation_id):
+            return JSONResponse({"error_code": "TDAH_NOT_FOUND",
+                                 "message": "confirmation unknown, already used, rejected or expired"}, status_code=404)
+        return {"rejected": confirmation_id}
 
     return router
