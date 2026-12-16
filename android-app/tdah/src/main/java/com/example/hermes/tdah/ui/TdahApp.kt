@@ -1,5 +1,6 @@
 package com.example.hermes.tdah.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,9 +29,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hermes.tdah.AppState
 import com.example.hermes.tdah.TdahViewModel
+import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.project.ProjectDetail
 import com.example.hermes.tdah.ui.agent.AgentScreen
+import com.example.hermes.tdah.ui.mission.DetailActions
+import com.example.hermes.tdah.ui.mission.DetailScreen
 import com.example.hermes.tdah.ui.now.CaptureSheet
 import com.example.hermes.tdah.ui.now.NowScreen
 import com.example.hermes.tdah.ui.overview.OverviewScreen
@@ -70,6 +74,8 @@ private fun Tabs(vm: TdahViewModel) {
     val relayDown by vm.relayDown.collectAsStateWithLifecycle()
     val agentDown by vm.agentDown.collectAsStateWithLifecycle()
     val waiting by vm.waitingCaptures.collectAsStateWithLifecycle()
+    val detail by vm.detail.collectAsStateWithLifecycle()
+    BackHandler(enabled = detail != null && openProject == null) { vm.closeDetail() }
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {
         when (tab) {
@@ -85,7 +91,7 @@ private fun Tabs(vm: TdahViewModel) {
             NavigationBar(containerColor = TdahColors.Card) {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
-                        selected = tab == entry, onClick = { tab = entry; openProject = null },
+                        selected = tab == entry, onClick = { vm.leaveDetail(); tab = entry; openProject = null },
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(entry.label, style = TdahType.Label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -108,10 +114,21 @@ private fun Tabs(vm: TdahViewModel) {
                 Tab.Overview -> openProject?.let { id ->
                     ProjectScreen(ProjectDetail.of(overview.projects, id), overview.offline, overview.syncedAt,
                         onBack = { openProject = null }, onRetry = vm::refreshOverview)
+                } ?: detail?.let { opened ->
+                    DetailScreen(opened, DetailActions(onBack = vm::closeDetail, onRetry = vm::loadDetail,
+                        onOpenMission = { vm.openDetail(Opened.Mission(it)) }, onGrant = vm::grant, onRevoke = vm::revoke,
+                        onVerify = vm::verify, onConfirm = vm::confirmPending, onReject = vm::rejectPending,
+                        onUndo = vm::undoDetailToast, onDismissToast = vm::dismissDetailToast))
                 } ?: OverviewScreen(overview, onCapture = { capturing = true }, onRetry = vm::refreshOverview,
                     onSettings = vm::editConnection, waiting = waiting, toast = now.toast, onUndo = vm::undoToast,
                     onDismissToast = vm::dismissToast,
-                    onOpenProject = { id -> if (ProjectDetail.of(overview.projects, id) != null) openProject = id })
+                    // An idea or a real-world project opens its sheet or plan (#74, #75); a digital project, or any
+                    // other, opens the project / mission screen (#76): no card is a dead tap.
+                    onOpenProject = { id ->
+                        if (ProjectDetail.of(overview.projects, id) != null) openProject = id
+                        else vm.openDetail(Opened.Project(id))
+                    },
+                    onOpenMission = { vm.openDetail(Opened.Mission(it)) })
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
                     waiting = waiting.map { it.text }, onCapture = { capturing = true })

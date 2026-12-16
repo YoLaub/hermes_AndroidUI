@@ -69,7 +69,7 @@ import com.example.hermes.tdah.ui.theme.TdahColors
 import com.example.hermes.tdah.ui.theme.TdahType
 import java.time.LocalDate
 
-private data class Look(val icon: ImageVector, val color: Color, val tint: Color)
+internal data class Look(val icon: ImageVector, val color: Color, val tint: Color)
 
 /** The state pills of the mock-up: icon + word on a tint; coral stays for blocked or failed (concept board). */
 private val looks = mapOf(
@@ -83,7 +83,7 @@ private val looks = mapOf(
 )
 
 /** The mission status chips of the concept board (`Main`); offline, an unknown state (mock-up « hors ligne »). */
-private val missionLooks = mapOf(
+internal val missionLooks = mapOf(
     "todo" to Look(Icons.Outlined.RadioButtonUnchecked, TdahColors.Text, TdahColors.NeutralTint),
     "running" to Look(Icons.Outlined.Sync, TdahColors.Teal, TdahColors.TealTint),
     "needs_decision" to Look(Icons.AutoMirrored.Outlined.HelpOutline, TdahColors.Accent, TdahColors.AccentTint),
