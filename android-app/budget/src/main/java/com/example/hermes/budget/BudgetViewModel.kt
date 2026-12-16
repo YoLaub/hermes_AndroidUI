@@ -468,7 +468,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                     _chat.update { it.uploadFailed(reason) }
                     return@launch
                 }
-                val upload = mario.upload(session(mario), file.name, file.bytes, file.mime)
+                val upload = inSession(mario) { mario.upload(it, file.name, file.bytes, file.mime) }
                 _chat.update { it.attached(upload.toChatAttachment()) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -515,6 +515,20 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         settings.saveSessionId(it)
     }
 
+    /** Runs [block] in Mario's session; when the WebUI no longer serves it, runs it once more in a new one. */
+    private suspend fun <T> inSession(mario: MarioClient, block: suspend (String) -> T): T = try {
+        block(session(mario))
+    } catch (gone: com.example.hermes.budget.agent.SessionGone) {
+        Log.w(TAG, "event=session_gone action=new_session")
+        forgetSession()
+        block(session(mario))
+    }
+
+    private suspend fun forgetSession() {
+        sessionId = null
+        settings.saveSessionId(null)
+    }
+
     /** Sends now, or queues the message while Mario answers: it leaves with the next turn. */
     fun send(text: String) {
         if (client == null) return
@@ -540,7 +554,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         turnSince = relayTime(ZonedDateTime.now(ZoneOffset.UTC).minusMinutes(2))
         streamJob = viewModelScope.launch {
             try {
-                val stream = mario.start(session(mario), outgoing.text, outgoing.attachments)
+                val stream = inSession(mario) { mario.start(it, outgoing.text, outgoing.attachments) }
                 streamId = stream
                 mario.stream(stream).collect { event -> _chat.update { it.on(event) } }
             } catch (e: Exception) {
@@ -694,7 +708,10 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         val session = sessionId ?: return
         runCatching { client?.history(session).orEmpty() }
             .onSuccess { _chat.value = ChatState.fromHistory(it) }
-            .onFailure { Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}") }
+            .onFailure {
+                Log.w(TAG, "event=history_failed reason=${it.javaClass.simpleName}")
+                if (it is com.example.hermes.budget.agent.SessionGone) forgetSession()
+            }
     }
 
     private companion object {
