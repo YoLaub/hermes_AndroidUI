@@ -1,0 +1,47 @@
+package com.example.hermes.tdah.mission
+
+import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.Toast
+import com.example.hermes.tdah.data.Mission
+import com.example.hermes.tdah.data.PendingAction
+import com.example.hermes.tdah.data.Project
+
+/** The detail screen opened from the Overview: a digital project, or one of its missions. */
+sealed interface Opened {
+    val id: String
+    data class Project(override val id: String) : Opened
+    data class Mission(override val id: String) : Opened
+}
+
+/**
+ * Screen 4 of spec §7. [project]: the opened project, or the mission's own when known; [open]: the relay's open pending
+ * actions (null when not read); [offline]: shown from the phone, read-only (spec §9); [refusal]: the relay refused
+ * the read (ex. the mission does not exist), in its words.
+ */
+data class DetailState(
+    val opened: Opened, val loading: Boolean = true, val project: Project? = null, val mission: Mission? = null,
+    val open: List<PendingAction>? = null, val problem: Problem? = null, val refusal: String? = null,
+    val offline: Boolean = false, val syncedAt: Long? = null, val busy: Boolean = false, val toast: Toast? = null,
+) {
+    /** A write goes to the relay only when what is shown was just read from it, and none is under way. */
+    val canWrite: Boolean get() = !offline && !busy && problem == null && refusal == null && !loading
+
+    fun loaded(project: Project?, mission: Mission?, open: List<PendingAction>?, at: Long): DetailState =
+        copy(loading = false, project = project, mission = mission, open = open, problem = null, refusal = null,
+            offline = false, syncedAt = at)
+
+    /**
+     * The relay could not be read. Only a network failure keeps something on screen: what this screen last read, else
+     * the copy the Overview kept ([known], read at [keptAt]). A rejected token is told, never shown as offline.
+     */
+    fun failed(problem: Problem, known: List<Project>?, keptAt: Long? = null): DetailState {
+        if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false)
+        if (syncedAt != null && (mission != null || project != null)) return copy(loading = false, offline = true)
+        val kept = when (opened) {
+            is Opened.Project -> known?.firstOrNull { it.id == opened.id }?.let { it to null }
+            is Opened.Mission -> known?.firstNotNullOfOrNull { p -> p.missions.firstOrNull { it.id == opened.id }?.let { p to it } }
+        } ?: return copy(loading = false, problem = problem, offline = false)
+        return copy(loading = false, project = kept.first, mission = kept.second, open = null, problem = null,
+            offline = true, syncedAt = keptAt)
+    }
+}
