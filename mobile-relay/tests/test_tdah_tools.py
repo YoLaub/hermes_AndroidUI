@@ -757,3 +757,61 @@ def test_projects_list_their_missions_without_the_full_document(tools):
     write_document(tools, mission_id, "x" * 1000)
     [listed] = projects(tools)[0]["missions"]
     assert "document" not in listed and listed["has_document"] is True
+
+
+# ── The app's own actions (T-24, issue #71) ──────────────────────────────────
+
+def test_the_apps_own_actions_are_no_mcp_tools_and_the_agent_cannot_run_them(tools):
+    from tdah_tools import APP_MODELS
+    assert not set(APP_MODELS) & {tool["name"] for tool in TOOLS}
+    assert error_of(tools, "app_get_project", project_id="x").code == "INVALID_ARGUMENTS"
+    for name in APP_MODELS:
+        with pytest.raises(TdahError) as caught:
+            tools.run_app(name, {})
+        assert caught.value.code == "TDAH_NOT_AUTHORISED"
+
+
+def test_one_project_is_shaped_as_in_the_list(tmp_path):
+    person = TdahTools(TdahStore(str(tmp_path / "tdah.db")), actor="user")
+    project_id = call(TdahTools(person.store), "tdah_upsert_project", title="Bureau", kind="real_world",
+                      steps=[{"title": "Vider"}])["id"]
+    assert person.run_app("app_get_project", {"project_id": project_id})["project"] == projects(person)[0]
+
+
+def change_mission_after_reading(monkeypatch, store, mission_id, values):
+    """Makes the mission change right after the action read it, as a report arriving between read and write would."""
+    read = store.get
+    done = []
+
+    def get(entity, entity_id):
+        row = read(entity, entity_id)
+        if entity == "mission" and entity_id == mission_id and not done:
+            done.append(True)
+            store.apply("agent", [Op.update("mission", mission_id, values)])
+        return row
+    monkeypatch.setattr(store, "get", get)
+
+
+def test_a_grant_does_not_overwrite_a_status_reported_meanwhile(tools, monkeypatch):
+    person = TdahTools(tools.store, actor="user")
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "items.write")
+    with pytest.raises(TdahError):
+        call(tools, "tdah_write_mission_document", mission_id=mission_id, content="Madame")
+    change_mission_after_reading(monkeypatch, tools.store, mission_id, {"status": "running", "status_reason": "Je trie"})
+    person.run_app("app_grant_authorisation", {"mission_id": mission_id, "capability": "document.write"})
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("running", "Je trie")
+    assert [a["capability"] for a in found["authorisations"] if a["valid"]] == ["items.write", "document.write"]
+
+
+def test_a_verification_checks_the_result_again_inside_the_write(tools, monkeypatch):
+    person = TdahTools(tools.store, actor="user")
+    mission_id = new_mission(tools)["id"]
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="ok", result="La lettre")
+    change_mission_after_reading(monkeypatch, tools.store, mission_id,
+                                 {"status": "needs_decision", "status_reason": "Je reprends", "result": None})
+    with pytest.raises(TdahError) as caught:
+        person.run_app("app_verify_result", {"mission_id": mission_id, "verified": True})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    assert mission(tools, mission_id)["result_verified"] is False

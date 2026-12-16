@@ -2,8 +2,9 @@
 
 Every route but /app-token needs the dedicated TDAH token (Authorization: Bearer), which opens these routes only.
 The relay admin issues it; issuing a new one revokes the old. Failed attempts count toward the relay's per-source
-blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), and storing the file of
-a photo drop, which the agent then records as a capture (issue #61).
+blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), storing the file of
+a photo drop, which the agent then records as a capture (issue #61), and the person's own mission decisions: granting and
+revoking an authorisation, verifying a result (issue #71).
 """
 from typing import Annotated, Optional
 
@@ -15,7 +16,7 @@ from fastapi.responses import JSONResponse
 
 APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
-_STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_UNDO_REFUSED": 409}
+_STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_NOT_AUTHORISED": 403, "TDAH_UNDO_REFUSED": 409}
 _TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to"}
 ORPHAN_PHOTO_SECONDS = 24 * 3600
 
@@ -45,6 +46,12 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         except tdah_tools.TdahError as error:
             return _error(error)
 
+    def run_app(tools: tdah_tools.TdahTools, name: str, arguments: dict):
+        try:
+            return tools.run_app(name, arguments)
+        except tdah_tools.TdahError as error:
+            return _error(error)
+
     @router.post("/app-token")
     def issue_token(request: Request):
         authenticate_admin_request(request)
@@ -66,6 +73,32 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.get("/groups")
     def groups(request: Request):
         return run(authorize(request), "tdah_list_groups", {})
+
+    @router.get("/projects")
+    def projects(request: Request, state: Optional[str] = None, kind: Optional[str] = None):
+        filters = {k: v for k, v in {"state": state, "kind": kind}.items() if v is not None}
+        return run(authorize(request), "tdah_list_projects", filters)
+
+    @router.get("/projects/{project_id}")
+    def project(request: Request, project_id: str):
+        return run_app(authorize(request), "app_get_project", {"project_id": project_id})
+
+    @router.get("/missions/{mission_id}")
+    def mission(request: Request, mission_id: str):
+        return run(authorize(request), "tdah_get_mission", {"mission_id": mission_id})
+
+    @router.post("/missions/{mission_id}/authorisations")
+    def grant(request: Request, mission_id: str, body: JsonObject):
+        return run_app(authorize(request), "app_grant_authorisation", {**body, "mission_id": mission_id})
+
+    @router.delete("/missions/{mission_id}/authorisations/{authorisation_id}")
+    def revoke(request: Request, mission_id: str, authorisation_id: str):
+        return run_app(authorize(request), "app_revoke_authorisation",
+                       {"mission_id": mission_id, "authorisation_id": authorisation_id})
+
+    @router.post("/missions/{mission_id}/verify")
+    def verify(request: Request, mission_id: str, body: JsonObject):
+        return run_app(authorize(request), "app_verify_result", {**body, "mission_id": mission_id})
 
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):

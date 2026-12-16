@@ -7,6 +7,7 @@ or marks a result verified: those are the person's, in the app. A write made for
 checked here, not by the agent: without a valid authorisation for its capability nothing is written, the answer is
 TDAH_NOT_AUTHORISED and the mission is blocked (spec §5.2).
 """
+import json
 import os
 import re
 import sqlite3
@@ -14,7 +15,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import Op, TdahStore, UndoRefused
+from tdah_store import PERSON, Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -272,6 +273,43 @@ class Undo(Args):
     change_group_id: str = Field(**ID)
 
 
+Capability = Literal["document.write", "items.write", "calendar.read", "calendar.write"]
+_GRANTED = "Autorisation accordée : "
+_GRANT_ATTEMPTS = 3
+
+
+class GrantAuthorisation(Args):
+    """The person grants a mission one capability, with an optional scope (a JSON object)."""
+    mission_id: str = Field(**ID)
+    capability: Capability
+    scope: dict = Field(default_factory=dict)
+
+    @field_validator("scope")
+    @classmethod
+    def _small_scope(cls, value):
+        if len(json.dumps(value)) > 2000:
+            raise ValueError("scope is limited to 2000 characters of JSON")
+        return value
+
+
+class RevokeAuthorisation(Args):
+    """The person revokes one authorisation of a mission: it ends (revoked_at), it is never deleted."""
+    mission_id: str = Field(**ID)
+    authorisation_id: str = Field(**ID)
+
+
+class VerifyResult(Args):
+    """The person checks a mission's result: verified true for a done mission with a result, false to take it back.
+    No note: no field holds one; the person says more to the agent in the chat."""
+    mission_id: str = Field(**ID)
+    verified: bool
+
+
+class GetProject(Args):
+    """One project, shaped as in tdah_list_projects."""
+    project_id: str = Field(**ID)
+
+
 MODELS = {
     "tdah_add_capture": AddCapture,
     "tdah_update_capture": UpdateCapture,
@@ -292,6 +330,15 @@ MODELS = {
     "tdah_get_mission": GetMission,
     "tdah_write_mission_document": WriteMissionDocument,
 }
+
+# The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
+APP_MODELS = {
+    "app_get_project": GetProject,
+    "app_grant_authorisation": GrantAuthorisation,
+    "app_revoke_authorisation": RevokeAuthorisation,
+    "app_verify_result": VerifyResult,
+}
+
 
 def _inline_refs(schema: dict) -> dict:
     """The schema with every local $ref replaced by its definition, for MCP clients that do not resolve them."""
@@ -345,6 +392,12 @@ class TdahTools:
             "tdah_get_mission": self._get_mission,
             "tdah_write_mission_document": self._write_mission_document,
         }
+        self._app_handlers: dict[str, Callable] = {
+            "app_get_project": self._get_project,
+            "app_grant_authorisation": self._grant_authorisation,
+            "app_revoke_authorisation": self._revoke_authorisation,
+            "app_verify_result": self._verify_result,
+        }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
         if str(profile or "").strip().lower() != TDAH_PROFILE:
@@ -353,7 +406,17 @@ class TdahTools:
 
     def run(self, name: str, arguments: dict) -> dict:
         """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
-        model = MODELS.get(name)
+        return self._dispatch(MODELS, self._handlers, name, arguments)
+
+    def run_app(self, name: str, arguments: dict) -> dict:
+        """Runs one of the app's own actions; they are the person's, so the agent's tools refuse them."""
+        if self.actor != PERSON:
+            raise TdahError("TDAH_NOT_AUTHORISED", "this action is the person's, in the app")
+        return self._dispatch(APP_MODELS, self._app_handlers, name, arguments)
+
+    @staticmethod
+    def _dispatch(models: dict, handlers: dict, name: str, arguments: dict) -> dict:
+        model = models.get(name)
         if model is None:
             raise TdahError("INVALID_ARGUMENTS", f"unknown tdah tool: {name}")
         try:
@@ -362,7 +425,7 @@ class TdahTools:
             details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in error.errors())
             raise TdahError("INVALID_ARGUMENTS", details) from None
         try:
-            return self._handlers[name](args)
+            return handlers[name](args)
         except LookupError as error:
             raise TdahError("TDAH_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
@@ -580,10 +643,75 @@ class TdahTools:
         return self._write([Op.update("mission_document", current["id"], {"content": args.content})],
                            "mission document written", guard)
 
+    def _grant_authorisation(self, args: GrantAuthorisation) -> dict:
+        """Grants one capability; a capability already validly granted is answered with its row, not granted twice.
+        A mission blocked for lacking exactly this capability goes back to needs_decision, in the same change group,
+        so the agent can report again (spec §5.2). The mission's status is read again inside the write: if it changed
+        meanwhile, the grant is worked out again from the new status rather than overwriting it."""
+        for _ in range(_GRANT_ATTEMPTS):
+            try:
+                return self._try_grant(args)
+            except _MissionChanged:
+                continue
+        raise TdahError("INVALID_ARGUMENTS", f"mission {args.mission_id} keeps changing: try the grant again")
+
+    def _try_grant(self, args: GrantAuthorisation) -> dict:
+        mission = self.store.get("mission", args.mission_id)
+        if mission is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        values = {"mission_id": args.mission_id, "capability": args.capability,
+                  "scope": json.dumps(args.scope, ensure_ascii=False, sort_keys=True), "granted_at": self.store._now()}
+        ops = [Op.insert("authorisation", values)]
+        if (mission["status"], mission["status_reason"]) == ("blocked", f"{_MISSING}{args.capability}"):
+            ops.append(Op.update("mission", args.mission_id, {"status": "needs_decision",
+                                                              "status_reason": f"{_GRANTED}{args.capability}"}))
+
+        def guard(conn) -> None:
+            if conn.execute("SELECT 1 FROM authorisation WHERE mission_id = ? AND capability = ?"
+                            " AND revoked_at IS NULL LIMIT 1", (args.mission_id, args.capability)).fetchone():
+                raise _AlreadyGranted()
+            now = conn.execute("SELECT status, status_reason FROM mission WHERE id = ?", (args.mission_id,)).fetchone()
+            if (now["status"], now["status_reason"]) != (mission["status"], mission["status_reason"]):
+                raise _MissionChanged()
+        try:
+            receipt = self._write(ops, "authorisation granted", guard)
+        except _AlreadyGranted:
+            existing = self._valid_authorisations(args.mission_id, args.capability)[0]
+            return {"change_group_id": None, "rows": 0, "summary": "already granted", "id": existing["id"],
+                    "authorisation": _authorisation_view(existing)}
+        return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", receipt["id"]))}
+
+    def _revoke_authorisation(self, args: RevokeAuthorisation) -> dict:
+        """Ends one authorisation of this mission. Revoking one already revoked writes nothing and answers its row, so
+        a repeated request is harmless."""
+        row = self.store.get("authorisation", args.authorisation_id)
+        if row is None or row["mission_id"] != args.mission_id:
+            raise LookupError(f"authorisation {args.authorisation_id} of mission {args.mission_id} not found")
+        if row["revoked_at"] is not None:
+            return {"change_group_id": None, "rows": 0, "summary": "already revoked", "id": row["id"],
+                    "authorisation": _authorisation_view(row)}
+        receipt = self._write([Op.update("authorisation", row["id"], {"revoked_at": self.store._now()})],
+                              "authorisation revoked")
+        return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", row["id"]))}
+
+    def _verify_result(self, args: VerifyResult) -> dict:
+        mission = self.store.get("mission", args.mission_id)
+        if mission is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+
+        def still_done(conn) -> None:  # checked inside the write, so a change made meanwhile wins
+            now = conn.execute("SELECT status, result FROM mission WHERE id = ?", (args.mission_id,)).fetchone()
+            if args.verified and (now["status"] != "done" or now["result"] is None):
+                raise TdahError("INVALID_ARGUMENTS", "only a done mission with a result can be verified")
+        summary = "result verified" if args.verified else "result no longer verified"
+        return self._write([Op.update("mission", args.mission_id, {"result_verified": int(args.verified)})], summary,
+                           still_done)
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
         if self.actor == ACTOR:
             self._may_undo_documents(changes)
+        self._may_undo_revocations(changes)
         self.store.undo(args.change_group_id, self.actor)
         for change in changes:  # a photo goes with its drop (decided 2026-12-14)
             if change["entity"] == "capture" and change["before"] is None and (change["after"] or {}).get("file_ref"):
@@ -602,15 +730,23 @@ class TdahTools:
         return {"groups": self.store.rows("item_group")}
 
     def _list_projects(self, args: ListProjects) -> dict:
-        found = []
-        for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
-            steps = self.store.steps(project["id"])
-            missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
-                                                                                         mission_id=m["id"]))}
-                        for m in self.store.rows("mission", project_id=project["id"])]
-            found.append({**project, "steps": steps, "steps_total": len(steps),
-                          "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions})
-        return {"projects": found}
+        return {"projects": [self._project_view(p)
+                             for p in self.store.rows("project", **args.model_dump(exclude_none=True))]}
+
+    def _get_project(self, args: GetProject) -> dict:
+        found = self.store.get("project", args.project_id)
+        if found is None:
+            raise LookupError(f"project {args.project_id} not found")
+        return {"project": self._project_view(found)}
+
+    def _project_view(self, project: dict) -> dict:
+        """A project with its steps in order, how many are done, and its missions (each saying if it has a document)."""
+        steps = self.store.steps(project["id"])
+        missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
+                                                                                     mission_id=m["id"]))}
+                    for m in self.store.rows("mission", project_id=project["id"])]
+        return {**project, "steps": steps, "steps_total": len(steps),
+                "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions}
 
     def _may_undo_documents(self, changes: list) -> None:
         """Undoing a document write is writing the document: the agent needs document.write still, and a verified
@@ -627,9 +763,22 @@ class TdahTools:
                 raise TdahError("TDAH_NOT_AUTHORISED", message,
                                 {"message": message, "mission_id": mission_id, "capability": "document.write"})
 
+    def _may_undo_revocations(self, changes: list) -> None:
+        """Undoing a revocation makes the row valid again: refused while another valid row holds that capability for
+        that mission, so one revocation always ends the capability."""
+        for change in changes:
+            before, after = change["before"], change["after"]
+            if change["entity"] != "authorisation" or not before or not after:
+                continue
+            if before["revoked_at"] is None and after["revoked_at"] is not None:
+                others = [row for row in self._valid_authorisations(after["mission_id"], after["capability"])
+                          if row["id"] != change["entity_id"]]
+                if others:
+                    raise TdahError("TDAH_UNDO_REFUSED", f"mission {after['mission_id']} holds {after['capability']} "
+                                                         "again through a later grant: revoke that one instead")
+
     def _mission_view(self, mission: dict) -> dict:
-        authorisations = [{**row, "valid": row["revoked_at"] is None}
-                          for row in self.store.rows("authorisation", mission_id=mission["id"])]
+        authorisations = [_authorisation_view(row) for row in self.store.rows("authorisation", mission_id=mission["id"])]
         return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
 
     def _get_mission(self, args: GetMission) -> dict:
@@ -645,6 +794,18 @@ class TdahTools:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
         return {"next_action": {**current, "item": item}}
+
+
+class _AlreadyGranted(Exception):
+    """A valid row for this mission and capability exists: the grant writes nothing."""
+
+
+class _MissionChanged(Exception):
+    """The mission's status changed between the grant's read and its write: the grant is worked out again."""
+
+
+def _authorisation_view(row: dict) -> dict:
+    return {**row, "valid": row["revoked_at"] is None}
 
 
 _instances: dict[str, TdahTools] = {}
