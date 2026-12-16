@@ -25,6 +25,13 @@ CHANGE_LOG_RETENTION = timedelta(days=90)
 CONFIRMED_REASON = "Action confirmée"
 REJECTED_REASON = "Action refusée"
 EXPIRED_REASON = "Proposition expirée"
+# What the mission says while the phone writes a confirmed appointment (issue #73).
+CALENDAR_CLAIMED_REASON = "Rendez-vous en cours de création"
+# What it says once the phone reported (issue #73); a creation adds the title and the date.
+CALENDAR_CREATED_REASON = "Rendez-vous créé : "
+CALENDAR_FAILED_REASON = "Le rendez-vous n'a pas pu être créé"
+CALENDAR_UNKNOWN_REASON = "Je ne sais pas si le rendez-vous a été créé : vérifie ton calendrier"
+CALENDAR_CANCELLED_REASON = "Rendez-vous annulé : "
 PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
@@ -161,7 +168,8 @@ CREATE TABLE IF NOT EXISTS pending_action (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     decided_at TEXT,
-    change_group_id TEXT NOT NULL
+    change_group_id TEXT NOT NULL,
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('created', 'failed', 'unknown', 'cancelled'))
 );
 CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
 CREATE TABLE IF NOT EXISTS app_token (
@@ -232,6 +240,10 @@ class TdahStore:
             os.makedirs(directory, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Additive migration for files created by an earlier version (issue #73).
+            if "outcome" not in {row["name"] for row in conn.execute("PRAGMA table_info(pending_action)")}:
+                conn.execute("ALTER TABLE pending_action ADD COLUMN outcome TEXT CHECK (outcome IS NULL OR outcome IN"
+                             " ('created', 'failed', 'unknown', 'cancelled'))")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -426,7 +438,8 @@ class TdahStore:
                             " AND expires_at > ?", (change_group_id, self._now())).fetchone():
                 raise UndoRefused("this proposal waits for the person's decision: confirm or reject it first")
             if actor != PERSON and any(_person_only(entry) for entry in entries):
-                raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
+                raise UndoRefused("only the person can undo a change to an authorisation, a verified result or"
+                                  " another of their decisions on a mission")
             created_missions = [entry["entity_id"] for entry in entries
                                 if entry["entity"] == "mission" and entry["before"] is None]
             for mission_id in created_missions:
@@ -456,13 +469,18 @@ class TdahStore:
 
     # ── Pending actions (spec §5.2): outside change_log, like Budget's confirmations ──
 
-    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
+    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str,
+                       guard: Optional[Callable] = None) -> str:
         """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
-        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days."""
+        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days. `guard`,
+        if given, runs first inside that transaction (a capability check repeated, so a revocation made meanwhile
+        wins)."""
         pending_id, group = uuid.uuid4().hex, uuid.uuid4().hex
         now = self._clock()
 
         def freeze(conn) -> None:
+            if guard is not None:
+                guard(conn)
             conn.execute("INSERT INTO pending_action (id, mission_id, tool, actor, arguments, reason, created_at,"
                          " expires_at, change_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (pending_id, mission_id, tool, actor, _dump(arguments), reason, _iso(now),
@@ -539,6 +557,22 @@ class TdahStore:
                             " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
                 raise LookupError("confirmation unknown, already used, rejected or expired")
         return claim
+
+    def get_pending_action(self, pending_id: str) -> Optional[dict]:
+        """One pending action whatever its status, or None."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_action WHERE id = ?", (pending_id,)).fetchone()
+        return self._decode_pending(row) if row else None
+
+    def record_calendar_outcome(self, pending_id: str, outcome: str, after: Optional[str]) -> Callable:
+        """A guard for `apply`: records what the phone reports for a confirmed appointment, once, and only right after
+        `after` (None: nothing reported yet); raises LookupError (nothing written) otherwise. The phone's own event id
+        is never stored."""
+        def record(conn) -> None:
+            if conn.execute("UPDATE pending_action SET outcome = ? WHERE id = ? AND tool = 'calendar_create'"
+                            " AND status = 'confirmed' AND outcome IS ?", (outcome, pending_id, after)).rowcount != 1:
+                raise LookupError("no confirmed appointment waiting for this report")
+        return record
 
     def _decode_pending(self, row: sqlite3.Row) -> dict:
         pending = dict(row)
@@ -627,7 +661,11 @@ class TdahStore:
 
 
 def _person_only(entry) -> bool:
+    """Changes the agent may never undo: an authorisation, a verified result, and any change the person made to a
+    mission (a rejection, an appointment confirmed, created, failed or cancelled on the phone): their decisions."""
     if entry["entity"] == "authorisation":
+        return True
+    if entry["entity"] == "mission" and entry["actor"] == PERSON:
         return True
     if entry["entity"] != "mission":
         return False
