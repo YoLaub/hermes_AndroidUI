@@ -1,0 +1,74 @@
+package com.example.hermes.tdah.notice
+
+import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.mission.Capabilities
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+
+/**
+ * What the background check announces (spec §8): only a mission that needs a decision or is blocked, once per
+ * (status, reason). The phone remembers, per mission, the key of what it already announced; a mission that leaves
+ * those two statuses is forgotten, so its return is announced again.
+ */
+object MissionNotice {
+    /** One notification: [missionId] is the mission its tap opens. */
+    data class Notice(val missionId: String, val title: String, val text: String)
+
+    /**
+     * The outcome of one check. [notices]: to post now. [remembered] gives what to keep afterwards: the records
+     * still current, plus the new ones only when they were [posted] (refused notifications are tried again later).
+     */
+    data class Check(val notices: List<Notice>, private val kept: Map<String, String>,
+                     private val fresh: Map<String, String>) {
+        fun remembered(posted: Boolean): Map<String, String> = if (posted) kept + fresh else kept
+    }
+
+    private val waitingOnYou = setOf("needs_decision", "blocked")
+
+    /** What identifies one announcement of a mission: its status and its reason. */
+    fun key(status: String, reason: String?): String = "$status\n${reason.orEmpty()}"
+
+    /**
+     * [projects] null: the relay could not be read. Nothing is announced and nothing is forgotten, since a failure
+     * says nothing about the missions.
+     */
+    fun check(projects: List<Project>?, notified: Map<String, String>): Check {
+        if (projects == null) return Check(emptyList(), notified, emptyMap())
+        val kept = mutableMapOf<String, String>()
+        val fresh = mutableMapOf<String, String>()
+        val notices = mutableListOf<Notice>()
+        for (project in projects) for (mission in project.missions) {
+            if (mission.status !in waitingOnYou) continue
+            val key = key(mission.status, mission.statusReason)
+            if (notified[mission.id] == key) {
+                kept[mission.id] = key
+                continue
+            }
+            fresh[mission.id] = key
+            notices += notice(mission.id, project.title, mission.status, mission.statusReason)
+        }
+        return Check(notices, kept, fresh)
+    }
+
+    private fun notice(missionId: String, projectTitle: String, status: String, reason: String?): Notice {
+        val decision = status == "needs_decision"
+        val title = if (decision) "Une mission attend ta décision" else "Une mission est en pause"
+        val why = reason?.takeIf { it.isNotBlank() }?.trim()?.let(Capabilities::reason)?.let(::sentenceTail)
+            ?: if (decision) "l’agent attend ta réponse." else "l’agent ne peut pas avancer seul pour l’instant."
+        return Notice(missionId, title, "$projectTitle : $why")
+    }
+
+    /** The reason follows « Projet : », as in the mock-up: lower-case start, unless it opens on an acronym. */
+    private fun sentenceTail(reason: String): String =
+        if (reason.length > 1 && reason[1].isUpperCase()) reason else reason.replaceFirstChar { it.lowercase() }
+
+    private val json = Json
+    private val serializer = MapSerializer(String.serializer(), String.serializer())
+
+    fun encode(remembered: Map<String, String>): String = json.encodeToString(serializer, remembered)
+
+    /** Unreadable or absent: nothing remembered (at worst a mission is announced once more). */
+    fun decode(text: String?): Map<String, String> =
+        text?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyMap()
+}
