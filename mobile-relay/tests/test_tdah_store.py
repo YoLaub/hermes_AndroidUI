@@ -525,3 +525,20 @@ def test_a_proposal_waiting_for_the_person_cannot_be_undone(store, clock):
     clock.now += timedelta(days=8)
     store.undo(group, "agent")
     assert store.get("mission", mission_id)["status_reason"] is None
+
+
+def test_undoing_a_mission_creation_removes_its_decided_proposals_in_the_same_transaction(store):
+    project_id = _project(store, kind="digital")
+    created = store.apply("agent", [Op.insert("mission", {"project_id": project_id, "goal": "Lettre"})])
+    mission_id = store.changes(created)[0]["entity_id"]
+    store.reject_pending_action(_propose(store, mission_id))
+    for group in [g["change_group_id"] for g in store.change_groups()][:2]:  # the rejection, then the proposal
+        store.undo(group, "user")
+    grant = store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": "items.write",
+                                                             "granted_at": "2026-12-13T09:00:00+00:00"})])
+    with pytest.raises(UndoRefused):
+        store.undo(created, "user")
+    assert store.get("mission", mission_id) and len(store.pending_actions(open_only=False)) == 1
+    store.undo(grant, "user")
+    store.undo(created, "user")
+    assert store.count("mission") == 0 and store.pending_actions(open_only=False) == []

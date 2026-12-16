@@ -1024,3 +1024,41 @@ def test_an_expired_question_no_longer_shows_on_the_mission(tmp_path):
     assert tools.store.get("mission", mission_id)["status_reason"] == BEYOND
     call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Nouveau")
     assert mission(tools, mission_id)["status_reason"] == "Nouveau"
+
+
+# ── Undoing a mission's creation after proposals (#118) ──────────────────────
+
+def undo_as_person(tools, group):
+    return TdahTools(tools.store, actor="user", photos=tools.photos).run("tdah_undo", {"change_group_id": group})
+
+
+def test_a_mission_with_decided_proposals_can_be_undone_to_nothing(tools):
+    mission_id = new_mission(tools)["id"]
+    confirm(tools, propose(tools, mission_id).payload["confirmation_id"])
+    assert tools.store.reject_pending_action(propose(tools, mission_id, reason="Autre").payload["confirmation_id"])
+    for group in [g["change_group_id"] for g in tools.store.change_groups()]:  # newest first
+        assert undo_as_person(tools, group)["undone"]
+    assert tools.store.count("mission") == 0 and tools.store.count("project") == 0
+    assert tools.store.count("item") == 0 and tools.store.pending_actions(open_only=False) == []
+
+
+def test_a_mission_with_an_expired_proposal_can_be_undone(tmp_path):
+    now = [datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)]
+    tools = TdahTools(TdahStore(str(tmp_path / "tdah.db"), clock=lambda: now[0]))
+    new_mission(tools)
+    propose(tools, tools.store.rows("mission")[0]["id"])
+    now[0] += timedelta(days=8)
+    for group in [g["change_group_id"] for g in tools.store.change_groups()]:
+        assert undo_as_person(tools, group)["undone"]
+    assert tools.store.count("mission") == 0 and tools.store.pending_actions(open_only=False) == []
+
+
+def test_a_mission_waiting_for_the_persons_decision_cannot_be_undone(tools):
+    receipt = new_mission(tools)
+    confirmation_id = propose(tools, receipt["id"]).payload["confirmation_id"]
+    for undoer in (tools, app(tools)):
+        with pytest.raises(TdahError) as caught:
+            undoer.run("tdah_undo", {"change_group_id": receipt["change_group_id"]})
+        assert caught.value.code == "TDAH_UNDO_REFUSED"
+        assert "confirm or reject" in caught.value.message and "FOREIGN KEY" not in caught.value.message
+    assert tools.store.get("mission", receipt["id"]) and tools.store.open_pending_action(confirmation_id)
