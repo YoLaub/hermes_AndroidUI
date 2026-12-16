@@ -21,6 +21,10 @@ TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
 
 ACTORS = ("user", "agent")
 CHANGE_LOG_RETENTION = timedelta(days=90)
+# What the mission says once the person decided on a proposal, or once it expired (decided 2026-12-16).
+CONFIRMED_REASON = "Action confirmée"
+REJECTED_REASON = "Action refusée"
+EXPIRED_REASON = "Proposition expirée"
 PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
@@ -476,11 +480,41 @@ class TdahStore:
         return [self._decode_pending(row) for row in rows]
 
     def reject_pending_action(self, pending_id: str) -> bool:
-        """Closes a pending action without running it. False if it is unknown, already decided or expired."""
-        now = self._now()
+        """Closes a pending action without running it, the person's change; the mission says so in the same change
+        group (see `after_decision`). False if it is unknown, already decided or expired."""
+        pending = self.open_pending_action(pending_id)
+        if pending is None:
+            return False
+
+        def reject(conn) -> None:
+            now = self._now()
+            if conn.execute("UPDATE pending_action SET status = 'rejected', decided_at = ? WHERE id = ?"
+                            " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
+                raise LookupError("confirmation unknown, already used, rejected or expired")
+        try:
+            self.apply(PERSON, self.after_decision(pending, "needs_decision", REJECTED_REASON), reject)
+        except LookupError:
+            return False
+        return True
+
+    def after_decision(self, pending: dict, status: str, reason: str) -> list:
+        """The mission update that tells the person's decision, only if the mission still shows that proposal's
+        question: a newer report by the agent is never overwritten."""
+        mission = self.get("mission", pending["mission_id"])
+        if mission is None or (mission["status"], mission["status_reason"]) != ("needs_decision", pending["reason"]):
+            return []
+        return [Op.update("mission", mission["id"], {"status": status, "status_reason": reason})]
+
+    def question_expired(self, mission: dict) -> bool:
+        """Whether the mission still shows the question of a proposal that expired without a decision (derived on
+        read: nothing is written when it expires)."""
+        if mission["status"] != "needs_decision" or not mission["status_reason"]:
+            return False
         with self._connect() as conn:
-            return conn.execute("UPDATE pending_action SET status = 'rejected', decided_at = ? WHERE id = ?"
-                                " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount == 1
+            row = conn.execute("SELECT * FROM pending_action WHERE mission_id = ? AND reason = ?"
+                               " ORDER BY created_at DESC, id DESC LIMIT 1",
+                               (mission["id"], mission["status_reason"])).fetchone()
+        return row is not None and self._decode_pending(row)["status"] == "expired"
 
     def claim_pending_action(self, pending_id: str) -> Callable:
         """A guard for `apply`: marks the pending action confirmed inside the write's transaction, so it runs once;

@@ -1,6 +1,7 @@
 """The TDAH agent's tools (SPEC-tdah-hermes §5.1): direct undoable writes with a receipt, honest errors, and only
 the `tdah` profile may use them."""
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -904,7 +905,7 @@ def test_the_persons_confirmation_runs_the_frozen_action_once_as_one_undoable_ch
     receipt = confirm(tools, confirmation_id)
     [item] = call(tools, "tdah_list_items")["items"]
     assert item["title"] == "Envoyer la lettre" and receipt["id"] == item["id"]
-    [change] = tools.store.changes(receipt["change_group_id"])
+    [change] = [c for c in tools.store.changes(receipt["change_group_id"]) if c["entity"] == "item"]
     assert change["actor"] == "agent" and item["source"] == "agent"
     assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_FOUND"
     assert tools.store.count("item") == 1 and tools.store.pending_actions() == []
@@ -973,3 +974,50 @@ def test_the_mission_shows_its_pending_actions_and_the_persons_decision(tools):
     tools.store.reject_pending_action(second)
     assert [p["status"] for p in mission(tools, mission_id)["pending_actions"]] == ["confirmed", "rejected"]
     assert mission(tools, new_mission(tools)["id"])["pending_actions"] == []
+
+
+# ── The mission tells the truth after the person's decision (decided 2026-12-16) ──
+
+def test_a_confirmation_sets_the_mission_running_in_the_same_change(tools):
+    mission_id = new_mission(tools)["id"]
+    receipt = confirm(tools, propose(tools, mission_id).payload["confirmation_id"])
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("running", "Action confirmée")
+    assert {c["entity"] for c in tools.store.changes(receipt["change_group_id"])} == {"item", "mission"}
+    tools.store.undo(receipt["change_group_id"], "user")
+    assert (mission(tools, mission_id)["status"], mission(tools, mission_id)["status_reason"]) == ("needs_decision",
+                                                                                                  BEYOND)
+
+
+def test_a_rejection_puts_the_mission_back_to_the_agent_in_a_logged_change(tools):
+    mission_id = new_mission(tools)["id"]
+    assert tools.store.reject_pending_action(propose(tools, mission_id).payload["confirmation_id"])
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Action refusée")
+    [group] = [g for g in tools.store.change_groups() if g["actor"] == "user"]
+    assert group["counts"] == {"mission": {"update": 1}}
+
+
+def test_a_decision_does_not_overwrite_a_newer_report(tools):
+    mission_id = new_mission(tools)["id"]
+    first = propose(tools, mission_id).payload["confirmation_id"]
+    second = propose(tools, mission_id, reason="Autre question").payload["confirmation_id"]
+    confirm(tools, first)
+    assert mission(tools, mission_id)["status_reason"] == "Autre question"
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Plus récent")
+    tools.store.reject_pending_action(second)
+    assert mission(tools, mission_id)["status_reason"] == "Plus récent"
+
+
+def test_an_expired_question_no_longer_shows_on_the_mission(tmp_path):
+    now = [datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)]
+    tools = TdahTools(TdahStore(str(tmp_path / "tdah.db"), clock=lambda: now[0]))
+    mission_id = new_mission(tools)["id"]
+    propose(tools, mission_id)
+    now[0] += timedelta(days=8)
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Proposition expirée")
+    assert projects(tools)[0]["missions"][0]["status_reason"] == "Proposition expirée"
+    assert tools.store.get("mission", mission_id)["status_reason"] == BEYOND
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Nouveau")
+    assert mission(tools, mission_id)["status_reason"] == "Nouveau"

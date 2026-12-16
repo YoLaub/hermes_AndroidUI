@@ -15,7 +15,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import PERSON, Op, TdahStore, UndoRefused
+from tdah_store import CONFIRMED_REASON, EXPIRED_REASON, PERSON, Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -712,8 +712,9 @@ class TdahTools:
             if row is None or row["result_verified"]:
                 raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
             claim(conn)
-        receipt = _Frozen(self, pending["mission_id"], guard, actor=pending["actor"]).run(pending["tool"],
-                                                                                          pending["arguments"])
+        mission_ops = self.store.after_decision(pending, "running", CONFIRMED_REASON)
+        receipt = _Frozen(self, pending["mission_id"], guard, actor=pending["actor"],
+                          extra_ops=mission_ops).run(pending["tool"], pending["arguments"])
         return {**receipt, "confirmation_id": args.confirmation_id}
 
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
@@ -865,7 +866,8 @@ class TdahTools:
 
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [_authorisation_view(row) for row in self.store.rows("authorisation", mission_id=mission["id"])]
-        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
+        shown = {**mission, "status_reason": EXPIRED_REASON} if self.store.question_expired(mission) else mission
+        return {**shown, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
 
     def _get_mission(self, args: GetMission) -> dict:
         found = self.store.get("mission", args.mission_id)
@@ -907,10 +909,16 @@ class _Frozen(TdahTools):
     """Runs one mission write with `guard` in place of the capability check: for a proposal, a dry run; for the
     person's confirmation, the claim of that one frozen action. Only for the given mission."""
 
-    def __init__(self, tools: TdahTools, mission_id: str, guard: Callable, actor: str = ACTOR):
+    def __init__(self, tools: TdahTools, mission_id: str, guard: Callable, actor: str = ACTOR,
+                 extra_ops: Optional[list] = None):
         super().__init__(tools.store, actor=actor, photos=tools.photos)
         self._mission_id = mission_id
         self._guard = guard
+        self._extra_ops = extra_ops or []
+
+    def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
+        """The frozen write, with the mission's new state in the same change group."""
+        return super()._write(ops + self._extra_ops, summary, guard)
 
     def _checked(self, mission_id: Optional[str], capability: str) -> Optional[Callable]:
         if mission_id != self._mission_id:
