@@ -194,4 +194,66 @@ class AppointmentFlowTest {
         assertEquals(AppointmentFlow.Answer.Told("Rendez-vous créé — Contrôle technique, jeudi 17 décembre à 9 h. " +
             "Le relais n’a pas encore répondu : l’agent le saura plus tard."), answer)
     }
+
+    // ── Recovery: the app stopped midway ─────────────────────────────────────
+
+    private val written = LocalAppointment(Stage.Written, "Contrôle technique", 1000, 2000, eventId = 42)
+
+    @Test
+    fun anInsertWhoseIdWasSavedIsReportedCreatedAndKeptForAnnuler() = runTest {
+        memory.records["c1"] = written
+        flow.recover()
+        assertEquals(listOf("relay report c1 created", "save c1 Reported"), log)
+        assertEquals(written.copy(stage = Stage.Reported), memory.records["c1"])
+    }
+
+    @Test
+    fun anInsertWithoutASavedIdIsReportedUnknownNeverCreated() = runTest {
+        memory.records["c1"] = LocalAppointment(Stage.Writing, "Contrôle technique", 1000, 2000)
+        flow.recover()
+        assertEquals(listOf("relay report c1 unknown", "forget c1"), log)
+    }
+
+    @Test
+    fun aClaimThatNeverReachedTheCalendarIsReportedFailed() = runTest {
+        memory.records["c1"] = LocalAppointment(Stage.Claiming)
+        flow.recover()
+        assertEquals(listOf("relay report c1 failed (${AppointmentFlow.STOPPED})", "forget c1"), log)
+    }
+
+    @Test
+    fun aClaimTheRelayNeverHadIsForgotten() = runTest {
+        memory.records["c1"] = LocalAppointment(Stage.Claiming)
+        relay.reportError = TdahApi.Refused("TDAH_NOT_FOUND", "no confirmed appointment waiting for this report")
+        flow.recover()
+        assertFalse(memory.records.containsKey("c1"))
+    }
+
+    @Test
+    fun aFailureOrADeletionNotHeardYetIsToldAgain() = runTest {
+        memory.records["c1"] = LocalAppointment(Stage.Failed, detail = "Aucun calendrier modifiable sur ce téléphone")
+        memory.records["c2"] = written.copy(stage = Stage.Deleted)
+        flow.recover()
+        assertEquals(listOf("relay report c1 failed (Aucun calendrier modifiable sur ce téléphone)", "forget c1",
+            "relay cancelled c2", "forget c2"), log)
+    }
+
+    @Test
+    fun withoutTheRelayEverythingStaysAndAReportedOneIsLeftAlone() = runTest {
+        memory.records["c1"] = written
+        memory.records["c2"] = written.copy(stage = Stage.Reported)
+        relay.reportError = IOException("down")
+        flow.recover()
+        assertEquals(listOf("relay report c1 created"), log)
+        assertEquals(Stage.Written, memory.records["c1"]!!.stage)
+        assertEquals(Stage.Reported, memory.records["c2"]!!.stage)
+    }
+
+    @Test
+    fun recoveryNeverTouchesTheCalendar() = runTest {
+        memory.records["c1"] = written
+        memory.records["c2"] = LocalAppointment(Stage.Writing)
+        flow.recover()
+        assertTrue(log.none { it.startsWith("insert") || it.startsWith("delete") || it.startsWith("read") })
+    }
 }

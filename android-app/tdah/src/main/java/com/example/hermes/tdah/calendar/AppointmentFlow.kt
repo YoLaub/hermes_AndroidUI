@@ -8,6 +8,8 @@ import com.example.hermes.tdah.data.TdahApi
 import com.example.hermes.tdah.mission.MissionToasts
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The relay's calendar routes (spec §5.4); nothing here carries the phone's event id. */
 interface AppointmentRelay {
@@ -50,6 +52,7 @@ class AppointmentFlow(
         const val REVOKED = "L’accès au calendrier a été retiré pour cette mission : rien n’a été créé."
         const val NO_CALENDAR = "Aucun calendrier modifiable sur ce téléphone"
         const val INSERT_REFUSED = "Le calendrier du téléphone a refusé le rendez-vous"
+        const val STOPPED = "L’application s’est arrêtée avant d’écrire le rendez-vous"
         private const val PAST = "Ce rendez-vous est déjà passé"
         private const val UNREADABLE = "La date du rendez-vous est illisible"
         private const val NOT_HEARD = "Le relais n’a pas encore répondu : l’agent le saura plus tard."
@@ -63,7 +66,28 @@ class AppointmentFlow(
      * the phone (one it would refuse is not claimed, the proposal stays open); the claim; the claimed event (not the
      * shown one) checked again and inserted in the primary writable calendar; the outcome reported.
      */
-    suspend fun validate(id: String, shown: CalendarEvent?): Answer {
+    suspend fun validate(id: String, shown: CalendarEvent?): Answer = lock.withLock { validateNow(id, shown) }
+
+    /** One step at a time: a recovery never reads a stage a running « Valider » is about to move on. */
+    private val lock = Mutex()
+
+    /**
+     * After the app stopped midway (run at start and on each mission read): every record the relay has not heard is
+     * told, never by a guess. An insert whose id was saved is created; one started without a saved id is unknown; a
+     * claim that never reached the insert failed. The calendar is never touched here. Without the relay, all stays.
+     */
+    suspend fun recover() = lock.withLock {
+        for ((id, record) in memory.all()) when (record.stage) {
+            Stage.Claiming -> if (tell(id) { relay.report(id, "failed", STOPPED) }) memory.forget(id)
+            Stage.Writing -> if (tell(id) { relay.report(id, "unknown") }) memory.forget(id)
+            Stage.Written -> if (tell(id) { relay.report(id, "created") }) memory.put(id, record.copy(stage = Stage.Reported))
+            Stage.Failed -> if (tell(id) { relay.report(id, "failed", record.detail) }) memory.forget(id)
+            Stage.Deleted -> if (tell(id) { relay.cancelled(id) }) memory.forget(id)
+            Stage.Reported -> Unit
+        }
+    }
+
+    private suspend fun validateNow(id: String, shown: CalendarEvent?): Answer {
         if (!calendar.hasPermission()) return Answer.NeedsPermission
         problem(shown)?.let { return Answer.Told("Rien n’a été créé : ${lower(it)}. Tu peux refuser la demande.") }
         memory.put(id, LocalAppointment(Stage.Claiming))
