@@ -52,17 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.agent.ChatState
 import com.example.hermes.tdah.agent.InlineMarkdown
+import com.example.hermes.tdah.ui.inlineText
 import com.example.hermes.tdah.agent.Line
 import com.example.hermes.tdah.agent.Pending
 import com.example.hermes.tdah.agent.Receipt
@@ -209,7 +205,7 @@ private fun AgentBubble(content: @Composable () -> Unit) {
 
 @Composable
 private fun Words(text: String) {
-    androidx.compose.foundation.text.selection.SelectionContainer { Text(styled(text), style = TdahType.Body) }
+    androidx.compose.foundation.text.selection.SelectionContainer { Text(inlineText(InlineMarkdown.parse(text)), style = TdahType.Body) }
 }
 
 @Composable
@@ -306,14 +302,4 @@ private fun ApprovalCard(approval: Pending.Approval, onApprove: (String, Boolean
 private fun Card(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().background(TdahColors.Surface, RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
-}
-
-private fun styled(text: String): AnnotatedString = buildAnnotatedString {
-    InlineMarkdown.parse(text).forEach { span ->
-        when (span.style) {
-            InlineMarkdown.Style.Plain -> append(span.text)
-            InlineMarkdown.Style.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(span.text) }
-            InlineMarkdown.Style.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(span.text) }
-        }
-    }
 }
