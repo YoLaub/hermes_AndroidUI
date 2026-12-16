@@ -275,6 +275,7 @@ class Undo(Args):
 
 Capability = Literal["document.write", "items.write", "calendar.read", "calendar.write"]
 _GRANTED = "Autorisation accordée : "
+_GRANT_ATTEMPTS = 3
 
 
 class GrantAuthorisation(Args):
@@ -645,7 +646,16 @@ class TdahTools:
     def _grant_authorisation(self, args: GrantAuthorisation) -> dict:
         """Grants one capability; a capability already validly granted is answered with its row, not granted twice.
         A mission blocked for lacking exactly this capability goes back to needs_decision, in the same change group,
-        so the agent can report again (spec §5.2)."""
+        so the agent can report again (spec §5.2). The mission's status is read again inside the write: if it changed
+        meanwhile, the grant is worked out again from the new status rather than overwriting it."""
+        for _ in range(_GRANT_ATTEMPTS):
+            try:
+                return self._try_grant(args)
+            except _MissionChanged:
+                continue
+        raise TdahError("INVALID_ARGUMENTS", f"mission {args.mission_id} keeps changing: try the grant again")
+
+    def _try_grant(self, args: GrantAuthorisation) -> dict:
         mission = self.store.get("mission", args.mission_id)
         if mission is None:
             raise LookupError(f"mission {args.mission_id} not found")
@@ -656,12 +666,15 @@ class TdahTools:
             ops.append(Op.update("mission", args.mission_id, {"status": "needs_decision",
                                                               "status_reason": f"{_GRANTED}{args.capability}"}))
 
-        def not_granted_yet(conn) -> None:
+        def guard(conn) -> None:
             if conn.execute("SELECT 1 FROM authorisation WHERE mission_id = ? AND capability = ?"
                             " AND revoked_at IS NULL LIMIT 1", (args.mission_id, args.capability)).fetchone():
                 raise _AlreadyGranted()
+            now = conn.execute("SELECT status, status_reason FROM mission WHERE id = ?", (args.mission_id,)).fetchone()
+            if (now["status"], now["status_reason"]) != (mission["status"], mission["status_reason"]):
+                raise _MissionChanged()
         try:
-            receipt = self._write(ops, "authorisation granted", not_granted_yet)
+            receipt = self._write(ops, "authorisation granted", guard)
         except _AlreadyGranted:
             existing = self._valid_authorisations(args.mission_id, args.capability)[0]
             return {"change_group_id": None, "rows": 0, "summary": "already granted", "id": existing["id"],
@@ -685,10 +698,14 @@ class TdahTools:
         mission = self.store.get("mission", args.mission_id)
         if mission is None:
             raise LookupError(f"mission {args.mission_id} not found")
-        if args.verified and (mission["status"] != "done" or mission["result"] is None):
-            raise TdahError("INVALID_ARGUMENTS", "only a done mission with a result can be verified")
+
+        def still_done(conn) -> None:  # checked inside the write, so a change made meanwhile wins
+            now = conn.execute("SELECT status, result FROM mission WHERE id = ?", (args.mission_id,)).fetchone()
+            if args.verified and (now["status"] != "done" or now["result"] is None):
+                raise TdahError("INVALID_ARGUMENTS", "only a done mission with a result can be verified")
         summary = "result verified" if args.verified else "result no longer verified"
-        return self._write([Op.update("mission", args.mission_id, {"result_verified": int(args.verified)})], summary)
+        return self._write([Op.update("mission", args.mission_id, {"result_verified": int(args.verified)})], summary,
+                           still_done)
 
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
@@ -781,6 +798,10 @@ class TdahTools:
 
 class _AlreadyGranted(Exception):
     """A valid row for this mission and capability exists: the grant writes nothing."""
+
+
+class _MissionChanged(Exception):
+    """The mission's status changed between the grant's read and its write: the grant is worked out again."""
 
 
 def _authorisation_view(row: dict) -> dict:
