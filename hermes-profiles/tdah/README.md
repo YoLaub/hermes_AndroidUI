@@ -26,6 +26,9 @@ The TDAH copilot's profile (spec: `app-tdah-hermes/SPEC-tdah-hermes.md`). Source
   (`hermes -p tdah plugins disable hermes-mobile-app-connector`). Backup: `config.yaml.bak-before-72`. The other
   plugins stay: `google` is a model provider, `qqbot` and `weixin` are unconfigured messaging platforms, none has tools.
   After any upgrade run `hermes -p tdah tools list`: only `clarify` enabled, no plugin toolset, MCP `tdah`.
+- **Keep `web` and `search` in `agent.disabled_toolsets`.** With the `openai-codex` model, enabling `search` gives the
+  agent the provider's hosted `web.run`, which opens any page, not just search results (tried and reverted
+  2026-12-16, spec §12.3).
 - `workspace`: the profile's own `workspace/` (the clone pointed to architecte's; fixed).
 - Write lists with a YAML tool, not `hermes config set key '[...]'`: on v0.15.1 that stores the list as a string,
   which Hermes then ignores (all tools back on) and, for `mcp_servers`, crashes `hermes tools list`.
