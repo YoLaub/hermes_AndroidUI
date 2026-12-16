@@ -199,7 +199,7 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13)
 
 1. **Now**: one next action and its reason; buttons do / delegate / postpone / group / abandon; a capture button (text, voice, photo) always reachable.
 2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through the chat (§3.1), shows a receipt of what was kept or made.
-3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable. Decided 2026-12-13: the **list** view is the default (`Vue-ensemble-liste`); the zoomable "map" view is an optional display mode, after trials.
+3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable. Decided 2026-12-13: the **list** view is the default (`Vue-ensemble-liste`); the zoomable "map" view is an optional display mode, after trials. Built #77 (projects): a « Projets » section after the near deadlines lists every project (kind, state, "N étapes sur M" for a real-world one) with its missions (status chip, reason shown for `needs_decision` and `blocked`); kept in the offline snapshot, where each mission shows « État inconnu » with its last known state (§9).
 4. **Project / mission**: goal, limits, authorisations (grant / revoke), status with reason, result and "verified" check.
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
