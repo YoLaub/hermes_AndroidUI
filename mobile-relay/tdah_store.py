@@ -427,6 +427,13 @@ class TdahStore:
                 raise UndoRefused("this proposal waits for the person's decision: confirm or reject it first")
             if actor != PERSON and any(_person_only(entry) for entry in entries):
                 raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
+            created_missions = [entry["entity_id"] for entry in entries
+                                if entry["entity"] == "mission" and entry["before"] is None]
+            for mission_id in created_missions:
+                if conn.execute("SELECT 1 FROM pending_action WHERE mission_id = ? AND status = 'open'"
+                                " AND expires_at > ?", (mission_id, self._now())).fetchone():
+                    raise UndoRefused("this mission has a proposal waiting for the person's decision:"
+                                      " confirm or reject it first")
             for entry in entries:
                 later = conn.execute(
                     "SELECT 1 FROM change_log WHERE entity = ? AND entity_id = ? AND id > ?"
@@ -435,6 +442,8 @@ class TdahStore:
                 ).fetchone()
                 if later:
                     raise UndoRefused(f"a later change modified {entry['entity']} {entry['entity_id']}")
+            for mission_id in created_missions:  # decided or expired: they only make sense with their mission
+                conn.execute("DELETE FROM pending_action WHERE mission_id = ?", (mission_id,))
             try:
                 for entry in reversed(entries):
                     self._restore(conn, entry["entity"], entry["entity_id"], _load(entry["before"]))
@@ -539,9 +548,11 @@ class TdahStore:
         return pending
 
     def purge_change_log(self) -> int:
-        """Deletes change_log entries older than 90 days; their groups can no longer be undone."""
+        """Deletes change_log entries older than 90 days; their groups can no longer be undone. Pending actions decided
+        that long ago go too; an expired, undecided one stays, as the mission's "Proposition expirée" is read from it."""
         cutoff = _iso(self._clock() - CHANGE_LOG_RETENTION)
         with self._connect() as conn:
+            conn.execute("DELETE FROM pending_action WHERE status != 'open' AND decided_at < ?", (cutoff,))
             return conn.execute("DELETE FROM change_log WHERE created_at < ?", (cutoff,)).rowcount
 
     # ── Internals ────────────────────────────────────────────────────────────
