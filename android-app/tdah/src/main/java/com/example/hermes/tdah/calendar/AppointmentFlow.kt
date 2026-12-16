@@ -58,6 +58,7 @@ class AppointmentFlow(
         const val UNREAD = "Je n’arrive pas à lire ton calendrier : je n’y touche pas."
         const val NOT_HERE = "Ce rendez-vous n’a pas été créé par ce téléphone : je n’y touche pas."
         const val DELETE_REFUSED = "Le calendrier n’a pas supprimé le rendez-vous : rien n’a changé."
+        const val ALREADY_HERE = "Ce rendez-vous est déjà en cours sur ce téléphone : rien n’a été refait."
         private const val PAST = "Ce rendez-vous est déjà passé"
         private const val UNREADABLE = "La date du rendez-vous est illisible"
         private const val NOT_HEARD = "Le relais n’a pas encore répondu : l’agent le saura plus tard."
@@ -120,6 +121,8 @@ class AppointmentFlow(
     }
 
     private suspend fun validateNow(id: String, shown: CalendarEvent?): Answer {
+        // A record here means this phone already claimed (or wrote) it: [recover] tells the relay, never a 2nd claim.
+        if (id in memory.all()) return Answer.Told(ALREADY_HERE)
         if (!calendar.hasPermission()) return Answer.NeedsPermission
         problem(shown)?.let { return Answer.Told("Rien n’a été créé : ${lower(it)}. Tu peux refuser la demande.") }
         memory.put(id, LocalAppointment(Stage.Claiming))

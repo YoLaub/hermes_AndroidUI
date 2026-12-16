@@ -119,6 +119,18 @@ class AppointmentFlowTest {
     }
 
     @Test
+    fun anAppointmentThisPhoneAlreadyHandlesIsNeverValidatedAgain() = runTest {
+        for (stage in Stage.values()) {
+            memory.records["c1"] = LocalAppointment(stage, "Contrôle technique", ms("2026-12-17T09:00"),
+                ms("2026-12-17T10:00"), eventId = 42)
+            log.clear()
+            assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.ALREADY_HERE), flow.validate("c1", shown))
+            assertEquals("$stage", emptyList<String>(), log)
+            assertEquals("$stage", stage, memory.records["c1"]?.stage)
+        }
+    }
+
+    @Test
     fun thePhoneWritesTheEventTheClaimGaveBack() = runTest {
         relay.claimed = shown.copy(title = "Contrôle technique (garage)", start = "2026-12-17T11:00",
             end = "2026-12-17T11:30", location = null)
