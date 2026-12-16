@@ -31,7 +31,7 @@ Same split as Budget (Proposal): **the agent writes through relay tools, the app
 
 - Daily: capture, next action, deadlines, triage.
 - Projects: explore ideas, plan real-world projects, frame then delegate digital projects.
-- End-to-end execution of a delegated project is tried on **one first project type**, chosen during trials, before widening (Open: which type).
+- End-to-end execution of a delegated project is tried on **one first project type**, before widening. Decided 2026-12-15: a written document (§12.3).
 - First user: Yoann, alone.
 
 **Out of v1** (Decided): smart glasses, capture of conversations (both are leads to explore, not commitments); distribution to other people (stage 4, §11).
@@ -101,7 +101,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 **project**
 - `title`, `kind` (`idea` | `real_world` | `digital`), `state` (`exploring` | `planned` | `delegated` | `done` | `abandoned`), `outcome` (expected result), `limits` (text)
 - Idea exploration (CDC §3.4): a concise sheet `interest`, `benefits`, `constraints`, `unknowns`, `first_action`, plus a mind map (format Open). Exploring never creates a commitment by itself.
-- Real-world project (CDC §3.4): an ordered list of `steps` (title, state), shown as "2 steps out of 5"; a plan, not an automatic execution.
+- Real-world project (CDC §3.4): an ordered list of `steps` (title, state), shown as "2 steps out of 5"; a plan, not an automatic execution. Built 2026-12-16 (#67): table `project_step` (`project_id`, `position`, `title`, `state` `todo` | `done`); only a `real_world` project has steps; a project is never deleted, `abandoned` is its state.
 - Framing (CDC §3.4): the person can start it, leave it waiting, or ask for a time slot.
 
 **mission** (delegated work on a project)
@@ -111,7 +111,15 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - When blocked, the agent may go on with independent parts (CDC §3.4) and says which.
 
 **authorisation**
-- `mission_id`, `capability` (ex. `calendar.write`, `reminder.create`; list Open), `scope` (JSON), `granted_at`, `revoked_at`
+- `mission_id`, `capability` (list decided in §12.3), `scope` (JSON), `granted_at`, `revoked_at`
+- Built 2026-12-16 (#68): missions and authorisations are never deleted (`revoked_at` ends an authorisation). A mission is for a `digital` project only, and such a project stays `digital`. The store itself refuses any write or undo by the agent that touches an authorisation or `result_verified`; a verified mission takes no more status reports.
+
+**mission_document** (built 2026-12-16, #109)
+- `mission_id` (one document per mission), `content` (text, Markdown, up to 50,000 characters). The written result of a digital project (§12.3). The agent writes it whole with `tdah_write_mission_document`, checked by the relay like item writes (`document.write`, §5.2); each rewrite is logged, so undo brings back the previous text (undoing the first write removes the document; no write deletes it). The agent undoes a document write only with `document.write` still valid, and never once the person verified the result. The project list says whether a mission has a document; the text itself comes with the mission.
+
+**pending_action** (built 2026-12-16, #70; like Budget's `pending_confirmation`, outside `change_log`)
+- `mission_id`, `tool` (`tdah_create_item` | `tdah_update_item` | `tdah_write_mission_document`), `actor` (who proposed it), `arguments` (JSON, frozen, with the mission's id), `reason` (the question for the person, not blank), `status` (`open` | `confirmed` | `rejected`; shown `expired` once past `expires_at`), `created_at`, `expires_at` (7 days, decided 2026-12-16; Budget keeps 30 minutes), `decided_at`.
+- A mission write the agent declares beyond the limits. Freezing it and setting the mission `needs_decision` with the reason is one transaction (the mission change is logged as the agent's). It is confirmed at most once: the confirmation is claimed inside the write's own transaction. It keeps the `change_group_id` of the proposal: that group cannot be undone while the action is open (`TDAH_UNDO_REFUSED`), so a confirmable action never loses its question on the mission's card.
 
 **change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention **90 days**, purged like Budget's (Decided 2026-12-13); past that, a change can no longer be undone, the current state stays.
 
@@ -132,7 +140,8 @@ Prefix `tdah_`, listed and usable for the TDAH profile only.
 | `upsert_project` | creates or changes a project |
 | `create_mission` | creates a mission in `needs_decision`: it starts only when the person grants its authorisations in the app |
 | `report_mission_status` | any status of §4 except `todo`, always with a reason; `done` carries the result |
-| `list_items`, `list_projects`, `get_mission` | read |
+| `propose_action` | proposes a mission write beyond the limits (§5.2): nothing written, answers `TDAH_VALIDATION_REQUIRED` with a `confirmation_id` (built 2026-12-16, #70) |
+| `list_items`, `list_projects`, `get_mission` | read; `get_mission` also lists the mission's proposed actions with the person's decision |
 | `undo(change_group_id)` | undo a group of changes |
 
 No tool lets the agent grant, widen or confirm an authorisation (Decided in spirit: the control is distinct from the agent).
@@ -146,6 +155,8 @@ Proposal for v1, reusing the Budget confirmation mechanism:
 - Every `tdah_*` tool that acts for a mission carries `mission_id`. The relay, not the agent, checks the matching `authorisation` row before writing.
 - No valid row: nothing is written, the tool answers `TDAH_NOT_AUTHORISED` with the missing capability, the mission goes `blocked`, and the app shows it.
 - An action beyond the limits can be proposed: the relay freezes it and answers `TDAH_VALIDATION_REQUIRED` with a `confirmation_id`; **only the app** confirms (`POST /confirmations/:id`), as in Budget.
+- Built 2026-12-16 (#69) for item writes (`items.write`): `tdah_create_item` and `tdah_update_item` take `mission_id`; the check runs in the relay's tool layer, before any write. The blocking status change is logged as the agent's (its attempt caused it). A mission reports `running` only once the person granted at least one authorisation. A mission blocked for a missing capability takes no status report until the person grants it, so the refusal stays on its card. The check runs again inside the write's locked transaction, so a revocation made meanwhile wins. `document.write` and the calendar capabilities are checked the same way when their tools come. A write made without `mission_id` is daily-life work, not a mission's, and is not checked: the profile rules (T-32) tell the agent to always give it when acting for a mission.
+- Built 2026-12-16 (#70), confirmation beyond limits: the relay cannot judge free-text limits, so the agent declares it by proposing the action with `tdah_propose_action` (`mission_id`, one of `tdah_create_item`, `tdah_update_item`, `tdah_write_mission_document`, its `arguments`, a non-blank `reason`). The real tool's checks run as a dry run stopped inside its transaction, so nothing is written; then the action is frozen (`pending_action`, §4), the mission goes `needs_decision` with the reason, and the answer is `TDAH_VALIDATION_REQUIRED` with `confirmation_id` and `question`. Unknown mission: `TDAH_NOT_FOUND`; verified mission, another tool or invalid arguments: `INVALID_ARGUMENTS`; a mission blocked for a missing capability is not cleared by a proposal (`TDAH_NOT_AUTHORISED`, as for a status report). No MCP tool confirms or rejects: confirming is the app action `app_confirm`, run only as the person through the same app-only path as #71's actions (`run_app`), never listed nor callable over MCP. `POST /confirmations/:id` runs the frozen action once, as one undoable change group, refused once the mission is verified; the person's confirmation stands in for the capability check of that one action only and creates or widens no `authorisation`. **Actor**: the executed write is logged as the agent's (`actor = agent`, an item's `source = agent`), as Budget logs a confirmed write under `hermes`: the content and the choice to write are the agent's, the person only lifted the limit. So the receipt shows who wrote it, and the agent's undo rules apply to it as to its other writes. The mission tells the truth after the decision (decided 2026-12-16), only while it still shows that proposal's question (a newer report by the agent is never overwritten): a confirmation sets it `running` with "Action confirmée" in the same change group as the confirmed write (so one undo restores both); a rejection sets `needs_decision` with "Action refusée" in a change group of the person's (`actor = user`) written with the rejection; an expired proposal is shown as `needs_decision` with "Proposition expirée" by `tdah_get_mission` and the project list (derived on read, nothing written on expiry; the stored reason stays until the next write). Pending actions expire after 7 days (decided 2026-12-16: the person may answer days later; Budget keeps its 30 minutes).
 - Limit: this checks only actions that go through the relay. Decided 2026-12-13: the `tdah` profile's other Hermes tools are switched off (§3), so nothing it does bypasses the check. To verify on the real profile: that the switch-off actually holds (a test, not an assumption).
 
 ### 5.3 When the agent must ask (Decided)
@@ -155,7 +166,7 @@ Limit crossed, unplanned major decision, uncontrolled risk, missing access, or b
 ### 5.4 Calendar (Decided)
 
 `CalendarWriter` currently requires a confirmation on the phone. It stays so until the independent authorisation check is designed and verified. Calendar security and autonomy are not demonstrated.
-Note: `CalendarWriter` lives in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` means moving it first (Open, touches the Hermes app).
+Note: `CalendarWriter` lives in `:app` (mobile control), not in `:hermes-core`; reusing it in `:tdah` means moving it first. Decided 2026-12-15: it moves in milestone 2 (§12.3).
 
 ### 5.5 Error codes (Proposal)
 
@@ -177,11 +188,11 @@ Routes under `/api/tdah/*` on the relay, dedicated TDAH token that opens only th
 - `GET /captures?status=`, `GET /items?kind=&state=&project=`, `GET /deadlines?days=`
 - `GET /groups` (built 2026-12-13): every `item_group` (`id`, `name`); the app joins it to the items' `group_id` to show the group name.
 - `POST /items/:id/state` (`{state, reason?, postponed_until?}`, built 2026-12-13): direct triage by the person (`actor = user`, undoable). Exception to read-only, like classifying an operation in Budget.
-- `GET /projects`, `GET /projects/:id`, `GET /missions/:id`
-- `POST /missions/:id/authorisations`, `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only).
-- `POST /missions/:id/verify` (`{verified: bool, note?}`): the person checks a result.
+- `GET /projects?state=&kind=`, `GET /projects/:id`, `GET /missions/:id` (built 2026-12-16, #71): the same shapes as `tdah_list_projects` (`{projects}`, or `{project}` for one) and `tdah_get_mission` (`{mission}`, with its authorisations, each `valid` or not, and its document).
+- `POST /missions/:id/authorisations` (`{capability, scope?}`, `scope` a JSON object), `DELETE /missions/:id/authorisations/:aid`: grant and revoke (person only, `actor = user`, undoable; built 2026-12-16, #71). Both answer a receipt with the `authorisation` row. Granting a capability the mission already holds validly writes nothing and answers the existing row (`change_group_id` null). A mission `blocked` with reason "Autorisation manquante : <that capability>" goes back to `needs_decision` with reason "Autorisation accordée : <capability>", in the same change group, so the agent can report again; undoing the grant puts it back as blocked. Revoking sets `revoked_at`, never deletes the row; an `aid` unknown or of another mission is `TDAH_NOT_FOUND`; revoking one already revoked is idempotent (nothing written, its row answered). Revoking does not change the mission's status: the agent's next write for it is refused and blocks it (§5.2).
+- `POST /missions/:id/verify` (`{verified: bool}`, built 2026-12-16, #71): the person checks a result (`actor = user`, undoable). Only a `done` mission with a result can be verified; taking a verification back is always allowed. `note` was dropped: no field holds it, so a body with `note` is refused (`INVALID_ARGUMENTS`) rather than silently lost; the person says more to the agent in the chat. These actions are no MCP tools: the agent can neither grant, revoke nor verify.
 - `POST /photos` (built 2026-12-14, issue #61): raw image body (`image/jpeg`, `image/png` or `image/webp`, 10 MB at most, checked by its bytes), returns `201 {file_ref}`. The app's only other write: the agent then records the capture.
-- `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched, and since 2026-12-14 the `groups` names the items were moved into, for the grouping receipt). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions.
+- `POST /undo/:change_group_id`, `GET /changes?since=&limit=` (built 2026-12-13; each group also lists the `titles` of the items it touched, and since 2026-12-14 the `groups` names the items were moved into, for the grouping receipt). `GET /pending`, `POST /confirmations/:id`, `POST /pending/:id/reject`: as Budget, with missions (built 2026-12-16, #70). `GET /pending` lists the open, unexpired pending actions (`id`, `mission_id`, `tool`, `arguments`, `reason`, `created_at`, `expires_at`, and `item_title`: the title a frozen creation will give, the item's current title for a frozen update, null for a document); confirming returns the write's receipt; a used, rejected, expired or unknown one answers `404 TDAH_NOT_FOUND`; confirming for a verified mission answers `400 INVALID_ARGUMENTS`.
 - `GET /export`, `POST /delete-all`: Open (format, what is covered, backups and providers).
 
 Errors: body `{"error_code", "message", ...}`; 400 / 404 / 403 (`TDAH_NOT_AUTHORISED`) / 409.
@@ -194,7 +205,7 @@ Bottom navigation, 3 tabs: **Now**, **Overview**, **Agent** (Decided 2026-12-13)
 
 1. **Now**: one next action and its reason; buttons do / delegate / postpone / group / abandon; a capture button (text, voice, photo) always reachable.
 2. **Capture**: a quick sheet; text, voice or photo; sends to the agent through the chat (§3.1), shows a receipt of what was kept or made.
-3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable. Decided 2026-12-13: the **list** view is the default (`Vue-ensemble-liste`); the zoomable "map" view is an optional display mode, after trials.
+3. **Overview**: deadlines, items by state, projects; nothing hidden by default, abandoned items reachable. Decided 2026-12-13: the **list** view is the default (`Vue-ensemble-liste`); the zoomable "map" view is an optional display mode, after trials. Built #77 (projects): a « Projets » section after the near deadlines lists every project (kind, state, "N étapes sur M" for a real-world one) with its missions (status chip, reason shown for `needs_decision` and `blocked`); kept in the offline snapshot, where each mission shows « État inconnu » with its last known state (§9).
 4. **Project / mission**: goal, limits, authorisations (grant / revoke), status with reason, result and "verified" check.
 5. **Agent**: chat, clarify questions with quick answers, approvals, receipts with Undo.
 6. **Unavailable banner**: §9.
@@ -238,14 +249,14 @@ Scenario 5 needs several users; the Budget-style single-relay setup does not tes
 
 ## 12. Open decisions
 
-Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history; chat reuses the Budget pattern, no change to this repo's architecture (`AgentChannel` deferred to the private repo). First project type: confirmed as chosen during trials.
+Decided on 2026-12-13 and moved into the sections above: profile (`tdah`, one), next action chooser (agent, person overrides), tool switch-off, offline capture, 3 tabs, own design, minimal notifications, optional reasons, on-phone voice, 90-day history; chat reuses the Budget pattern, no change to this repo's architecture (`AgentChannel` deferred to the private repo). First project type: decided 2026-12-15, a written document (§12.3).
 
 Still open:
 
 1. ~~The agent's rules for choosing the next action (inputs, priorities).~~ Decided 2026-12-14, see §12.1.
-2. Read-only web access for the `tdah` profile, yes or no.
-3. Capability list for authorisations.
-4. Moving `CalendarWriter` to `:hermes-core`.
+2. ~~Read-only web access for the `tdah` profile, yes or no.~~ Decided 2026-12-15, see §12.3.
+3. ~~Capability list for authorisations.~~ Decided 2026-12-15, see §12.3.
+4. ~~Moving `CalendarWriter` to `:hermes-core`.~~ Decided 2026-12-15, see §12.3.
 5. ~~Photo retention and deletion.~~ Decided 2026-12-14, see §12.2.
 6. Export format and deletion scope (copies, backups, AI providers, delays).
 7. AI providers, processing location, retention (EU hosting and GDPR targeted, not demonstrated).
@@ -286,3 +297,18 @@ Issue #61.
 - **Where.** The relay stores the file next to the TDAH database (`tdah-photos/`, same volume), under an opaque `file_ref` it makes. The copy attached to the agent's conversation is only a passing one: the WebUI deletes attachments with their conversation.
 - **Flow.** The app stores the photo (`POST /api/tdah/photos`), attaches the same image to the chat turn with a line `[Photo TDAH : file_ref=…]`, and the agent records one capture (`source` photo, that `file_ref`, a short transcription in `raw_text`) with its items, in one change group. A photo capture whose `file_ref` the relay did not store is refused (`INVALID_ARGUMENTS`).
 - **Later.** Showing the photo again in the app is not built yet.
+
+### 12.3 Projects and missions (Decided 2026-12-15)
+
+Decisions taken before milestone 2 ("Projects and missions").
+
+- **First digital project type.** A written document: the agent produces a document (letter, plan, comparison, checklist) stored on the relay, and the mission is done when the person marks it verified against the agreed result.
+- **Capabilities.** An authorisation row grants one of:
+  - `document.write`: write and change the mission's document;
+  - `items.write`: create or change the person's items on behalf of the mission;
+  - `calendar.read`: read calendar slots to propose a date;
+  - `calendar.write`: create or move an event. The relay checks the authorisation, then the phone writes through `CalendarWriter`.
+  Any other action for a mission is refused (`TDAH_NOT_AUTHORISED`).
+- **Read-only web access: yes.** Hermes's web tools reach the internet without going through the relay, so the relay cannot check them per mission: reading the web is allowed for the whole `tdah` profile, never per mission. T-25 proves it can only read (no posting, no sending). A page may carry text written to steer the agent; the safeguard is that every write still goes through the relay's authorisation check.
+- **Calendar in this milestone.** `CalendarWriter` moves to `:hermes-core` (touches the Hermes app), `calendar.write` goes through the check (T-26), and scenario 2 joins the milestone exit.
+- **Mind map: a drawn graph.** Nodes and links drawn on screen, in its own issue, apart from the idea sheet (T-27).

@@ -96,3 +96,44 @@ def test_an_unreachable_tdah_file_does_not_stop_the_relay(tmp_path, monkeypatch,
     with caplog.at_level(logging.WARNING), TestClient(server.app) as client:
         assert client.get("/health").status_code == 200
     assert any("event=tdah_purge_failed" in r.getMessage() for r in caplog.records)
+
+
+def test_a_mission_write_without_authorisation_is_refused_through_mcp(client):
+    def tool(name, **arguments):
+        return rpc(client, "tools/call", {"name": name, "arguments": arguments})
+    project = json.loads(tool("tdah_upsert_project", title="Lettre", kind="digital")["content"][0]["text"])
+    mission = json.loads(tool("tdah_create_mission", project_id=project["id"], goal="Rédiger")["content"][0]["text"])
+    refused = tool("tdah_create_item", kind="task", title="Relire", mission_id=mission["id"])
+    text = refused["content"][0]["text"]
+    assert refused["isError"] and text.startswith("TDAH_NOT_AUTHORISED:") and "items.write" in text
+    items = json.loads(tool("tdah_list_items")["content"][0]["text"])["items"]
+    assert items == []
+
+
+def call_tool(client, name, arguments, token="tdah-test"):
+    return rpc(client, "tools/call", {"name": name, "arguments": arguments}, token=token)
+
+
+def test_a_proposal_beyond_the_limits_answers_validation_required_with_its_confirmation_id(client):
+    project = json.loads(call_tool(client, "tdah_upsert_project", {"title": "Lettre", "kind": "digital"})
+                         ["content"][0]["text"])["id"]
+    mission = json.loads(call_tool(client, "tdah_create_mission", {"project_id": project, "goal": "Rédiger"})
+                         ["content"][0]["text"])["id"]
+    result = call_tool(client, "tdah_propose_action", {
+        "mission_id": mission, "tool": "tdah_create_item", "arguments": {"kind": "task", "title": "Envoyer"},
+        "reason": "Envoyer dépasse mes limites"})
+    assert result["isError"]
+    code, _, body = result["content"][0]["text"].partition(": ")
+    payload = json.loads(body)
+    assert code == "TDAH_VALIDATION_REQUIRED" and payload["confirmation_id"]
+    assert payload["question"] == "Envoyer dépasse mes limites"
+    items = json.loads(call_tool(client, "tdah_list_items", {})["content"][0]["text"])["items"]
+    assert items == []
+
+
+def test_the_agent_cannot_confirm_over_mcp(client):
+    assert not {"app_confirm", "tdah_confirm"} & names(rpc(client, "tools/list"))
+    for name in ("app_confirm", "tdah_confirm"):
+        result = call_tool(client, name, {"confirmation_id": "x"})
+        assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
+                                                                                   "PROFILE_DENIED")

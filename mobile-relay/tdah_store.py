@@ -2,7 +2,7 @@
 
 Its own SQLite file, separate from the relay and budget databases. Every write goes through `apply`, which records
 each row's before/after in change_log under one change_group_id, so the whole group can be undone; change_log is
-kept 90 days. Captures and items are never deleted by a write: abandoning is a state (CDC §1.3).
+kept 90 days. Captures, items and projects are never deleted by a write: abandoning is a state (CDC §1.3).
 
 The write/undo engine follows budget_store.py; it is copied rather than shared so the Budget module stays untouched
 (decided 2026-12-13: no architecture change in this repo).
@@ -21,6 +21,11 @@ TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
 
 ACTORS = ("user", "agent")
 CHANGE_LOG_RETENTION = timedelta(days=90)
+# What the mission says once the person decided on a proposal, or once it expired (decided 2026-12-16).
+CONFIRMED_REASON = "Action confirmée"
+REJECTED_REASON = "Action refusée"
+EXPIRED_REASON = "Proposition expirée"
+PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS capture (
@@ -72,6 +77,64 @@ CREATE TABLE IF NOT EXISTS next_action (
     updated_at TEXT NOT NULL,
     CHECK ((kind = 'item' AND item_id IS NOT NULL) OR (kind = 'triage' AND item_id IS NULL))
 );
+CREATE TABLE IF NOT EXISTS project (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL CHECK (length(title) > 0),
+    kind TEXT NOT NULL CHECK (kind IN ('idea', 'real_world', 'digital')),
+    state TEXT NOT NULL DEFAULT 'exploring'
+        CHECK (state IN ('exploring', 'planned', 'delegated', 'done', 'abandoned')),
+    outcome TEXT NOT NULL DEFAULT '',
+    limits TEXT NOT NULL DEFAULT '',
+    interest TEXT NOT NULL DEFAULT '',
+    benefits TEXT NOT NULL DEFAULT '',
+    constraints TEXT NOT NULL DEFAULT '',
+    unknowns TEXT NOT NULL DEFAULT '',
+    first_action TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_step (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL CHECK (length(title) > 0),
+    state TEXT NOT NULL DEFAULT 'todo' CHECK (state IN ('todo', 'done')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_step_project ON project_step (project_id, position);
+CREATE TABLE IF NOT EXISTS mission (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    goal TEXT NOT NULL CHECK (length(goal) > 0),
+    limits TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'needs_decision'
+        CHECK (status IN ('todo', 'running', 'needs_decision', 'blocked', 'done', 'failed')),
+    status_reason TEXT,
+    result TEXT,
+    result_verified INTEGER NOT NULL DEFAULT 0 CHECK (result_verified IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS authorisation (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES mission(id),
+    capability TEXT NOT NULL
+        CHECK (capability IN ('document.write', 'items.write', 'calendar.read', 'calendar.write')),
+    scope TEXT NOT NULL DEFAULT '{}',
+    granted_at TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_authorisation_mission ON authorisation (mission_id);
+CREATE TABLE IF NOT EXISTS mission_document (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL UNIQUE REFERENCES mission(id),
+    content TEXT NOT NULL CHECK (length(trim(content)) > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS change_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     change_group_id TEXT NOT NULL,
@@ -87,6 +150,20 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+CREATE TABLE IF NOT EXISTS pending_action (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES mission(id),
+    tool TEXT NOT NULL,
+    actor TEXT NOT NULL CHECK (actor IN ('user', 'agent')),
+    arguments TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'confirmed', 'rejected')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    decided_at TEXT,
+    change_group_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -95,8 +172,10 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("capture", "item_group", "item", "next_action")
-_NEVER_DELETED = ("capture", "item")
+ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step", "mission", "authorisation",
+            "mission_document")
+_NEVER_DELETED = ("capture", "item", "project", "mission", "authorisation", "mission_document")
+PERSON = "user"
 _MANAGED_COLUMNS = {"id", "created_at", "updated_at"}
 
 
@@ -201,6 +280,12 @@ class TdahStore:
             row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
         return dict(row) if row else None
 
+    def steps(self, project_id: str) -> list:
+        """A project's steps in their order."""
+        with self._connect() as conn:
+            found = conn.execute("SELECT * FROM project_step WHERE project_id = ? ORDER BY position, id", (project_id,))
+            return [dict(row) for row in found]
+
     def issue_app_token(self) -> str:
         """A new token for the TDAH app; every previous one is revoked. Only its SHA-256 is stored."""
         token = secrets.token_urlsafe(32)
@@ -285,15 +370,21 @@ class TdahStore:
         op = Op.update("next_action", current["id"], values) if current else Op.insert("next_action", values)
         return self.apply(actor, [op])
 
-    def apply(self, actor: str, ops: list) -> str:
-        """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id."""
+    def apply(self, actor: str, ops: list, guard: Optional[Callable] = None, group: Optional[str] = None) -> str:
+        """Runs every op in one SQLite transaction (all or nothing) and returns the change_group_id. `guard(conn)`, if
+        given, runs first inside the same locked transaction: what it checks cannot change before the writes. `group`, if
+        given, is the change_group_id to use (so the guard can record it)."""
         self._check_actor(actor)
         for op in ops:
             self._check_op(op)
-        group = uuid.uuid4().hex
+            self._check_person_only(actor, op)
+        group = group or uuid.uuid4().hex
         refs: dict = {}
         now = self._now()  # one timestamp per group, so retention never splits a group
         with self._connect() as conn:
+            if guard is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                guard(conn)
             for op in ops:
                 values = {k: (refs[v.name] if isinstance(v, Ref) else v) for k, v in op.values.items()}
                 if op.kind == "insert":
@@ -331,6 +422,11 @@ class TdahStore:
                 raise UndoRefused("unknown or expired change group")
             if any(entry["undone_at"] for entry in entries):
                 raise UndoRefused("change group already undone")
+            if conn.execute("SELECT 1 FROM pending_action WHERE change_group_id = ? AND status = 'open'"
+                            " AND expires_at > ?", (change_group_id, self._now())).fetchone():
+                raise UndoRefused("this proposal waits for the person's decision: confirm or reject it first")
+            if actor != PERSON and any(_person_only(entry) for entry in entries):
+                raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
             for entry in entries:
                 later = conn.execute(
                     "SELECT 1 FROM change_log WHERE entity = ? AND entity_id = ? AND id > ?"
@@ -348,6 +444,99 @@ class TdahStore:
                 "UPDATE change_log SET undone_at = ?, undone_by = ? WHERE change_group_id = ?",
                 (self._now(), actor, change_group_id),
             )
+
+    # ── Pending actions (spec §5.2): outside change_log, like Budget's confirmations ──
+
+    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
+        """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
+        reason, in one transaction; returns the pending action's id. It can be confirmed once within 7 days."""
+        pending_id, group = uuid.uuid4().hex, uuid.uuid4().hex
+        now = self._clock()
+
+        def freeze(conn) -> None:
+            conn.execute("INSERT INTO pending_action (id, mission_id, tool, actor, arguments, reason, created_at,"
+                         " expires_at, change_group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (pending_id, mission_id, tool, actor, _dump(arguments), reason, _iso(now),
+                          _iso(now + PENDING_TTL), group))
+        self.apply(actor, [Op.update("mission", mission_id, {"status": "needs_decision", "status_reason": reason})],
+                   freeze, group)
+        return pending_id
+
+    def open_pending_action(self, pending_id: str) -> Optional[dict]:
+        """The frozen action if it is still open and not expired, else None."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_action WHERE id = ? AND status = 'open' AND expires_at > ?",
+                               (pending_id, self._now())).fetchone()
+        return self._decode_pending(row) if row else None
+
+    def pending_actions(self, mission_id: Optional[str] = None, open_only: bool = True) -> list:
+        """Pending actions oldest first, open (unexpired) ones only by default; status is open, confirmed, rejected
+        or expired."""
+        clauses, params = [], []
+        if mission_id is not None:
+            clauses.append("mission_id = ?")
+            params.append(mission_id)
+        if open_only:
+            clauses.append("status = 'open' AND expires_at > ?")
+            params.append(self._now())
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(f"SELECT * FROM pending_action{where} ORDER BY created_at, id", params).fetchall()
+        return [self._decode_pending(row) for row in rows]
+
+    def reject_pending_action(self, pending_id: str) -> bool:
+        """Closes a pending action without running it, the person's change; the mission says so in the same change
+        group (see `after_decision`). False if it is unknown, already decided or expired."""
+        pending = self.open_pending_action(pending_id)
+        if pending is None:
+            return False
+
+        def reject(conn) -> None:
+            now = self._now()
+            if conn.execute("UPDATE pending_action SET status = 'rejected', decided_at = ? WHERE id = ?"
+                            " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
+                raise LookupError("confirmation unknown, already used, rejected or expired")
+        try:
+            self.apply(PERSON, self.after_decision(pending, "needs_decision", REJECTED_REASON), reject)
+        except LookupError:
+            return False
+        return True
+
+    def after_decision(self, pending: dict, status: str, reason: str) -> list:
+        """The mission update that tells the person's decision, only if the mission still shows that proposal's
+        question: a newer report by the agent is never overwritten."""
+        mission = self.get("mission", pending["mission_id"])
+        if mission is None or (mission["status"], mission["status_reason"]) != ("needs_decision", pending["reason"]):
+            return []
+        return [Op.update("mission", mission["id"], {"status": status, "status_reason": reason})]
+
+    def question_expired(self, mission: dict) -> bool:
+        """Whether the mission still shows the question of a proposal that expired without a decision (derived on
+        read: nothing is written when it expires)."""
+        if mission["status"] != "needs_decision" or not mission["status_reason"]:
+            return False
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_action WHERE mission_id = ? AND reason = ?"
+                               " ORDER BY created_at DESC, id DESC LIMIT 1",
+                               (mission["id"], mission["status_reason"])).fetchone()
+        return row is not None and self._decode_pending(row)["status"] == "expired"
+
+    def claim_pending_action(self, pending_id: str) -> Callable:
+        """A guard for `apply`: marks the pending action confirmed inside the write's transaction, so it runs once;
+        raises LookupError (nothing written) if it is unknown, already decided or expired."""
+        def claim(conn) -> None:
+            now = self._now()
+            if conn.execute("UPDATE pending_action SET status = 'confirmed', decided_at = ? WHERE id = ?"
+                            " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
+                raise LookupError("confirmation unknown, already used, rejected or expired")
+        return claim
+
+    def _decode_pending(self, row: sqlite3.Row) -> dict:
+        pending = dict(row)
+        pending["arguments"] = _load(pending["arguments"])
+        if pending["status"] == "open" and pending["expires_at"] <= self._now():
+            pending["status"] = "expired"
+        return pending
 
     def purge_change_log(self) -> int:
         """Deletes change_log entries older than 90 days; their groups can no longer be undone."""
@@ -408,11 +597,31 @@ class TdahStore:
             raise ValueError(f"{op.kind} needs an entity_id")
 
     @staticmethod
+    def _check_person_only(actor: str, op: Op) -> None:
+        """Granting or revoking an authorisation and marking a result verified are the person's alone (spec §5.1): the
+        agent can never widen its own rights nor declare its work checked."""
+        if actor == PERSON:
+            return
+        if op.entity == "authorisation":
+            raise PermissionError("only the person grants or revokes an authorisation")
+        if op.entity == "mission" and "result_verified" in op.values:
+            raise PermissionError("only the person marks a mission's result verified")
+
+    @staticmethod
     def _decode_change(row: sqlite3.Row) -> dict:
         entry = dict(row)
         entry["before"] = _load(entry["before"])
         entry["after"] = _load(entry["after"])
         return entry
+
+
+def _person_only(entry) -> bool:
+    if entry["entity"] == "authorisation":
+        return True
+    if entry["entity"] != "mission":
+        return False
+    before, after = _load(entry["before"]) or {}, _load(entry["after"]) or {}
+    return before.get("result_verified", 0) != after.get("result_verified", 0)
 
 
 def _dump(row: Optional[dict]) -> Optional[str]:

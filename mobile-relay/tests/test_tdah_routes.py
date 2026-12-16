@@ -241,3 +241,339 @@ def test_only_an_image_within_the_limit_is_stored(client, auth):
         assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
     too_big = post_photo(client, auth, JPEG + b"\x00" * (10 * 1024 * 1024))
     assert too_big.status_code == 413 and too_big.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+# ── Projects and missions (T-24, issue #71) ──────────────────────────────────
+
+MISSION_PATHS = ("/api/tdah/projects", "/api/tdah/projects/{project}", "/api/tdah/missions/{mission}")
+
+
+def new_mission(agent):
+    project_id = agent("tdah_upsert_project", title="Lettre au bailleur", kind="digital",
+                       outcome="Une lettre prête à envoyer")["id"]
+    mission_id = agent("tdah_create_mission", project_id=project_id, goal="Rédiger la lettre")["id"]
+    return project_id, mission_id
+
+
+def test_the_app_reads_projects_as_the_agent_does(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    agent("tdah_upsert_project", title="Bureau", kind="real_world", steps=[{"title": "Vider", "state": "done"},
+                                                                          {"title": "Trier"}])
+    listed = client.get("/api/tdah/projects", headers=auth).json()
+    assert listed == agent("tdah_list_projects")
+    assert [p["title"] for p in listed["projects"]] == ["Lettre au bailleur", "Bureau"]
+    assert listed["projects"][1]["steps_done"] == 1 and listed["projects"][1]["steps_total"] == 2
+    filtered = client.get("/api/tdah/projects?kind=real_world&state=exploring", headers=auth).json()
+    assert [p["title"] for p in filtered["projects"]] == ["Bureau"]
+    bad = client.get("/api/tdah/projects?kind=nope", headers=auth)
+    assert bad.status_code == 400 and bad.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_the_app_reads_one_project_and_one_mission(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    project = client.get(f"/api/tdah/projects/{project_id}", headers=auth).json()
+    assert project == {"project": agent("tdah_list_projects")["projects"][0]}
+    assert [m["id"] for m in project["project"]["missions"]] == [mission_id]
+    assert project["project"]["missions"][0]["has_document"] is False
+    found = client.get(f"/api/tdah/missions/{mission_id}", headers=auth).json()
+    assert found == agent("tdah_get_mission", mission_id=mission_id)
+    assert found["mission"]["authorisations"] == [] and found["mission"]["document"] is None
+
+
+def test_an_unknown_project_or_mission_is_not_found(client, auth):
+    for path in ("/api/tdah/projects/nope", "/api/tdah/missions/nope"):
+        response = client.get(path, headers=auth)
+        assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_project_and_mission_reads_need_the_app_token(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    for template in MISSION_PATHS:
+        path = template.format(project=project_id, mission=mission_id)
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=ADMIN).status_code == 401
+        assert client.get(path, headers={"Authorization": "Bearer tdah-test"}).status_code == 401
+        assert client.get(path, headers=auth).status_code == 200
+
+
+def grant(client, auth, mission_id, capability="document.write", **extra):
+    return client.post(f"/api/tdah/missions/{mission_id}/authorisations", headers=auth,
+                       json={"capability": capability, **extra})
+
+
+def test_the_person_grants_an_authorisation_and_can_undo_it(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    response = grant(client, auth, mission_id, scope={"folder": "lettres"})
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["change_group_id"] and receipt["summary"] == "authorisation granted"
+    assert receipt["authorisation"]["capability"] == "document.write" and receipt["authorisation"]["valid"] is True
+    [row] = agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]
+    assert row["id"] == receipt["id"] and json.loads(row["scope"]) == {"folder": "lettres"} and row["granted_at"]
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"][0]["actor"] == "user"
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"] == []
+
+
+def test_granting_a_valid_capability_again_answers_with_the_existing_row(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    first = grant(client, auth, mission_id).json()
+    again = grant(client, auth, mission_id).json()
+    assert again["id"] == first["id"] and again["change_group_id"] is None
+    assert again["authorisation"]["valid"] is True
+    assert len(agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]) == 1
+    assert grant(client, auth, mission_id, "items.write").json()["id"] != first["id"]
+
+
+def test_a_grant_needs_a_known_capability_and_mission(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    for body in ({"capability": "web.post"}, {}, {"capability": "document.write", "scope": "all"},
+                 {"capability": "document.write", "extra": 1}):
+        response = client.post(f"/api/tdah/missions/{mission_id}/authorisations", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    response = grant(client, auth, "nope")
+    assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_granting_the_missing_capability_lets_the_blocked_mission_resume(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    with pytest.raises(tdah_tools.TdahError):
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["status"] == "blocked"
+    receipt = grant(client, auth, mission_id).json()
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert found["status"] == "needs_decision" and found["status_reason"] == "Autorisation accordée : document.write"
+    agent("tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je rédige")
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["status"] == "running"
+    assert receipt["rows"] == 2
+
+
+def test_granting_another_capability_leaves_a_blocked_mission_blocked(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    with pytest.raises(tdah_tools.TdahError):
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    grant(client, auth, mission_id, "items.write")
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert found["status"] == "blocked" and found["status_reason"] == "Autorisation manquante : document.write"
+
+
+def test_undoing_the_grant_puts_the_mission_back_as_blocked(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    with pytest.raises(tdah_tools.TdahError):
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    receipt = grant(client, auth, mission_id).json()
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert found["status"] == "blocked" and found["authorisations"] == []
+
+
+def revoke(client, auth, mission_id, authorisation_id):
+    return client.delete(f"/api/tdah/missions/{mission_id}/authorisations/{authorisation_id}", headers=auth)
+
+
+def test_the_person_revokes_an_authorisation_which_stays_in_history_and_can_undo_it(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    response = revoke(client, auth, mission_id, granted["id"])
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["change_group_id"] and receipt["summary"] == "authorisation revoked"
+    assert receipt["authorisation"]["valid"] is False and receipt["authorisation"]["revoked_at"]
+    [row] = agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]
+    assert row["id"] == granted["id"] and row["valid"] is False
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"][0]["actor"] == "user"
+    with pytest.raises(tdah_tools.TdahError) as refused:
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    assert refused.value.code == "TDAH_NOT_AUTHORISED"
+    grant_again = grant(client, auth, mission_id).json()
+    assert grant_again["id"] != granted["id"] and grant_again["change_group_id"]
+
+
+def test_undoing_a_revocation_makes_the_authorisation_valid_again(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    receipt = revoke(client, auth, mission_id, granted["id"]).json()
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    [row] = agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"]
+    assert row["valid"] is True
+
+
+def test_revoking_twice_is_idempotent(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    granted = grant(client, auth, mission_id).json()
+    first = revoke(client, auth, mission_id, granted["id"]).json()
+    again = revoke(client, auth, mission_id, granted["id"])
+    assert again.status_code == 200 and again.json()["change_group_id"] is None
+    assert again.json()["authorisation"]["revoked_at"] == first["authorisation"]["revoked_at"]
+
+
+def test_revoking_an_unknown_or_another_missions_authorisation_is_not_found(client, auth, agent):
+    project_id, mission_id = new_mission(agent)
+    other = agent("tdah_create_mission", project_id=project_id, goal="Autre lettre")["id"]
+    granted = grant(client, auth, other).json()
+    for mission, authorisation in ((mission_id, granted["id"]), (mission_id, "nope"), ("nope", granted["id"])):
+        response = revoke(client, auth, mission, authorisation)
+        assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert agent("tdah_get_mission", mission_id=other)["mission"]["authorisations"][0]["valid"] is True
+
+
+def verify(client, auth, mission_id, **body):
+    return client.post(f"/api/tdah/missions/{mission_id}/verify", headers=auth, json=body)
+
+
+def done_mission(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    grant(client, auth, mission_id)
+    agent("tdah_report_mission_status", mission_id=mission_id, status="done", reason="Lettre rédigée",
+          result="La lettre est dans le document")
+    return mission_id
+
+
+def test_the_person_verifies_a_done_result_and_can_undo_it(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    response = verify(client, auth, mission_id, verified=True)
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["change_group_id"] and receipt["summary"] == "result verified"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is True
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"][0]["actor"] == "user"
+    with pytest.raises(tdah_tools.TdahError):
+        agent("tdah_report_mission_status", mission_id=mission_id, status="running", reason="Je reprends")
+    assert client.post(f"/api/tdah/undo/{receipt['change_group_id']}", headers=auth).status_code == 200
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+
+
+def test_the_person_can_unverify_a_result(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    verify(client, auth, mission_id, verified=True)
+    response = verify(client, auth, mission_id, verified=False)
+    assert response.status_code == 200 and response.json()["summary"] == "result no longer verified"
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert found["result_verified"] is False and found["status"] == "done"
+
+
+def test_only_a_done_mission_with_a_result_can_be_verified(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    response = verify(client, auth, mission_id, verified=True)
+    assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+    response = verify(client, auth, "nope", verified=True)
+    assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"
+
+
+def test_a_verification_takes_a_boolean_and_no_note(client, auth, agent):
+    mission_id = done_mission(client, auth, agent)
+    for body in ({}, {"verified": "yes"}, {"verified": True, "note": "Parfait"}):
+        response = client.post(f"/api/tdah/missions/{mission_id}/verify", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+    assert agent("tdah_get_mission", mission_id=mission_id)["mission"]["result_verified"] is False
+
+
+def test_mission_writes_need_the_app_token(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    aid = grant(client, auth, mission_id).json()["id"]
+    calls = ((client.post, f"/api/tdah/missions/{mission_id}/authorisations", {"capability": "items.write"}),
+             (client.delete, f"/api/tdah/missions/{mission_id}/authorisations/{aid}", None),
+             (client.post, f"/api/tdah/missions/{mission_id}/verify", {"verified": False}))
+    for method, path, body in calls:
+        kwargs = {} if body is None else {"json": body}
+        for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+            assert method(path, headers=headers, **kwargs).status_code == 401
+    found = agent("tdah_get_mission", mission_id=mission_id)["mission"]
+    assert [a["capability"] for a in found["authorisations"]] == ["document.write"]
+    assert found["authorisations"][0]["valid"] is True
+
+
+def test_undoing_a_revocation_is_refused_while_another_valid_row_holds_that_capability(client, auth, agent):
+    _, mission_id = new_mission(agent)
+    first = grant(client, auth, mission_id).json()
+    revoked = revoke(client, auth, mission_id, first["id"]).json()
+    second = grant(client, auth, mission_id).json()
+    response = client.post(f"/api/tdah/undo/{revoked['change_group_id']}", headers=auth)
+    assert response.status_code == 409 and response.json()["error_code"] == "TDAH_UNDO_REFUSED"
+    revoke(client, auth, mission_id, second["id"])
+    with pytest.raises(tdah_tools.TdahError) as refused:
+        agent("tdah_write_mission_document", mission_id=mission_id, content="Madame, Monsieur")
+    assert refused.value.code == "TDAH_NOT_AUTHORISED"
+    assert not [a for a in agent("tdah_get_mission", mission_id=mission_id)["mission"]["authorisations"] if a["valid"]]
+
+
+def test_a_missing_authorisation_is_a_403(client, auth, agent, monkeypatch):
+    """Spec §6: TDAH_NOT_AUTHORISED maps to 403, here when the app's action is run by a non-person actor."""
+    monkeypatch.setattr(tdah_tools, "tools_for", lambda actor: tdah_tools.TdahTools(
+        tdah_tools.default_tools().store, actor="agent"))
+    _, mission_id = new_mission(agent)
+    response = grant(client, auth, mission_id)
+    assert response.status_code == 403 and response.json()["error_code"] == "TDAH_NOT_AUTHORISED"
+
+
+# ── Confirmation beyond limits (T-23): only the app confirms or rejects ──────
+
+def propose(agent, reason="Envoyer dépasse mes limites"):
+    project = agent("tdah_upsert_project", title="Lettre", kind="digital")["id"]
+    mission = agent("tdah_create_mission", project_id=project, goal="Rédiger")["id"]
+    try:
+        agent("tdah_propose_action", mission_id=mission, tool="tdah_create_item",
+              arguments={"kind": "task", "title": "Envoyer"}, reason=reason)
+    except tdah_tools.TdahError as error:
+        return mission, error.payload["confirmation_id"]
+    raise AssertionError("the proposal was not frozen")
+
+
+def test_the_app_lists_the_open_pending_actions(client, auth, agent):
+    mission, confirmation = propose(agent)
+    [pending] = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert pending["id"] == confirmation and pending["mission_id"] == mission
+    assert pending["tool"] == "tdah_create_item" and pending["arguments"]["title"] == "Envoyer"
+    assert pending["reason"] == "Envoyer dépasse mes limites" and pending["created_at"]
+
+
+def test_the_person_confirms_once_with_a_receipt(client, auth, agent):
+    _, confirmation = propose(agent)
+    response = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert response.status_code == 200 and response.json()["change_group_id"]
+    assert [i["title"] for i in agent("tdah_list_items")["items"]] == ["Envoyer"]
+    again = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert again.status_code == 404 and again.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert client.get("/api/tdah/pending", headers=auth).json()["pending"] == []
+    assert len(agent("tdah_list_items")["items"]) == 1
+
+
+def test_a_rejected_action_can_no_longer_be_confirmed(client, auth, agent):
+    _, confirmation = propose(agent)
+    response = client.post(f"/api/tdah/pending/{confirmation}/reject", headers=auth)
+    assert response.status_code == 200 and response.json() == {"rejected": confirmation}
+    for path in (f"/api/tdah/pending/{confirmation}/reject", f"/api/tdah/confirmations/{confirmation}"):
+        refused = client.post(path, headers=auth)
+        assert refused.status_code == 404 and refused.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert agent("tdah_list_items")["items"] == []
+
+
+def test_confirming_for_a_verified_mission_is_refused(client, auth, agent):
+    mission, confirmation = propose(agent)
+    tdah_tools.default_tools().store.apply("user", [tdah_tools.Op.update("mission", mission, {"result_verified": 1})])
+    refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert refused.status_code == 400 and refused.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_pending_routes_need_the_app_token(client, auth, agent):
+    _, confirmation = propose(agent)
+    for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+        assert client.get("/api/tdah/pending", headers=headers).status_code == 401
+        assert client.post(f"/api/tdah/confirmations/{confirmation}", headers=headers).status_code == 401
+        assert client.post(f"/api/tdah/pending/{confirmation}/reject", headers=headers).status_code == 401
+    assert agent("tdah_list_items")["items"] == []
+    assert len(client.get("/api/tdah/pending", headers=auth).json()["pending"]) == 1
+
+
+def test_the_pending_list_names_the_item_the_person_confirms(client, auth, agent):
+    mission, _ = propose(agent)
+    item = agent("tdah_create_item", kind="task", title="Appeler le bailleur")["id"]
+    try:
+        agent("tdah_propose_action", mission_id=mission, tool="tdah_update_item",
+              arguments={"id": item, "state": "abandoned", "state_reason": "Plus utile"}, reason="Abandonner ?")
+    except tdah_tools.TdahError:
+        pass
+    agent("tdah_update_item", id=item, title="Appeler la propriétaire")
+    created, updated = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert created["item_title"] == "Envoyer" and updated["item_title"] == "Appeler la propriétaire"

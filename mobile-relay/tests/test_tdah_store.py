@@ -286,3 +286,242 @@ def test_the_app_token_is_stored_as_a_hash_and_a_new_one_revokes_the_old(store):
         assert first not in {row[0] for row in conn.execute("SELECT token_hash FROM app_token")}
     second = store.issue_app_token()
     assert store.verify_app_token(second) and not store.verify_app_token(first)
+
+
+# ── Projects (T-20, spec §4 project) ─────────────────────────────────────────
+
+def _project(store, **kw):
+    group = store.apply("agent", [Op.insert("project", {"title": "Bureau", "kind": "real_world", **kw})])
+    return store.changes(group)[0]["entity_id"]
+
+
+def test_project_and_its_steps_are_tables(store):
+    assert {"project", "project_step"} <= store.tables()
+
+
+def test_project_defaults_to_exploring_with_an_empty_sheet(store):
+    project = store.get("project", _project(store, kind="idea"))
+    assert project["state"] == "exploring"
+    assert all(project[f] == "" for f in ("outcome", "limits", "interest", "benefits", "constraints", "unknowns",
+                                          "first_action"))
+
+
+def test_project_kind_and_state_are_closed_lists(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _project(store, kind="hobby")
+    with pytest.raises(sqlite3.IntegrityError):
+        _project(store, state="paused")
+    for state in ("exploring", "planned", "delegated", "done", "abandoned"):
+        _project(store, state=state)
+
+
+def test_steps_belong_to_an_existing_project_in_order(store):
+    project_id = _project(store)
+    store.apply("agent", [Op.insert("project_step", {"project_id": project_id, "position": 1, "title": "Vider"}),
+                          Op.insert("project_step", {"project_id": project_id, "position": 0, "title": "Mesurer"})])
+    assert [s["title"] for s in store.steps(project_id)] == ["Mesurer", "Vider"]
+    assert store.steps(project_id)[0]["state"] == "todo"
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("project_step", {"project_id": "nope", "position": 0, "title": "x"})])
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("project_step", {"project_id": project_id, "position": 2, "title": "x",
+                                                         "state": "running"})])
+
+
+def test_a_project_is_never_deleted_by_a_write(store):
+    project_id = _project(store)
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("project", project_id)])
+
+
+def test_a_project_with_its_steps_is_undone_as_one_group(store):
+    group = store.apply("agent", [Op.insert("project", {"title": "Bureau", "kind": "real_world"}, ref="p"),
+                                  Op.insert("project_step", {"project_id": Op.ref("p"), "position": 0,
+                                                             "title": "Mesurer"})])
+    store.undo(group, "user")
+    assert store.count("project") == 0 and store.count("project_step") == 0
+
+
+def test_opening_a_file_made_before_projects_adds_them_and_keeps_its_data(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    start = tdah_store._SCHEMA.index("CREATE TABLE IF NOT EXISTS project (")
+    end = tdah_store._SCHEMA.index("CREATE TABLE IF NOT EXISTS change_log")
+    old = sqlite3.connect(path)
+    old.executescript(tdah_store._SCHEMA[:start] + tdah_store._SCHEMA[end:])
+    old.execute("INSERT INTO item (id, kind, title, source, created_at, updated_at)"
+                " VALUES ('i1', 'task', 'Appeler le garage', 'user', '2026-12-01', '2026-12-01')")
+    old.commit()
+    old.close()
+    store = TdahStore(path)
+    assert {"project", "project_step"} <= store.tables()
+    assert store.get("item", "i1")["title"] == "Appeler le garage"
+    _project(store)
+    assert store.count("project") == 1
+
+
+# ── Missions and authorisations (T-21, spec §4 mission, authorisation) ───────
+
+def _mission(store, project_id=None, **kw):
+    project_id = project_id or _project(store, kind="digital")
+    group = store.apply("agent", [Op.insert("mission", {"project_id": project_id, "goal": "Lettre au bailleur", **kw})])
+    return store.changes(group)[0]["entity_id"]
+
+
+def test_mission_and_authorisation_are_tables(store):
+    assert {"mission", "authorisation"} <= store.tables()
+
+
+def test_a_mission_starts_waiting_for_a_decision_unverified(store):
+    mission = store.get("mission", _mission(store))
+    assert mission["status"] == "needs_decision" and mission["result_verified"] == 0 and mission["result"] is None
+
+
+def test_mission_status_is_a_closed_list_and_belongs_to_a_project(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _mission(store, status="paused")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("mission", {"project_id": "nope", "goal": "x"})])
+    for status in ("todo", "running", "needs_decision", "blocked", "done", "failed"):
+        _mission(store, status=status)
+
+
+def test_a_mission_is_never_deleted_by_a_write(store):
+    mission_id = _mission(store)
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("mission", mission_id)])
+
+
+def test_an_authorisation_names_one_capability_of_the_list(store):
+    mission_id = _mission(store)
+    for capability in ("document.write", "items.write", "calendar.read", "calendar.write"):
+        store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": capability,
+                                                         "granted_at": "2026-12-16T09:00:00+00:00"})])
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": "web.post",
+                                                         "granted_at": "2026-12-16T09:00:00+00:00"})])
+    assert store.rows("authorisation", mission_id=mission_id)[0]["scope"] == "{}"
+
+
+def test_only_the_person_grants_or_revokes_an_authorisation(store):
+    mission_id = _mission(store)
+    grant = {"mission_id": mission_id, "capability": "document.write", "granted_at": "2026-12-16T09:00:00+00:00"}
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.insert("authorisation", grant)])
+    group = store.apply("user", [Op.insert("authorisation", grant)])
+    authorisation_id = store.changes(group)[0]["entity_id"]
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.update("authorisation", authorisation_id, {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+    with pytest.raises(UndoRefused):
+        store.undo(group, "agent")
+    assert store.count("authorisation") == 1
+
+
+def test_only_the_person_marks_a_result_verified(store):
+    mission_id = _mission(store)
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.update("mission", mission_id, {"result_verified": 1})])
+    with pytest.raises(PermissionError):
+        _mission(store, result_verified=1)
+    verified = store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert store.get("mission", mission_id)["result_verified"] == 1
+    with pytest.raises(UndoRefused):
+        store.undo(verified, "agent")
+    store.undo(verified, "user")
+    assert store.get("mission", mission_id)["result_verified"] == 0
+
+
+def test_a_mission_has_at_most_one_document_never_deleted(store):
+    mission_id = _mission(store)
+    group = store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "Brouillon"})])
+    document_id = store.changes(group)[0]["entity_id"]
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "Autre"})])
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("mission_document", document_id)])
+
+
+# ── Pending actions (T-23, spec §5.2): frozen, confirmed once by the person ──
+
+def _propose(store, mission_id, reason="Hors limites : écrire au bailleur"):
+    return store.propose_action("agent", mission_id, "tdah_create_item",
+                                {"kind": "task", "title": "Envoyer", "mission_id": mission_id}, reason)
+
+
+def test_a_proposal_freezes_the_action_and_puts_the_mission_waiting_in_one_logged_change(store):
+    mission_id = _mission(store, status="running")
+    pending_id = _propose(store, mission_id)
+    [pending] = store.pending_actions()
+    assert pending["id"] == pending_id and pending["mission_id"] == mission_id
+    assert pending["tool"] == "tdah_create_item" and pending["arguments"]["title"] == "Envoyer"
+    assert pending["reason"] == "Hors limites : écrire au bailleur" and pending["status"] == "open"
+    assert pending["created_at"] == "2026-12-13T09:00:00.000000+00:00"
+    mission = store.get("mission", mission_id)
+    assert (mission["status"], mission["status_reason"]) == ("needs_decision", "Hors limites : écrire au bailleur")
+    assert store.count("item") == 0
+    [entry] = store.changes(store.change_groups()[0]["change_group_id"])
+    assert entry["entity"] == "mission" and entry["actor"] == "agent"
+
+
+def test_a_pending_action_is_not_an_undoable_entity(store):
+    assert "pending_action" in store.tables() and "pending_action" not in tdah_store.ENTITIES
+
+
+def test_a_pending_action_is_claimed_once_inside_the_write(store):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    assert store.open_pending_action(pending_id)["tool"] == "tdah_create_item"
+    store.apply("agent", [Op.insert("item", {"kind": "task", "title": "Envoyer", "source": "agent"})],
+                store.claim_pending_action(pending_id))
+    assert store.open_pending_action(pending_id) is None
+    with pytest.raises(LookupError):
+        store.apply("agent", [Op.insert("item", {"kind": "task", "title": "Encore", "source": "agent"})],
+                    store.claim_pending_action(pending_id))
+    assert store.count("item") == 1
+    assert store.pending_actions() == []
+    [done] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert done["status"] == "confirmed" and done["decided_at"]
+
+
+def test_a_failed_write_leaves_the_pending_action_open(store):
+    pending_id = _propose(store, _mission(store))
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("item", {"kind": "nope", "title": "x", "source": "agent"})],
+                    store.claim_pending_action(pending_id))
+    assert store.open_pending_action(pending_id) is not None
+
+
+def test_a_rejected_pending_action_can_no_longer_be_confirmed(store):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    assert store.reject_pending_action(pending_id)
+    assert not store.reject_pending_action(pending_id) and not store.reject_pending_action("nope")
+    assert store.open_pending_action(pending_id) is None
+    with pytest.raises(LookupError):
+        store.apply("agent", [], store.claim_pending_action(pending_id))
+    [rejected] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert rejected["status"] == "rejected"
+
+
+def test_a_pending_action_expires_after_7_days(store, clock):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    clock.now += timedelta(days=6, hours=23)
+    assert store.open_pending_action(pending_id) is not None
+    clock.now += timedelta(hours=1)
+    assert store.open_pending_action(pending_id) is None and store.pending_actions() == []
+    assert not store.reject_pending_action(pending_id)
+    [expired] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert expired["status"] == "expired"
+
+
+def test_a_proposal_waiting_for_the_person_cannot_be_undone(store, clock):
+    mission_id = _mission(store)
+    _propose(store, mission_id)
+    group = store.change_groups()[0]["change_group_id"]
+    for actor in ("agent", "user"):
+        with pytest.raises(UndoRefused):
+            store.undo(group, actor)
+    assert store.get("mission", mission_id)["status_reason"] == "Hors limites : écrire au bailleur"
+    clock.now += timedelta(days=8)
+    store.undo(group, "agent")
+    assert store.get("mission", mission_id)["status_reason"] is None
