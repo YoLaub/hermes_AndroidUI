@@ -438,3 +438,90 @@ def test_a_mission_has_at_most_one_document_never_deleted(store):
         store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "Autre"})])
     with pytest.raises(ValueError):
         store.apply("user", [Op.delete("mission_document", document_id)])
+
+
+# ── Pending actions (T-23, spec §5.2): frozen, confirmed once by the person ──
+
+def _propose(store, mission_id, reason="Hors limites : écrire au bailleur"):
+    return store.propose_action("agent", mission_id, "tdah_create_item",
+                                {"kind": "task", "title": "Envoyer", "mission_id": mission_id}, reason)
+
+
+def test_a_proposal_freezes_the_action_and_puts_the_mission_waiting_in_one_logged_change(store):
+    mission_id = _mission(store, status="running")
+    pending_id = _propose(store, mission_id)
+    [pending] = store.pending_actions()
+    assert pending["id"] == pending_id and pending["mission_id"] == mission_id
+    assert pending["tool"] == "tdah_create_item" and pending["arguments"]["title"] == "Envoyer"
+    assert pending["reason"] == "Hors limites : écrire au bailleur" and pending["status"] == "open"
+    assert pending["created_at"] == "2026-12-13T09:00:00.000000+00:00"
+    mission = store.get("mission", mission_id)
+    assert (mission["status"], mission["status_reason"]) == ("needs_decision", "Hors limites : écrire au bailleur")
+    assert store.count("item") == 0
+    [entry] = store.changes(store.change_groups()[0]["change_group_id"])
+    assert entry["entity"] == "mission" and entry["actor"] == "agent"
+
+
+def test_a_pending_action_is_not_an_undoable_entity(store):
+    assert "pending_action" in store.tables() and "pending_action" not in tdah_store.ENTITIES
+
+
+def test_a_pending_action_is_claimed_once_inside_the_write(store):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    assert store.open_pending_action(pending_id)["tool"] == "tdah_create_item"
+    store.apply("agent", [Op.insert("item", {"kind": "task", "title": "Envoyer", "source": "agent"})],
+                store.claim_pending_action(pending_id))
+    assert store.open_pending_action(pending_id) is None
+    with pytest.raises(LookupError):
+        store.apply("agent", [Op.insert("item", {"kind": "task", "title": "Encore", "source": "agent"})],
+                    store.claim_pending_action(pending_id))
+    assert store.count("item") == 1
+    assert store.pending_actions() == []
+    [done] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert done["status"] == "confirmed" and done["decided_at"]
+
+
+def test_a_failed_write_leaves_the_pending_action_open(store):
+    pending_id = _propose(store, _mission(store))
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("item", {"kind": "nope", "title": "x", "source": "agent"})],
+                    store.claim_pending_action(pending_id))
+    assert store.open_pending_action(pending_id) is not None
+
+
+def test_a_rejected_pending_action_can_no_longer_be_confirmed(store):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    assert store.reject_pending_action(pending_id)
+    assert not store.reject_pending_action(pending_id) and not store.reject_pending_action("nope")
+    assert store.open_pending_action(pending_id) is None
+    with pytest.raises(LookupError):
+        store.apply("agent", [], store.claim_pending_action(pending_id))
+    [rejected] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert rejected["status"] == "rejected"
+
+
+def test_a_pending_action_expires_after_7_days(store, clock):
+    mission_id = _mission(store)
+    pending_id = _propose(store, mission_id)
+    clock.now += timedelta(days=6, hours=23)
+    assert store.open_pending_action(pending_id) is not None
+    clock.now += timedelta(hours=1)
+    assert store.open_pending_action(pending_id) is None and store.pending_actions() == []
+    assert not store.reject_pending_action(pending_id)
+    [expired] = store.pending_actions(mission_id=mission_id, open_only=False)
+    assert expired["status"] == "expired"
+
+
+def test_a_proposal_waiting_for_the_person_cannot_be_undone(store, clock):
+    mission_id = _mission(store)
+    _propose(store, mission_id)
+    group = store.change_groups()[0]["change_group_id"]
+    for actor in ("agent", "user"):
+        with pytest.raises(UndoRefused):
+            store.undo(group, actor)
+    assert store.get("mission", mission_id)["status_reason"] == "Hors limites : écrire au bailleur"
+    clock.now += timedelta(days=8)
+    store.undo(group, "agent")
+    assert store.get("mission", mission_id)["status_reason"] is None

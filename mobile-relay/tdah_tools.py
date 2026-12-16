@@ -15,7 +15,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
-from tdah_store import PERSON, Op, TdahStore, UndoRefused
+from tdah_store import CONFIRMED_REASON, EXPIRED_REASON, PERSON, Op, TdahStore, UndoRefused
 
 TDAH_PROFILE = "tdah"
 ACTOR = "agent"
@@ -250,7 +250,8 @@ class ReportMissionStatus(Args):
 
 
 class GetMission(Args):
-    """One mission with its authorisations (which capability, valid or revoked)."""
+    """One mission with its authorisations (which capability, valid or revoked), its document, and the actions you
+    proposed with the person's decision (open, confirmed, rejected, or expired after 7 days)."""
     mission_id: str = Field(**ID)
 
 
@@ -266,6 +267,33 @@ class WriteMissionDocument(Args):
         if not value.strip():
             raise ValueError("the document is empty")
         return value
+
+
+MISSION_WRITES = ("tdah_create_item", "tdah_update_item", "tdah_write_mission_document")
+
+
+class ProposeAction(Args):
+    """Propose a mission write that goes beyond the mission's limits, instead of doing it: give the tool
+    (tdah_create_item, tdah_update_item or tdah_write_mission_document) and its arguments, checked now as the tool
+    would, and a short reason worded as the question for the person. Nothing is written: the relay freezes the action,
+    sets the mission needs_decision and answers TDAH_VALIDATION_REQUIRED with a confirmation_id. Only the person
+    confirms or rejects it, in the app; you cannot. tdah_get_mission then shows what they decided."""
+    mission_id: str = Field(**ID)
+    tool: Literal[MISSION_WRITES]  # type: ignore[valid-type]
+    arguments: dict
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def _real_reason(cls, value):
+        if not value.strip():
+            raise ValueError("give a real reason")
+        return value
+
+
+class Confirm(Args):
+    """The person's confirmation of a frozen action, from the TDAH app only: runs it once, exactly as frozen."""
+    confirmation_id: str = Field(**ID)
 
 
 class Undo(Args):
@@ -329,6 +357,7 @@ MODELS = {
     "tdah_report_mission_status": ReportMissionStatus,
     "tdah_get_mission": GetMission,
     "tdah_write_mission_document": WriteMissionDocument,
+    "tdah_propose_action": ProposeAction,
 }
 
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
@@ -337,6 +366,7 @@ APP_MODELS = {
     "app_grant_authorisation": GrantAuthorisation,
     "app_revoke_authorisation": RevokeAuthorisation,
     "app_verify_result": VerifyResult,
+    "app_confirm": Confirm,
 }
 
 
@@ -391,12 +421,14 @@ class TdahTools:
             "tdah_report_mission_status": self._report_mission_status,
             "tdah_get_mission": self._get_mission,
             "tdah_write_mission_document": self._write_mission_document,
+            "tdah_propose_action": self._propose_action,
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
             "app_grant_authorisation": self._grant_authorisation,
             "app_revoke_authorisation": self._revoke_authorisation,
             "app_verify_result": self._verify_result,
+            "app_confirm": self._confirm,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -487,6 +519,11 @@ class TdahTools:
                 raise PermissionError(f"mission {mission_id}: the {capability} authorisation was revoked meanwhile")
         return guard
 
+    def _checked(self, mission_id: Optional[str], capability: str) -> Optional[Callable]:
+        """The capability check before a mission write, and the guard that repeats it inside the write."""
+        self._authorise(mission_id, capability)
+        return self._still_authorised(mission_id, capability)
+
     def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
         group = self.store.apply(self.actor, ops, guard)
         changes = self.store.changes(group)
@@ -517,11 +554,10 @@ class TdahTools:
         return self._write([Op.update("capture", args.id, {"status": args.status})], f"capture {args.status}")
 
     def _create_item(self, args: CreateItem) -> dict:
-        self._authorise(args.mission_id, "items.write")
+        guard = self._checked(args.mission_id, "items.write")
         self._require("capture", args.capture_id)
         values = {**_bools_as_ints(args.model_dump(exclude_none=True, exclude={"mission_id"})), "source": self.actor}
-        return self._write([Op.insert("item", values)], f"{args.kind} created",
-                           self._still_authorised(args.mission_id, "items.write"))
+        return self._write([Op.insert("item", values)], f"{args.kind} created", guard)
 
     def _update_item(self, args: UpdateItem) -> dict:
         # The agent always explains a postpone or an abandon; for the person the reason is optional (decided 2026-12-12).
@@ -529,11 +565,10 @@ class TdahTools:
             raise TdahError("INVALID_ARGUMENTS", f"give a short state_reason when the item is {args.state}")
         if args.state == "delegated" and not (args.delegated_to or "").strip():
             raise TdahError("INVALID_ARGUMENTS", "say who takes it in delegated_to when the item is delegated")
-        self._authorise(args.mission_id, "items.write")
+        guard = self._checked(args.mission_id, "items.write")
         self._require("item", args.id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
-        return self._write([Op.update("item", args.id, values)], "item updated",
-                           self._still_authorised(args.mission_id, "items.write"))
+        return self._write([Op.update("item", args.id, values)], "item updated", guard)
 
     def _group_items(self, args: GroupItems) -> dict:
         for item_id in args.item_ids:
@@ -616,22 +651,67 @@ class TdahTools:
             raise LookupError(f"mission {args.mission_id} not found")
         if current["result_verified"]:
             raise TdahError("INVALID_ARGUMENTS", "the person verified this result: the mission is closed")
-        missing = current["status_reason"] or ""
-        if current["status"] == "blocked" and missing.startswith(_MISSING):
-            capability = missing[len(_MISSING):]
-            if not self._valid_authorisations(args.mission_id, capability):
-                message = f"this mission is blocked until the person grants {capability}: tell them, do not report over it"
-                raise TdahError("TDAH_NOT_AUTHORISED", message,
-                                {"message": message, "mission_id": args.mission_id, "capability": capability})
+        self._refuse_over_missing_block(current)
         if args.status == "running" and not self._valid_authorisations(args.mission_id):
             message = "the person has granted nothing to this mission yet: it cannot run"
             raise TdahError("TDAH_NOT_AUTHORISED", message, {"message": message, "mission_id": args.mission_id})
         values = {"status": args.status, "status_reason": args.reason, "result": args.result}
         return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
 
+    def _refuse_over_missing_block(self, mission: dict) -> None:
+        """A mission blocked for a missing capability stays so until the person grants it: the refusal stays on its
+        card."""
+        missing = mission["status_reason"] or ""
+        if mission["status"] == "blocked" and missing.startswith(_MISSING):
+            capability = missing[len(_MISSING):]
+            if not self._valid_authorisations(mission["id"], capability):
+                message = f"this mission is blocked until the person grants {capability}: tell them, do not report over it"
+                raise TdahError("TDAH_NOT_AUTHORISED", message,
+                                {"message": message, "mission_id": mission["id"], "capability": capability})
+
+    def _propose_action(self, args: ProposeAction) -> dict:
+        mission = self.store.get("mission", args.mission_id)
+        if mission is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        if mission["result_verified"]:
+            raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
+        if args.arguments.get("mission_id", args.mission_id) != args.mission_id:
+            raise TdahError("INVALID_ARGUMENTS", "the action's mission_id must be the proposal's")
+        self._refuse_over_missing_block(mission)
+        arguments = {**args.arguments, "mission_id": args.mission_id}
+        try:  # the real tool's own checks, stopped before it writes
+            _Frozen(self, args.mission_id, _dry_run).run(args.tool, arguments)
+        except _DryRun:
+            pass
+        else:
+            raise AssertionError(f"{args.tool} wrote without going through its mission check")
+        confirmation_id = self.store.propose_action(self.actor, args.mission_id, args.tool, arguments, args.reason)
+        next_step = ("Nothing was written. The person confirms or rejects it in the TDAH app; you cannot confirm it "
+                     "yourself. tdah_get_mission shows their decision.")
+        raise TdahError("TDAH_VALIDATION_REQUIRED", f"{args.reason} {next_step}",
+                        {"confirmation_id": confirmation_id, "mission_id": args.mission_id, "tool": args.tool,
+                         "question": args.reason, "next": next_step})
+
+    def _confirm(self, args: Confirm) -> dict:
+        """Runs the frozen action once, under its author (the agent, as Budget runs a confirmed write under hermes):
+        the person's confirmation stands in for the capability check of this one action and grants nothing."""
+        pending = self.store.open_pending_action(args.confirmation_id)
+        if pending is None:
+            raise LookupError("confirmation unknown, already used, rejected or expired")
+        claim = self.store.claim_pending_action(args.confirmation_id)
+
+        def guard(conn) -> None:
+            row = conn.execute("SELECT result_verified FROM mission WHERE id = ?", (pending["mission_id"],)).fetchone()
+            if row is None or row["result_verified"]:
+                raise TdahError("INVALID_ARGUMENTS", "the person verified this mission's result: it acts for nothing more")
+            claim(conn)
+        mission_ops = self.store.after_decision(pending, "running", CONFIRMED_REASON)
+        receipt = _Frozen(self, pending["mission_id"], guard, actor=pending["actor"],
+                          extra_ops=mission_ops).run(pending["tool"], pending["arguments"])
+        return {**receipt, "confirmation_id": args.confirmation_id}
+
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
-        self._authorise(args.mission_id, "document.write")
-        guard = self._still_authorised(args.mission_id, "document.write")
+        guard = self._checked(args.mission_id, "document.write")
         [current] = self.store.rows("mission_document", mission_id=args.mission_id) or [None]
         if current is None:
             try:
@@ -779,14 +859,16 @@ class TdahTools:
 
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [_authorisation_view(row) for row in self.store.rows("authorisation", mission_id=mission["id"])]
-        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
+        shown = {**mission, "status_reason": EXPIRED_REASON} if self.store.question_expired(mission) else mission
+        return {**shown, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
 
     def _get_mission(self, args: GetMission) -> dict:
         found = self.store.get("mission", args.mission_id)
         if found is None:
             raise LookupError(f"mission {args.mission_id} not found")
         [document] = self.store.rows("mission_document", mission_id=found["id"]) or [None]
-        return {"mission": {**self._mission_view(found), "document": document}}
+        pending = self.store.pending_actions(mission_id=found["id"], open_only=False)
+        return {"mission": {**self._mission_view(found), "document": document, "pending_actions": pending}}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
@@ -806,6 +888,35 @@ class _MissionChanged(Exception):
 
 def _authorisation_view(row: dict) -> dict:
     return {**row, "valid": row["revoked_at"] is None}
+
+
+class _DryRun(Exception):
+    """Stops a write inside its transaction once every check passed: nothing is written."""
+
+
+def _dry_run(conn) -> None:
+    raise _DryRun()
+
+
+class _Frozen(TdahTools):
+    """Runs one mission write with `guard` in place of the capability check: for a proposal, a dry run; for the
+    person's confirmation, the claim of that one frozen action. Only for the given mission."""
+
+    def __init__(self, tools: TdahTools, mission_id: str, guard: Callable, actor: str = ACTOR,
+                 extra_ops: Optional[list] = None):
+        super().__init__(tools.store, actor=actor, photos=tools.photos)
+        self._mission_id = mission_id
+        self._guard = guard
+        self._extra_ops = extra_ops or []
+
+    def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
+        """The frozen write, with the mission's new state in the same change group."""
+        return super()._write(ops + self._extra_ops, summary, guard)
+
+    def _checked(self, mission_id: Optional[str], capability: str) -> Optional[Callable]:
+        if mission_id != self._mission_id:
+            raise TdahError("INVALID_ARGUMENTS", "the action's mission_id must be the proposal's")
+        return self._guard
 
 
 _instances: dict[str, TdahTools] = {}

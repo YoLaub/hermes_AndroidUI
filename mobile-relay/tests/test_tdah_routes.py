@@ -505,3 +505,75 @@ def test_a_missing_authorisation_is_a_403(client, auth, agent, monkeypatch):
     _, mission_id = new_mission(agent)
     response = grant(client, auth, mission_id)
     assert response.status_code == 403 and response.json()["error_code"] == "TDAH_NOT_AUTHORISED"
+
+
+# ── Confirmation beyond limits (T-23): only the app confirms or rejects ──────
+
+def propose(agent, reason="Envoyer dépasse mes limites"):
+    project = agent("tdah_upsert_project", title="Lettre", kind="digital")["id"]
+    mission = agent("tdah_create_mission", project_id=project, goal="Rédiger")["id"]
+    try:
+        agent("tdah_propose_action", mission_id=mission, tool="tdah_create_item",
+              arguments={"kind": "task", "title": "Envoyer"}, reason=reason)
+    except tdah_tools.TdahError as error:
+        return mission, error.payload["confirmation_id"]
+    raise AssertionError("the proposal was not frozen")
+
+
+def test_the_app_lists_the_open_pending_actions(client, auth, agent):
+    mission, confirmation = propose(agent)
+    [pending] = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert pending["id"] == confirmation and pending["mission_id"] == mission
+    assert pending["tool"] == "tdah_create_item" and pending["arguments"]["title"] == "Envoyer"
+    assert pending["reason"] == "Envoyer dépasse mes limites" and pending["created_at"]
+
+
+def test_the_person_confirms_once_with_a_receipt(client, auth, agent):
+    _, confirmation = propose(agent)
+    response = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert response.status_code == 200 and response.json()["change_group_id"]
+    assert [i["title"] for i in agent("tdah_list_items")["items"]] == ["Envoyer"]
+    again = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert again.status_code == 404 and again.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert client.get("/api/tdah/pending", headers=auth).json()["pending"] == []
+    assert len(agent("tdah_list_items")["items"]) == 1
+
+
+def test_a_rejected_action_can_no_longer_be_confirmed(client, auth, agent):
+    _, confirmation = propose(agent)
+    response = client.post(f"/api/tdah/pending/{confirmation}/reject", headers=auth)
+    assert response.status_code == 200 and response.json() == {"rejected": confirmation}
+    for path in (f"/api/tdah/pending/{confirmation}/reject", f"/api/tdah/confirmations/{confirmation}"):
+        refused = client.post(path, headers=auth)
+        assert refused.status_code == 404 and refused.json()["error_code"] == "TDAH_NOT_FOUND"
+    assert agent("tdah_list_items")["items"] == []
+
+
+def test_confirming_for_a_verified_mission_is_refused(client, auth, agent):
+    mission, confirmation = propose(agent)
+    tdah_tools.default_tools().store.apply("user", [tdah_tools.Op.update("mission", mission, {"result_verified": 1})])
+    refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
+    assert refused.status_code == 400 and refused.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_pending_routes_need_the_app_token(client, auth, agent):
+    _, confirmation = propose(agent)
+    for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+        assert client.get("/api/tdah/pending", headers=headers).status_code == 401
+        assert client.post(f"/api/tdah/confirmations/{confirmation}", headers=headers).status_code == 401
+        assert client.post(f"/api/tdah/pending/{confirmation}/reject", headers=headers).status_code == 401
+    assert agent("tdah_list_items")["items"] == []
+    assert len(client.get("/api/tdah/pending", headers=auth).json()["pending"]) == 1
+
+
+def test_the_pending_list_names_the_item_the_person_confirms(client, auth, agent):
+    mission, _ = propose(agent)
+    item = agent("tdah_create_item", kind="task", title="Appeler le bailleur")["id"]
+    try:
+        agent("tdah_propose_action", mission_id=mission, tool="tdah_update_item",
+              arguments={"id": item, "state": "abandoned", "state_reason": "Plus utile"}, reason="Abandonner ?")
+    except tdah_tools.TdahError:
+        pass
+    agent("tdah_update_item", id=item, title="Appeler la propriétaire")
+    created, updated = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert created["item_title"] == "Envoyer" and updated["item_title"] == "Appeler la propriétaire"

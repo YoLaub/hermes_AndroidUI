@@ -1,6 +1,7 @@
 """The TDAH agent's tools (SPEC-tdah-hermes §5.1): direct undoable writes with a receipt, honest errors, and only
 the `tdah` profile may use them."""
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -38,7 +39,8 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_group_items", "tdah_set_next_action", "tdah_list_captures", "tdah_list_items",
                      "tdah_get_next_action", "tdah_undo", "tdah_add_capture_with_items", "tdah_list_groups",
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
-                     "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document"}
+                     "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document",
+                     "tdah_propose_action"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -815,3 +817,210 @@ def test_a_verification_checks_the_result_again_inside_the_write(tools, monkeypa
         person.run_app("app_verify_result", {"mission_id": mission_id, "verified": True})
     assert caught.value.code == "INVALID_ARGUMENTS"
     assert mission(tools, mission_id)["result_verified"] is False
+
+
+# ── Confirmation beyond limits (T-23, spec §5.2) ─────────────────────────────
+
+BEYOND = "Envoyer la lettre dépasse mes limites : je te demande"
+
+
+def propose(tools, mission_id, /, tool="tdah_create_item", reason=BEYOND, arguments=None):
+    return error_of(tools, "tdah_propose_action", mission_id=mission_id, tool=tool,
+                    arguments=arguments or {"kind": "task", "title": "Envoyer la lettre"}, reason=reason)
+
+
+def test_a_proposal_writes_nothing_and_waits_for_the_persons_confirmation(tools):
+    mission_id = new_mission(tools)["id"]
+    refused = propose(tools, mission_id)
+    assert refused.code == "TDAH_VALIDATION_REQUIRED"
+    assert refused.payload["confirmation_id"] and refused.payload["question"] == BEYOND
+    assert refused.payload["mission_id"] == mission_id and refused.payload["tool"] == "tdah_create_item"
+    assert call(tools, "tdah_list_items")["items"] == []
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", BEYOND)
+    [pending] = tools.store.pending_actions()
+    assert pending["id"] == refused.payload["confirmation_id"]
+    assert pending["arguments"] == {"kind": "task", "title": "Envoyer la lettre", "mission_id": mission_id}
+
+
+def test_a_proposal_needs_no_authorisation_and_widens_none(tools):
+    mission_id = new_mission(tools)["id"]
+    assert propose(tools, mission_id, tool="tdah_write_mission_document",
+                   arguments={"content": "Madame, Monsieur"}).code \
+        == "TDAH_VALIDATION_REQUIRED"
+    assert mission(tools, mission_id)["authorisations"] == []
+    assert tools.store.count("mission_document") == 0
+
+
+def test_a_proposal_is_checked_like_the_real_write(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    for tool, arguments in [("tdah_create_item", {"kind": "task"}),
+                            ("tdah_create_item", {"kind": "task", "title": "x", "due_at": "jeudi"}),
+                            ("tdah_update_item", {"id": item_id, "state": "abandoned"}),
+                            ("tdah_write_mission_document", {"content": "   "}),
+                            ("tdah_create_item", {"kind": "task", "title": "x", "mission_id": "another"}),
+                            ("tdah_undo", {"change_group_id": "x"}),
+                            ("tdah_upsert_project", {"title": "x", "kind": "idea"})]:
+        refused = propose(tools, mission_id, tool=tool, arguments=arguments)
+        assert refused.code == "INVALID_ARGUMENTS", (tool, arguments)
+    assert propose(tools, mission_id, tool="tdah_update_item", arguments={"id": "nope", "title": "x"}).code == "TDAH_NOT_FOUND"
+    assert propose(tools, mission_id, reason="  ").code == "INVALID_ARGUMENTS"
+    assert tools.store.pending_actions(open_only=False) == []
+    assert mission(tools, mission_id)["status"] == "needs_decision" and mission(tools, mission_id)["status_reason"] is None
+
+
+def test_a_proposal_for_an_unknown_or_verified_mission_is_refused(tools):
+    assert propose(tools, "nope").code == "TDAH_NOT_FOUND"
+    mission_id = new_mission(tools)["id"]
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert propose(tools, mission_id).code == "INVALID_ARGUMENTS"
+    assert tools.store.pending_actions(open_only=False) == []
+
+
+def test_a_proposal_does_not_clear_a_block_for_a_missing_authorisation(tools):
+    mission_id = new_mission(tools)["id"]
+    error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
+    assert propose(tools, mission_id).code == "TDAH_NOT_AUTHORISED"
+    assert mission(tools, mission_id)["status"] == "blocked" and tools.store.pending_actions() == []
+
+
+def app(tools):
+    return TdahTools(tools.store, actor="user", photos=tools.photos)
+
+
+def confirm(tools, confirmation_id):
+    return app(tools).run_app("app_confirm", {"confirmation_id": confirmation_id})
+
+
+def refused_confirm(tools, confirmation_id):
+    with pytest.raises(TdahError) as caught:
+        confirm(tools, confirmation_id)
+    return caught.value
+
+
+def test_the_persons_confirmation_runs_the_frozen_action_once_as_one_undoable_change(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    receipt = confirm(tools, confirmation_id)
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["title"] == "Envoyer la lettre" and receipt["id"] == item["id"]
+    [change] = [c for c in tools.store.changes(receipt["change_group_id"]) if c["entity"] == "item"]
+    assert change["actor"] == "agent" and item["source"] == "agent"
+    assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert tools.store.count("item") == 1 and tools.store.pending_actions() == []
+    tools.store.undo(receipt["change_group_id"], "user")
+    assert tools.store.count("item") == 0
+
+
+def test_a_confirmation_stands_for_that_one_action_and_grants_nothing(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id, tool="tdah_write_mission_document",
+                              arguments={"content": "Madame, Monsieur"}).payload["confirmation_id"]
+    confirm(tools, confirmation_id)
+    assert mission(tools, mission_id)["document"]["content"] == "Madame, Monsieur"
+    assert tools.store.count("authorisation") == 0
+    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id, content="Autre").code \
+        == "TDAH_NOT_AUTHORISED"
+
+
+def test_a_frozen_update_runs_with_its_frozen_arguments(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    confirmation_id = propose(tools, mission_id, tool="tdah_update_item", arguments={
+        "id": item_id, "state": "abandoned", "state_reason": "Plus utile"}).payload["confirmation_id"]
+    confirm(tools, confirmation_id)
+    found = tools.store.get("item", item_id)
+    assert (found["state"], found["state_reason"]) == ("abandoned", "Plus utile")
+
+
+def test_a_rejected_or_unknown_action_is_never_confirmed(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    assert tools.store.reject_pending_action(confirmation_id)
+    assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert refused_confirm(tools, "nope").code == "TDAH_NOT_FOUND"
+    assert tools.store.count("item") == 0
+
+
+def test_a_confirmation_is_refused_once_the_mission_was_verified(tools):
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert refused_confirm(tools, confirmation_id).code == "INVALID_ARGUMENTS"
+    assert tools.store.count("item") == 0
+
+
+def test_the_agent_can_neither_see_nor_run_the_confirmation(tools):
+    from tdah_tools import APP_MODELS
+    mission_id = new_mission(tools)["id"]
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    assert "app_confirm" in APP_MODELS
+    assert not {"app_confirm", "tdah_confirm"} & {tool["name"] for tool in TOOLS}
+    for name in ("app_confirm", "tdah_confirm"):
+        assert error_of(tools, name, confirmation_id=confirmation_id).code == "INVALID_ARGUMENTS"
+    with pytest.raises(TdahError) as caught:
+        tools.run_app("app_confirm", {"confirmation_id": confirmation_id})
+    assert caught.value.code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.count("item") == 0 and tools.store.open_pending_action(confirmation_id)
+
+
+def test_the_mission_shows_its_pending_actions_and_the_persons_decision(tools):
+    mission_id = new_mission(tools)["id"]
+    first = propose(tools, mission_id).payload["confirmation_id"]
+    second = propose(tools, mission_id, reason="Autre question").payload["confirmation_id"]
+    shown = mission(tools, mission_id)["pending_actions"]
+    assert [(p["id"], p["status"], p["reason"]) for p in shown] == [(first, "open", BEYOND),
+                                                                   (second, "open", "Autre question")]
+    assert shown[0]["tool"] == "tdah_create_item" and shown[0]["arguments"]["title"] == "Envoyer la lettre"
+    confirm(tools, first)
+    tools.store.reject_pending_action(second)
+    assert [p["status"] for p in mission(tools, mission_id)["pending_actions"]] == ["confirmed", "rejected"]
+    assert mission(tools, new_mission(tools)["id"])["pending_actions"] == []
+
+
+# ── The mission tells the truth after the person's decision (decided 2026-12-16) ──
+
+def test_a_confirmation_sets_the_mission_running_in_the_same_change(tools):
+    mission_id = new_mission(tools)["id"]
+    receipt = confirm(tools, propose(tools, mission_id).payload["confirmation_id"])
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("running", "Action confirmée")
+    assert {c["entity"] for c in tools.store.changes(receipt["change_group_id"])} == {"item", "mission"}
+    tools.store.undo(receipt["change_group_id"], "user")
+    assert (mission(tools, mission_id)["status"], mission(tools, mission_id)["status_reason"]) == ("needs_decision",
+                                                                                                  BEYOND)
+
+
+def test_a_rejection_puts_the_mission_back_to_the_agent_in_a_logged_change(tools):
+    mission_id = new_mission(tools)["id"]
+    assert tools.store.reject_pending_action(propose(tools, mission_id).payload["confirmation_id"])
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Action refusée")
+    [group] = [g for g in tools.store.change_groups() if g["actor"] == "user"]
+    assert group["counts"] == {"mission": {"update": 1}}
+
+
+def test_a_decision_does_not_overwrite_a_newer_report(tools):
+    mission_id = new_mission(tools)["id"]
+    first = propose(tools, mission_id).payload["confirmation_id"]
+    second = propose(tools, mission_id, reason="Autre question").payload["confirmation_id"]
+    confirm(tools, first)
+    assert mission(tools, mission_id)["status_reason"] == "Autre question"
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Plus récent")
+    tools.store.reject_pending_action(second)
+    assert mission(tools, mission_id)["status_reason"] == "Plus récent"
+
+
+def test_an_expired_question_no_longer_shows_on_the_mission(tmp_path):
+    now = [datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)]
+    tools = TdahTools(TdahStore(str(tmp_path / "tdah.db"), clock=lambda: now[0]))
+    mission_id = new_mission(tools)["id"]
+    propose(tools, mission_id)
+    now[0] += timedelta(days=8)
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Proposition expirée")
+    assert projects(tools)[0]["missions"][0]["status_reason"] == "Proposition expirée"
+    assert tools.store.get("mission", mission_id)["status_reason"] == BEYOND
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="needs_decision", reason="Nouveau")
+    assert mission(tools, mission_id)["status_reason"] == "Nouveau"

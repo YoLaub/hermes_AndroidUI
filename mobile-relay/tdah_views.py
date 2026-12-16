@@ -22,3 +22,18 @@ def home(store: TdahStore) -> dict:
         "deadlines": dated[:HOME_DEADLINES],
         "uncertain_deadlines": [i for i in open_items if i["due_uncertain"]],
     }
+
+
+def pending(store: TdahStore) -> list:
+    """The open pending actions, each with the title of the item it touches, so the person sees what they confirm:
+    the title a frozen creation will give, the item's current title for a frozen update, None for a document."""
+    found = []
+    for action in store.pending_actions():
+        arguments, title = action["arguments"], None
+        if action["tool"] == "tdah_create_item":
+            title = arguments.get("title")
+        elif action["tool"] == "tdah_update_item":
+            item = store.get("item", arguments.get("id", ""))
+            title = item["title"] if item else None
+        found.append({**action, "item_title": title})
+    return found
