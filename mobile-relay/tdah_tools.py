@@ -17,6 +17,7 @@ from typing import Callable, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
 from tdah_store import (
+    CALENDAR_CANCELLED_REASON,
     CALENDAR_CLAIMED_REASON,
     CALENDAR_CREATED_REASON,
     CALENDAR_FAILED_REASON,
@@ -379,6 +380,11 @@ class CalendarOutcome(Args):
         return self
 
 
+class CalendarCancelled(Args):
+    """The person cancelled an appointment the phone created, and the phone deleted it from the calendar."""
+    confirmation_id: str = Field(**ID)
+
+
 class Confirm(Args):
     """The person's confirmation of a frozen action, from the TDAH app only: runs it once, exactly as frozen."""
     confirmation_id: str = Field(**ID)
@@ -457,6 +463,7 @@ APP_MODELS = {
     "app_verify_result": VerifyResult,
     "app_confirm": Confirm,
     "app_calendar_outcome": CalendarOutcome,
+    "app_calendar_cancelled": CalendarCancelled,
 }
 
 
@@ -521,6 +528,7 @@ class TdahTools:
             "app_verify_result": self._verify_result,
             "app_confirm": self._confirm,
             "app_calendar_outcome": self._calendar_outcome,
+            "app_calendar_cancelled": self._calendar_cancelled,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -843,6 +851,11 @@ class TdahTools:
             "unknown": ("needs_decision", CALENDAR_UNKNOWN_REASON),
         }[args.outcome]
         return self._calendar_report(pending, args.outcome, None, status, reason)
+
+    def _calendar_cancelled(self, args: CalendarCancelled) -> dict:
+        pending = self._calendar_pending(args.confirmation_id)
+        return self._calendar_report(pending, "cancelled", "created", "needs_decision",
+                                     f"{CALENDAR_CANCELLED_REASON}{pending['arguments']['title']}")
 
     def _calendar_pending(self, confirmation_id: str) -> dict:
         pending = self.store.get_pending_action(confirmation_id)

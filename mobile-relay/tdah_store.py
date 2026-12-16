@@ -31,6 +31,7 @@ CALENDAR_CLAIMED_REASON = "Rendez-vous en cours de création"
 CALENDAR_CREATED_REASON = "Rendez-vous créé : "
 CALENDAR_FAILED_REASON = "Le rendez-vous n'a pas pu être créé"
 CALENDAR_UNKNOWN_REASON = "Je ne sais pas si le rendez-vous a été créé : vérifie ton calendrier"
+CALENDAR_CANCELLED_REASON = "Rendez-vous annulé : "
 PENDING_TTL = timedelta(days=7)  # decided 2026-12-16: the person may answer days later (Budget keeps 30 minutes)
 
 _SCHEMA = """

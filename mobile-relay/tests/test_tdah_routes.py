@@ -672,3 +672,18 @@ def test_an_outcome_route_refuses_a_bad_body_or_an_unclaimed_proposal(client, au
         assert refused.status_code == 400 and refused.json()["error_code"] == "INVALID_ARGUMENTS"
     for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
         assert client.post(path, headers=headers, json={"outcome": "created"}).status_code == 401
+
+
+def test_the_phone_reports_a_cancelled_appointment_after_creating_it(client, auth, agent):
+    mission, confirmation = claim_event(client, auth, agent)
+    path = f"/api/tdah/calendar/{confirmation}/cancelled"
+    early = client.post(path, headers=auth)
+    assert early.status_code == 404 and early.json()["error_code"] == "TDAH_NOT_FOUND"
+    client.post(f"/api/tdah/calendar/{confirmation}/outcome", headers=auth, json={"outcome": "created"})
+    response = client.post(path, headers=auth)
+    assert response.status_code == 200 and response.json()["outcome"] == "cancelled"
+    found = agent("tdah_get_mission", mission_id=mission)["mission"]
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Rendez-vous annulé : Dentiste")
+    assert client.post(path, headers=auth).status_code == 404
+    for headers in ({}, ADMIN, {"Authorization": "Bearer tdah-test"}):
+        assert client.post(path, headers=headers).status_code == 401

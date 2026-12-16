@@ -160,6 +160,11 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         """The phone reports what happened to a confirmed appointment it tried to write (issue #73)."""
         return run_app(authorize(request), "app_calendar_outcome", {**body, "confirmation_id": confirmation_id})
 
+    @router.post("/calendar/{confirmation_id}/cancelled")
+    def calendar_cancelled(request: Request, confirmation_id: str):
+        """The person cancelled an appointment the phone created, and the phone deleted it."""
+        return run_app(authorize(request), "app_calendar_cancelled", {"confirmation_id": confirmation_id})
+
     @router.post("/pending/{confirmation_id}/reject")
     def reject(request: Request, confirmation_id: str):
         if not authorize(request).store.reject_pending_action(confirmation_id):

@@ -322,3 +322,45 @@ def test_an_outcome_leaves_a_verified_mission_as_it_is(tools):
     found = mission(tools, mission_id)
     assert found["status_reason"] == "Rendez-vous en cours de création" and found["pending_actions"][0]["outcome"] \
         == "created"
+
+
+# ── The person cancels an appointment the phone created ──────────────────────
+
+def cancel(tools, confirmation_id):
+    return app(tools).run_app("app_calendar_cancelled", {"confirmation_id": confirmation_id})
+
+
+def refused_cancel(tools, confirmation_id):
+    with pytest.raises(TdahError) as caught:
+        cancel(tools, confirmation_id)
+    return caught.value
+
+
+def test_a_created_appointment_is_cancelled_once(tools):
+    mission_id, confirmation_id, _ = claimed(tools)
+    report(tools, confirmation_id, "created")
+    receipt = cancel(tools, confirmation_id)
+    assert receipt["outcome"] == "cancelled" and receipt["confirmation_id"] == confirmation_id
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("needs_decision", "Rendez-vous annulé : Dentiste")
+    assert found["pending_actions"][0]["outcome"] == "cancelled"
+    assert [(c["entity"], c["actor"]) for c in tools.store.changes(receipt["change_group_id"])] == [("mission", "user")]
+    assert refused_cancel(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+
+
+@pytest.mark.parametrize("before", [None, "failed", "unknown"])
+def test_only_a_created_appointment_can_be_cancelled(tools, before):
+    mission_id, confirmation_id, _ = claimed(tools)
+    if before:
+        report(tools, confirmation_id, before)
+    assert refused_cancel(tools, confirmation_id).code == "TDAH_NOT_FOUND"
+    assert mission(tools, mission_id)["pending_actions"][0]["outcome"] == before
+
+
+def test_the_agent_cannot_cancel(tools):
+    _, confirmation_id, _ = claimed(tools)
+    report(tools, confirmation_id, "created")
+    with pytest.raises(TdahError) as caught:
+        tools.run_app("app_calendar_cancelled", {"confirmation_id": confirmation_id})
+    assert caught.value.code == "TDAH_NOT_AUTHORISED"
+    assert "app_calendar_cancelled" not in {tool["name"] for tool in TOOLS}
