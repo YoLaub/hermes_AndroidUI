@@ -21,6 +21,7 @@ TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
 
 ACTORS = ("user", "agent")
 CHANGE_LOG_RETENTION = timedelta(days=90)
+PENDING_TTL = timedelta(minutes=30)  # as Budget's confirmations
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS capture (
@@ -145,6 +146,19 @@ CREATE TABLE IF NOT EXISTS change_log (
 CREATE INDEX IF NOT EXISTS idx_change_log_group ON change_log (change_group_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS idx_change_log_created ON change_log (created_at);
+CREATE TABLE IF NOT EXISTS pending_action (
+    id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES mission(id),
+    tool TEXT NOT NULL,
+    actor TEXT NOT NULL CHECK (actor IN ('user', 'agent')),
+    arguments TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'confirmed', 'rejected')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -421,6 +435,69 @@ class TdahStore:
                 "UPDATE change_log SET undone_at = ?, undone_by = ? WHERE change_group_id = ?",
                 (self._now(), actor, change_group_id),
             )
+
+    # ── Pending actions (spec §5.2): outside change_log, like Budget's confirmations ──
+
+    def propose_action(self, actor: str, mission_id: str, tool: str, arguments: dict, reason: str) -> str:
+        """Freezes a mission write the agent says is beyond the limits and sets the mission needs_decision with the
+        reason, in one transaction; returns the pending action's id. It can be confirmed once within 30 minutes."""
+        pending_id = uuid.uuid4().hex
+        now = self._clock()
+
+        def freeze(conn) -> None:
+            conn.execute("INSERT INTO pending_action (id, mission_id, tool, actor, arguments, reason, created_at,"
+                         " expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (pending_id, mission_id, tool, actor, _dump(arguments), reason, _iso(now),
+                          _iso(now + PENDING_TTL)))
+        self.apply(actor, [Op.update("mission", mission_id, {"status": "needs_decision", "status_reason": reason})],
+                   freeze)
+        return pending_id
+
+    def open_pending_action(self, pending_id: str) -> Optional[dict]:
+        """The frozen action if it is still open and not expired, else None."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_action WHERE id = ? AND status = 'open' AND expires_at > ?",
+                               (pending_id, self._now())).fetchone()
+        return self._decode_pending(row) if row else None
+
+    def pending_actions(self, mission_id: Optional[str] = None, open_only: bool = True) -> list:
+        """Pending actions oldest first, open (unexpired) ones only by default; status is open, confirmed, rejected
+        or expired."""
+        clauses, params = [], []
+        if mission_id is not None:
+            clauses.append("mission_id = ?")
+            params.append(mission_id)
+        if open_only:
+            clauses.append("status = 'open' AND expires_at > ?")
+            params.append(self._now())
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(f"SELECT * FROM pending_action{where} ORDER BY created_at, id", params).fetchall()
+        return [self._decode_pending(row) for row in rows]
+
+    def reject_pending_action(self, pending_id: str) -> bool:
+        """Closes a pending action without running it. False if it is unknown, already decided or expired."""
+        now = self._now()
+        with self._connect() as conn:
+            return conn.execute("UPDATE pending_action SET status = 'rejected', decided_at = ? WHERE id = ?"
+                                " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount == 1
+
+    def claim_pending_action(self, pending_id: str) -> Callable:
+        """A guard for `apply`: marks the pending action confirmed inside the write's transaction, so it runs once;
+        raises LookupError (nothing written) if it is unknown, already decided or expired."""
+        def claim(conn) -> None:
+            now = self._now()
+            if conn.execute("UPDATE pending_action SET status = 'confirmed', decided_at = ? WHERE id = ?"
+                            " AND status = 'open' AND expires_at > ?", (now, pending_id, now)).rowcount != 1:
+                raise LookupError("confirmation unknown, already used, rejected or expired")
+        return claim
+
+    def _decode_pending(self, row: sqlite3.Row) -> dict:
+        pending = dict(row)
+        pending["arguments"] = _load(pending["arguments"])
+        if pending["status"] == "open" and pending["expires_at"] <= self._now():
+            pending["status"] = "expired"
+        return pending
 
     def purge_change_log(self) -> int:
         """Deletes change_log entries older than 90 days; their groups can no longer be undone."""
