@@ -163,6 +163,8 @@ Proposal for v1, reusing the Budget confirmation mechanism:
 
 Limit crossed, unplanned major decision, uncontrolled risk, missing access, or being blocked: the agent stops, sets the mission `needs_decision` or `blocked` with a reason, and asks in the chat.
 
+Built 2026-12-16 (#79): `hermes-profiles/tdah/SOUL.md` teaches the framing (outcome and limits agreed before a mission), the `mission_id` on every mission write, `tdah_propose_action` beyond the limits, these stop-and-ask cases, and an honest status (nothing runs between the person's messages; only the person verifies). `tests/test_tdah_soul.py` checks that the profile names only tools the relay offers and names the mission tools. Copying it to the server's `tdah` profile is a production change, done with the person's approval.
+
 ### 5.4 Calendar (Decided)
 
 `CalendarWriter` currently requires a confirmation on the phone. It stays so until the independent authorisation check is designed and verified. Calendar security and autonomy are not demonstrated.
