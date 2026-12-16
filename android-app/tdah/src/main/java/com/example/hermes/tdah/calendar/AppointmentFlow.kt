@@ -53,6 +53,11 @@ class AppointmentFlow(
         const val NO_CALENDAR = "Aucun calendrier modifiable sur ce téléphone"
         const val INSERT_REFUSED = "Le calendrier du téléphone a refusé le rendez-vous"
         const val STOPPED = "L’application s’est arrêtée avant d’écrire le rendez-vous"
+        const val CHANGED = "Le rendez-vous a changé dans ton calendrier : je n’y touche pas."
+        const val GONE = "Le rendez-vous n’est plus dans ton calendrier : je n’y touche pas."
+        const val UNREAD = "Je n’arrive pas à lire ton calendrier : je n’y touche pas."
+        const val NOT_HERE = "Ce rendez-vous n’a pas été créé par ce téléphone : je n’y touche pas."
+        const val DELETE_REFUSED = "Le calendrier n’a pas supprimé le rendez-vous : rien n’a changé."
         private const val PAST = "Ce rendez-vous est déjà passé"
         private const val UNREADABLE = "La date du rendez-vous est illisible"
         private const val NOT_HEARD = "Le relais n’a pas encore répondu : l’agent le saura plus tard."
@@ -85,6 +90,33 @@ class AppointmentFlow(
             Stage.Deleted -> if (tell(id) { relay.cancelled(id) }) memory.forget(id)
             Stage.Reported -> Unit
         }
+    }
+
+    /**
+     * « Annuler » on an appointment this phone created and reported: deleted only if the calendar still holds it as
+     * written (title, start, end); changed or gone, it is left alone and the relay is not told it was cancelled.
+     */
+    suspend fun cancel(id: String): Answer = lock.withLock {
+        val record = memory.all()[id]?.takeIf { it.stage == Stage.Reported && it.eventId != null }
+            ?: return@withLock Answer.Told(NOT_HERE)
+        val eventId = record.eventId!!
+        if (!calendar.hasPermission()) return@withLock Answer.NeedsPermission
+        val held = try {
+            calendar.readEvent(eventId) ?: return@withLock Answer.Told(GONE)
+        } catch (e: RuntimeException) {
+            return@withLock Answer.Told(UNREAD)
+        }
+        if (held.title != record.title || held.startMs != record.startMs || held.endMs != record.endMs) {
+            return@withLock Answer.Told(CHANGED)
+        }
+        val deleted = try { calendar.delete(eventId) } catch (e: RuntimeException) { 0 }
+        if (deleted < 1) return@withLock Answer.Told(DELETE_REFUSED)
+        memory.put(id, record.copy(stage = Stage.Deleted))
+        val receipt = "Rendez-vous annulé — ${record.title}"
+        if (tell(id) { relay.cancelled(id) }) {
+            memory.forget(id)
+            Answer.Told(receipt)
+        } else Answer.Told("$receipt. $NOT_HEARD")
     }
 
     private suspend fun validateNow(id: String, shown: CalendarEvent?): Answer {

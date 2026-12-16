@@ -256,4 +256,77 @@ class AppointmentFlowTest {
         flow.recover()
         assertTrue(log.none { it.startsWith("insert") || it.startsWith("delete") || it.startsWith("read") })
     }
+
+    // ── Annuler: only what this phone created, only if unchanged ─────────────
+
+    private val reported = written.copy(stage = Stage.Reported)
+    private fun facts(title: String? = "Contrôle technique", start: Long = 1000, end: Long = 2000) =
+        EventFacts(title, start, end, "Garage", "Perso", calendarWritable = true, calendarVisible = true,
+            recurring = false, hasAttendees = false, allDay = false)
+
+    @Test
+    fun anUnchangedAppointmentIsDeletedThenReportedThenForgotten() = runTest {
+        memory.records["c1"] = reported
+        calendar.held = facts()
+        val answer = flow.cancel("c1")
+        assertEquals(listOf("read 42", "delete 42", "save c1 Deleted", "relay cancelled c1", "forget c1"), log)
+        assertEquals(AppointmentFlow.Answer.Told("Rendez-vous annulé — Contrôle technique"), answer)
+    }
+
+    @Test
+    fun anAppointmentChangedInTheCalendarIsLeftAlone() = runTest {
+        memory.records["c1"] = reported
+        for (changed in listOf(facts(title = "Contrôle technique + vidange"), facts(start = 500), facts(end = 3000))) {
+            log.clear()
+            calendar.held = changed
+            assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.CHANGED), flow.cancel("c1"))
+            assertEquals(listOf("read 42"), log)
+        }
+        assertEquals(reported, memory.records["c1"])
+    }
+
+    @Test
+    fun anAppointmentGoneFromTheCalendarIsNotReportedCancelled() = runTest {
+        memory.records["c1"] = reported
+        calendar.held = null
+        assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.GONE), flow.cancel("c1"))
+        assertEquals(listOf("read 42"), log)
+    }
+
+    @Test
+    fun onlyAnAppointmentThisPhoneCreatedAndReportedCanBeCancelled() = runTest {
+        assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.NOT_HERE), flow.cancel("c1"))
+        memory.records["c1"] = written
+        assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.NOT_HERE), flow.cancel("c1"))
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test
+    fun cancellingAsksAndroidsPermissionFirst() = runTest {
+        memory.records["c1"] = reported
+        calendar.permission = false
+        assertEquals(AppointmentFlow.Answer.NeedsPermission, flow.cancel("c1"))
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test
+    fun aDeleteTheCalendarRefusesIsNotReported() = runTest {
+        memory.records["c1"] = reported
+        calendar.held = facts()
+        calendar.deleted = 0
+        assertEquals(AppointmentFlow.Answer.Told(AppointmentFlow.DELETE_REFUSED), flow.cancel("c1"))
+        assertEquals(listOf("read 42", "delete 42"), log)
+        assertEquals(reported, memory.records["c1"])
+    }
+
+    @Test
+    fun aCancelTheRelayCannotHearYetIsKeptToTellLater() = runTest {
+        memory.records["c1"] = reported
+        calendar.held = facts()
+        relay.cancelError = IOException("down")
+        val answer = flow.cancel("c1")
+        assertEquals(Stage.Deleted, memory.records["c1"]!!.stage)
+        assertEquals(AppointmentFlow.Answer.Told("Rendez-vous annulé — Contrôle technique. " +
+            "Le relais n’a pas encore répondu : l’agent le saura plus tard."), answer)
+    }
 }
