@@ -487,6 +487,11 @@ class TdahTools:
                 raise PermissionError(f"mission {mission_id}: the {capability} authorisation was revoked meanwhile")
         return guard
 
+    def _checked(self, mission_id: Optional[str], capability: str) -> Optional[Callable]:
+        """The capability check before a mission write, and the guard that repeats it inside the write."""
+        self._authorise(mission_id, capability)
+        return self._still_authorised(mission_id, capability)
+
     def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
         group = self.store.apply(self.actor, ops, guard)
         changes = self.store.changes(group)
@@ -517,11 +522,10 @@ class TdahTools:
         return self._write([Op.update("capture", args.id, {"status": args.status})], f"capture {args.status}")
 
     def _create_item(self, args: CreateItem) -> dict:
-        self._authorise(args.mission_id, "items.write")
+        guard = self._checked(args.mission_id, "items.write")
         self._require("capture", args.capture_id)
         values = {**_bools_as_ints(args.model_dump(exclude_none=True, exclude={"mission_id"})), "source": self.actor}
-        return self._write([Op.insert("item", values)], f"{args.kind} created",
-                           self._still_authorised(args.mission_id, "items.write"))
+        return self._write([Op.insert("item", values)], f"{args.kind} created", guard)
 
     def _update_item(self, args: UpdateItem) -> dict:
         # The agent always explains a postpone or an abandon; for the person the reason is optional (decided 2026-12-12).
@@ -529,11 +533,10 @@ class TdahTools:
             raise TdahError("INVALID_ARGUMENTS", f"give a short state_reason when the item is {args.state}")
         if args.state == "delegated" and not (args.delegated_to or "").strip():
             raise TdahError("INVALID_ARGUMENTS", "say who takes it in delegated_to when the item is delegated")
-        self._authorise(args.mission_id, "items.write")
+        guard = self._checked(args.mission_id, "items.write")
         self._require("item", args.id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
-        return self._write([Op.update("item", args.id, values)], "item updated",
-                           self._still_authorised(args.mission_id, "items.write"))
+        return self._write([Op.update("item", args.id, values)], "item updated", guard)
 
     def _group_items(self, args: GroupItems) -> dict:
         for item_id in args.item_ids:
@@ -630,8 +633,7 @@ class TdahTools:
         return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
 
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
-        self._authorise(args.mission_id, "document.write")
-        guard = self._still_authorised(args.mission_id, "document.write")
+        guard = self._checked(args.mission_id, "document.write")
         [current] = self.store.rows("mission_document", mission_id=args.mission_id) or [None]
         if current is None:
             try:
