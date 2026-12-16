@@ -86,6 +86,10 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     def mission(request: Request, mission_id: str):
         return run(authorize(request), "tdah_get_mission", {"mission_id": mission_id})
 
+    @router.post("/missions/{mission_id}/authorisations")
+    def grant(request: Request, mission_id: str, body: JsonObject):
+        return run_app(authorize(request), "app_grant_authorisation", {**body, "mission_id": mission_id})
+
     @router.post("/items/{item_id}/state")
     def set_state(request: Request, item_id: str, body: JsonObject):
         tools = authorize(request)

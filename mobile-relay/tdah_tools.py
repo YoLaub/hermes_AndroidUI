@@ -7,6 +7,7 @@ or marks a result verified: those are the person's, in the app. A write made for
 checked here, not by the agent: without a valid authorisation for its capability nothing is written, the answer is
 TDAH_NOT_AUTHORISED and the mission is blocked (spec §5.2).
 """
+import json
 import os
 import re
 import sqlite3
@@ -272,6 +273,24 @@ class Undo(Args):
     change_group_id: str = Field(**ID)
 
 
+Capability = Literal["document.write", "items.write", "calendar.read", "calendar.write"]
+_GRANTED = "Autorisation accordée : "
+
+
+class GrantAuthorisation(Args):
+    """The person grants a mission one capability, with an optional scope (a JSON object)."""
+    mission_id: str = Field(**ID)
+    capability: Capability
+    scope: dict = Field(default_factory=dict)
+
+    @field_validator("scope")
+    @classmethod
+    def _small_scope(cls, value):
+        if len(json.dumps(value)) > 2000:
+            raise ValueError("scope is limited to 2000 characters of JSON")
+        return value
+
+
 class GetProject(Args):
     """One project, shaped as in tdah_list_projects."""
     project_id: str = Field(**ID)
@@ -301,6 +320,7 @@ MODELS = {
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
 APP_MODELS = {
     "app_get_project": GetProject,
+    "app_grant_authorisation": GrantAuthorisation,
 }
 
 
@@ -358,6 +378,7 @@ class TdahTools:
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
+            "app_grant_authorisation": self._grant_authorisation,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -604,6 +625,32 @@ class TdahTools:
         return self._write([Op.update("mission_document", current["id"], {"content": args.content})],
                            "mission document written", guard)
 
+    def _grant_authorisation(self, args: GrantAuthorisation) -> dict:
+        """Grants one capability; a capability already validly granted is answered with its row, not granted twice.
+        A mission blocked for lacking exactly this capability goes back to needs_decision, in the same change group,
+        so the agent can report again (spec §5.2)."""
+        mission = self.store.get("mission", args.mission_id)
+        if mission is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        values = {"mission_id": args.mission_id, "capability": args.capability,
+                  "scope": json.dumps(args.scope, ensure_ascii=False, sort_keys=True), "granted_at": self.store._now()}
+        ops = [Op.insert("authorisation", values)]
+        if (mission["status"], mission["status_reason"]) == ("blocked", f"{_MISSING}{args.capability}"):
+            ops.append(Op.update("mission", args.mission_id, {"status": "needs_decision",
+                                                              "status_reason": f"{_GRANTED}{args.capability}"}))
+
+        def not_granted_yet(conn) -> None:
+            if conn.execute("SELECT 1 FROM authorisation WHERE mission_id = ? AND capability = ?"
+                            " AND revoked_at IS NULL LIMIT 1", (args.mission_id, args.capability)).fetchone():
+                raise _AlreadyGranted()
+        try:
+            receipt = self._write(ops, "authorisation granted", not_granted_yet)
+        except _AlreadyGranted:
+            existing = self._valid_authorisations(args.mission_id, args.capability)[0]
+            return {"change_group_id": None, "rows": 0, "summary": "already granted", "id": existing["id"],
+                    "authorisation": _authorisation_view(existing)}
+        return {**receipt, "authorisation": _authorisation_view(self.store.get("authorisation", receipt["id"]))}
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
         if self.actor == ACTOR:
@@ -660,8 +707,7 @@ class TdahTools:
                                 {"message": message, "mission_id": mission_id, "capability": "document.write"})
 
     def _mission_view(self, mission: dict) -> dict:
-        authorisations = [{**row, "valid": row["revoked_at"] is None}
-                          for row in self.store.rows("authorisation", mission_id=mission["id"])]
+        authorisations = [_authorisation_view(row) for row in self.store.rows("authorisation", mission_id=mission["id"])]
         return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
 
     def _get_mission(self, args: GetMission) -> dict:
@@ -677,6 +723,14 @@ class TdahTools:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
         return {"next_action": {**current, "item": item}}
+
+
+class _AlreadyGranted(Exception):
+    """A valid row for this mission and capability exists: the grant writes nothing."""
+
+
+def _authorisation_view(row: dict) -> dict:
+    return {**row, "valid": row["revoked_at"] is None}
 
 
 _instances: dict[str, TdahTools] = {}
