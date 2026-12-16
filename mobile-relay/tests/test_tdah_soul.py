@@ -39,3 +39,13 @@ def test_the_mission_id_rule_names_the_tools_that_take_it():
 
 def test_a_proposal_answer_is_named_so_it_is_not_taken_for_a_failure():
     assert "TDAH_VALIDATION_REQUIRED" in _paragraph_with("tdah_propose_action")
+
+
+def test_the_profile_teaches_the_calendar_tool_and_its_honest_outcome():
+    rule = _paragraph_with("tdah_propose_calendar_event")
+    assert "TDAH_VALIDATION_REQUIRED" in rule and "tdah_get_mission" in rule
+    assert "« écrire dans ton calendrier »" in rule  # the authorisation it needs, in plain words
+
+
+def test_the_profile_no_longer_says_the_calendar_has_no_tool():
+    assert "have no tool yet" not in SOUL
