@@ -222,4 +222,138 @@ class TdahApiTest {
         assertEquals("La lettre est écrite", mission.result)
         assertTrue(mission.resultVerified)
     }
+
+    // ── Project / mission detail (issue #76) ──────────────────────────────────
+
+    /** The relay's tdah_get_mission shape: authorisations each valid or not, the document, every pending action. */
+    private val missionJson = """{"mission":{"id":"m1","project_id":"p1","goal":"Rédiger la lettre",
+        "limits":"Brouillon seulement","status":"needs_decision","status_reason":"Envoyer dépasse mes limites",
+        "result":null,"result_verified":false,"created_at":"t","updated_at":"t",
+        "authorisations":[{"id":"a1","mission_id":"m1","capability":"document.write","scope":"{}",
+          "granted_at":"t","revoked_at":"t2","created_at":"t","updated_at":"t","valid":false}],
+        "document":{"id":"d1","mission_id":"m1","content":"# Lettre\n\nMadame, Monsieur,","created_at":"t",
+          "updated_at":"t"},
+        "pending_actions":[{"id":"c1","mission_id":"m1","tool":"tdah_create_item","actor":"agent",
+          "arguments":{"mission_id":"m1","kind":"task","title":"Envoyer"},"reason":"Envoyer dépasse mes limites",
+          "status":"open","created_at":"t","expires_at":"2026-12-23T10:00:00+00:00","decided_at":null,
+          "change_group_id":"g0"},
+          {"id":"c0","mission_id":"m1","tool":"tdah_write_mission_document","actor":"agent","arguments":{},
+          "reason":"Réécrire","status":"expired","created_at":"t","expires_at":"t","decided_at":null,
+          "change_group_id":"g9"}]}}"""
+
+    @Test
+    fun aMissionIsReadWithItsDocumentAndItsPendingActions() = runTest {
+        relay.reply = 200 to missionJson
+        val mission = api.mission("m1")
+        assertEquals("GET /api/tdah/missions/m1", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals("Rédiger la lettre", mission.goal)
+        assertEquals(false, mission.authorisations.single().valid)
+        assertEquals("# Lettre\n\nMadame, Monsieur,", mission.document!!.content)
+        assertEquals(listOf("c1" to "open", "c0" to "expired"), mission.pendingActions.map { it.id to it.status })
+        assertEquals("tdah_create_item", mission.pendingActions[0].tool)
+        assertEquals("Envoyer dépasse mes limites", mission.pendingActions[0].reason)
+        assertEquals("Envoyer", mission.pendingActions[0].proposedTitle)
+    }
+
+    @Test
+    fun aMissionWithoutDocumentHasNone() = runTest {
+        relay.reply = 200 to """{"mission":{"id":"m1","goal":"G","status":"todo","authorisations":[],
+            "document":null,"pending_actions":[]}}"""
+        assertNull(api.mission("m1").document)
+    }
+
+    @Test
+    fun aProjectIsReadAlone() = runTest {
+        relay.reply = 200 to """{"project":{"id":"p1","title":"Lettre","kind":"digital","state":"delegated",
+            "outcome":"Une lettre","limits":"Pas d envoi","steps":[],"steps_total":0,"steps_done":0,
+            "missions":[{"id":"m1","project_id":"p1","goal":"Rédiger","status":"running","authorisations":[],
+            "has_document":false}]}}"""
+        val project = api.project("p1")
+        assertEquals("GET /api/tdah/projects/p1", relay.seen.single().first)
+        assertEquals("Une lettre", project.outcome)
+        assertEquals("Rédiger", project.missions.single().goal)
+    }
+
+    @Test
+    fun grantingSendsTheCapabilityAndReadsTheReceipt() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g1","rows":2,"summary":"authorisation granted","id":"a2",
+            "authorisation":{"id":"a2","mission_id":"m1","capability":"items.write","scope":"{}","granted_at":"t",
+            "revoked_at":null,"valid":true}}"""
+        val receipt = api.grant("m1", "items.write")
+        val (call, auth, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/missions/m1/authorisations", call)
+        assertEquals("Bearer tok", auth)
+        assertEquals("""{"capability":"items.write"}""", body)
+        assertEquals("g1", receipt.changeGroupId)
+    }
+
+    @Test
+    fun grantingWhatIsAlreadyGrantedHasNoChangeToUndo() = runTest {
+        relay.reply = 200 to """{"change_group_id":null,"rows":0,"summary":"already granted","id":"a2",
+            "authorisation":{"id":"a2","capability":"items.write","valid":true}}"""
+        assertNull(api.grant("m1", "items.write").changeGroupId)
+    }
+
+    @Test
+    fun revokingDeletesTheAuthorisationById() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g2","rows":1,"summary":"authorisation revoked","id":"a1",
+            "authorisation":{"id":"a1","capability":"document.write","revoked_at":"t","valid":false}}"""
+        assertEquals("g2", api.revoke("m1", "a1").changeGroupId)
+        assertEquals("DELETE /api/tdah/missions/m1/authorisations/a1", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+    }
+
+    @Test
+    fun verifyingSendsOnlyVerified() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g3","rows":1,"summary":"result verified","id":"m1"}"""
+        assertEquals("g3", api.verify("m1", true).changeGroupId)
+        val (call, _, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/missions/m1/verify", call)
+        assertEquals("""{"verified":true}""", body)
+        api.verify("m1", false)
+        assertEquals("""{"verified":false}""", relay.seen.last().third)
+    }
+
+    @Test
+    fun theOpenPendingActionsAreListedWithTheirItemTitle() = runTest {
+        relay.reply = 200 to """{"pending":[{"id":"c1","mission_id":"m1","tool":"tdah_update_item","actor":"agent",
+            "arguments":{"id":"i1","state":"done","mission_id":"m1"},"reason":"Fermer la tâche","status":"open",
+            "created_at":"t","expires_at":"t2","decided_at":null,"change_group_id":"g0","item_title":"Garage"}]}"""
+        val pending = api.pending().single()
+        assertEquals("GET /api/tdah/pending", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals("m1", pending.missionId)
+        assertEquals("Garage", pending.itemTitle)
+        assertEquals("Fermer la tâche", pending.reason)
+    }
+
+    @Test
+    fun confirmingRunsTheFrozenActionAndGivesItsReceipt() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g4","rows":2,"summary":"item created","id":"i9",
+            "confirmation_id":"c1"}"""
+        assertEquals("g4", api.confirm("c1").changeGroupId)
+        assertEquals("POST /api/tdah/confirmations/c1", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+    }
+
+    @Test
+    fun rejectingClosesThePendingAction() = runTest {
+        relay.reply = 200 to """{"rejected":"c1"}"""
+        api.reject("c1")
+        assertEquals("POST /api/tdah/pending/c1/reject", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+    }
+
+    @Test
+    fun aRefusalKeepsTheRelaysMessage() = runTest {
+        relay.reply = 404 to """{"error_code":"TDAH_NOT_FOUND",
+            "message":"confirmation unknown, already used, rejected or expired"}"""
+        val refused = assertThrows(TdahApi.Refused::class.java) { kotlinx.coroutines.runBlocking { api.confirm("c1") } }
+        assertEquals("TDAH_NOT_FOUND", refused.code)
+        assertEquals("confirmation unknown, already used, rejected or expired", refused.reason)
+        relay.reply = 403 to """{"error_code":"TDAH_NOT_AUTHORISED","message":"no","capability":"items.write"}"""
+        val denied = assertThrows(TdahApi.Refused::class.java) { kotlinx.coroutines.runBlocking { api.grant("m1", "x") } }
+        assertEquals("TDAH_NOT_AUTHORISED", denied.code)
+    }
 }

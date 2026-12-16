@@ -525,3 +525,33 @@ def test_a_proposal_waiting_for_the_person_cannot_be_undone(store, clock):
     clock.now += timedelta(days=8)
     store.undo(group, "agent")
     assert store.get("mission", mission_id)["status_reason"] is None
+
+
+def test_undoing_a_mission_creation_removes_its_decided_proposals_in_the_same_transaction(store):
+    project_id = _project(store, kind="digital")
+    created = store.apply("agent", [Op.insert("mission", {"project_id": project_id, "goal": "Lettre"})])
+    mission_id = store.changes(created)[0]["entity_id"]
+    store.reject_pending_action(_propose(store, mission_id))
+    for group in [g["change_group_id"] for g in store.change_groups()][:2]:  # the rejection, then the proposal
+        store.undo(group, "user")
+    grant = store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": "items.write",
+                                                             "granted_at": "2026-12-13T09:00:00+00:00"})])
+    with pytest.raises(UndoRefused):
+        store.undo(created, "user")
+    assert store.get("mission", mission_id) and len(store.pending_actions(open_only=False)) == 1
+    store.undo(grant, "user")
+    store.undo(created, "user")
+    assert store.count("mission") == 0 and store.pending_actions(open_only=False) == []
+
+
+def test_decided_proposals_go_with_the_change_log_purge(store, clock):
+    mission_id = _mission(store)
+    confirmed, rejected, expired = (_propose(store, mission_id, reason=r) for r in ("Un", "Deux", "Trois"))
+    store.apply("agent", [], store.claim_pending_action(confirmed))
+    store.reject_pending_action(rejected)
+    clock.now += tdah_store.CHANGE_LOG_RETENTION - timedelta(minutes=1)
+    store.purge_change_log()
+    assert len(store.pending_actions(open_only=False)) == 3
+    clock.now += timedelta(minutes=2)
+    store.purge_change_log()
+    assert [p["id"] for p in store.pending_actions(open_only=False)] == [expired]

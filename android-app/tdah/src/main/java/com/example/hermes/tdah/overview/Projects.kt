@@ -2,6 +2,7 @@ package com.example.hermes.tdah.overview
 
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.mission.Capabilities
 
 /**
  * One mission under its project. [status]: the chip's key (the relay's status, or [Projects.UNKNOWN] offline);
@@ -40,6 +41,15 @@ object Projects {
         "blocked" to "Bloquée", "done" to "Terminée", "failed" to "Échouée")
     private val waitingOnYou = setOf("needs_decision", "blocked")
 
+    /** The chip word of a mission status, « État inconnu » for one this app does not know. */
+    fun chip(status: String): String = chips[status] ?: UNKNOWN_CHIP
+
+    /** The chip key of a mission status: itself, or [UNKNOWN]. */
+    fun statusKey(status: String): String = if (status in chips) status else UNKNOWN
+
+    /** What an offline chip says it last knew (spec §9: a mission is never presented as current). */
+    fun lastKnown(status: String): String = "Dernier état connu : " + chip(status).replaceFirstChar { it.lowercase() }
+
     fun of(projects: List<Project>?, offline: Boolean = false): List<ProjectRow> = projects.orEmpty().map { project ->
         ProjectRow(project.id, project.title, detail(project), project.missions.map { row(it, offline) })
     }
@@ -50,20 +60,20 @@ object Projects {
         if (project.kind == "real_world") steps(project.stepsDone, project.stepsTotal) else null,
     ).joinToString(" · ")
 
-    /** French counts 0 and 1 in the singular. */
-    private fun steps(done: Int, total: Int): String =
+    /** « N étapes sur M », also on the plan (#75); French counts 0 and 1 in the singular. */
+    fun steps(done: Int, total: Int): String =
         if (total == 0) "pas encore d’étape" else "$done ${if (done <= 1) "étape" else "étapes"} sur $total"
 
     private fun row(mission: Mission, offline: Boolean): MissionRow {
-        val chip = chips[mission.status] ?: UNKNOWN_CHIP
-        val status = if (mission.status in chips) mission.status else UNKNOWN
-        val reason = mission.statusReason?.takeIf { it.isNotBlank() }
+        val chip = chip(mission.status)
+        val status = statusKey(mission.status)
+        val reason = mission.statusReason?.takeIf { it.isNotBlank() }?.let(Capabilities::reason)
         val checked = if (mission.status == "done" && mission.result != null)
             if (mission.resultVerified) "résultat vérifié" else "résultat à vérifier" else null
         val known = listOfNotNull(reason, checked).joinToString(" · ").ifEmpty { null }
         val needsYou = mission.status in waitingOnYou
         if (!offline) return MissionRow(mission.id, mission.goal, status, chip, known, needsYou)
-        val last = "Dernier état connu : " + chip.replaceFirstChar { it.lowercase() }
+        val last = lastKnown(mission.status)
         return MissionRow(mission.id, mission.goal, UNKNOWN, UNKNOWN_CHIP,
             listOfNotNull(last, known).joinToString(" · "), needsYou)
     }
