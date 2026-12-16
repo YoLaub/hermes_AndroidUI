@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TDAH</string>
+    <string name="missions_channel">Missions</string>
+    <string name="missions_channel_description">Quand une mission attend ta décision ou est en pause.</string>
+    <string name="missions_notification_action">Voir la mission</string>
 </resources>

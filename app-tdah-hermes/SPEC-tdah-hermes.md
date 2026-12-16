@@ -231,6 +231,8 @@ Notes on the mock-ups:
 
 Decided 2026-12-13: **minimum at first**: only when a mission needs a decision or is blocked, through a periodic `WorkManager` check by the app (as Budget's review notice, no push server). Deadline reminders and anything else are added after trials, if they prove useful.
 
+Built #78: `MissionCheckWorker` runs every 6 hours with network (Budget's interval), reads `GET /api/tdah/projects` with the TDAH token and posts one notification per mission in `needs_decision` or `blocked`, nothing else, on the « Missions » channel. Wording after the `Notification` mock-up: « Une mission attend ta décision » or « Une mission est en pause », then « Projet : raison » (a missing authorisation reads « il manque l’autorisation « Lire ton calendrier » », capabilities in plain French) and « Voir la mission »; tapping opens that mission's screen (#76). No repeat: a mission is announced once per (status, reason), remembered on the phone (DataStore); one that leaves both statuses (or is gone) has its notice withdrawn and is forgotten, so its return is announced again. A rejected token ends the check quietly until a new one is pasted. One per mission rather than a summary, so each tap opens its own mission. No token, a relay error or refused notifications end the check quietly (a relay error other than a rejected token is retried by WorkManager), never with a notice about the failure; POST_NOTIFICATIONS is asked once the relay is set up (Android 13+), not on the connection screen.
+
 ## 9. Degraded mode (Decided)
 
 When the network or Hermes is down: say it is unavailable, keep what was already synced on the phone readable, and never claim a mission continues.

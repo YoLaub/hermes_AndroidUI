@@ -21,8 +21,15 @@ object Capabilities {
 
     fun name(key: String): String = names[key] ?: UNKNOWN
 
+    fun isKnown(key: String): Boolean = key in names
+
+    private const val MISSING = "Autorisation manquante : "
+
+    /** The key a relay's « Autorisation manquante : key » reason names (spec §5.2), null for any other reason. */
+    fun missingKey(text: String): String? = text.takeIf { it.startsWith(MISSING) }?.removePrefix(MISSING)?.trim()
+
     /** The relay's reasons that name a capability by its key (spec §5.2, §6) get its French name instead. */
-    private val naming = listOf("Autorisation manquante : ", "Autorisation accordée : ")
+    private val naming = listOf(MISSING, "Autorisation accordée : ")
 
     fun reason(text: String): String {
         val prefix = naming.firstOrNull { text.startsWith(it) } ?: return text
