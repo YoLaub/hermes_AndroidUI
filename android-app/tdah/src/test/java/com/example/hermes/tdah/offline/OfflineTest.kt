@@ -124,6 +124,23 @@ class OfflineTest {
     }
 
     @Test
+    fun aFailedProjectsReadKeepsTheLastKnownProjects() {
+        val known = OverviewState().loaded(OverviewData(listOf(item), listOf(office)), at = 100)
+        val data = OverviewData.of(listOf(item), Result.failure(java.io.IOException("HTTP 500")), known.projects)
+        assertEquals(listOf(office), data.projects)
+        val refreshed = known.loaded(data, at = 200)
+        assertEquals(listOf(office), refreshed.projects)
+
+        // What is saved is that data: once offline, the projects are still there.
+        val saved = Snapshot.decodeOverview(Snapshot.encodeOverview(Snapshot(data, savedAt = 200)))
+        assertEquals(listOf(office), OverviewState().failed(Problem.Network, saved).projects)
+
+        // Nothing known yet (first read): unknown, never "no project".
+        assertNull(OverviewState().projects)
+        assertNull(OverviewData.of(listOf(item), Result.failure(java.io.IOException()), OverviewState().projects).projects)
+    }
+
+    @Test
     fun theBannerSaysWhenTheDataWasLastUpdated() {
         val zone = ZoneId.of("Europe/Paris")
         fun at(day: Int, hour: Int, minute: Int) =

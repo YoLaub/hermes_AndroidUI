@@ -19,9 +19,12 @@ data class NowData(val home: Home, val stillToDo: Boolean)
 @Serializable
 data class OverviewData(val items: List<Item>, val projects: List<Project>? = emptyList()) {
     companion object {
-        /** A failed projects read alone does not fail the Overview: the items still show. */
-        fun of(items: List<Item>, projects: Result<List<Project>>): OverviewData =
-            OverviewData(items, projects.getOrNull())
+        /**
+         * A failed projects read alone does not fail the Overview: the items still show, and the [previous] projects
+         * (the last known ones) stay; null only when none were ever known.
+         */
+        fun of(items: List<Item>, projects: Result<List<Project>>, previous: List<Project>? = null): OverviewData =
+            OverviewData(items, projects.getOrNull() ?: previous)
     }
 }
 
