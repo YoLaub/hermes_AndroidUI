@@ -130,14 +130,6 @@ class MissionNoticeTest {
     }
 
     @Test
-    fun aRejectedTokenEndsTheCheckQuietlyAndAnythingElseIsTriedAgain() {
-        assertEquals(MissionNotice.AfterFailure.Stop, MissionNotice.afterFailure(TdahApi.TokenRejected()))
-        assertEquals(MissionNotice.AfterFailure.Retry, MissionNotice.afterFailure(java.io.IOException("offline")))
-        assertEquals(MissionNotice.AfterFailure.Retry,
-            MissionNotice.afterFailure(TdahApi.Refused("TDAH_NOT_FOUND", "absent")))
-    }
-
-    @Test
     fun anUnknownMissingCapabilityIsNeverShownByItsKeyAlone() {
         val notice = MissionNotice.check(projects(mission("m1", "blocked", "Autorisation manquante : web.post")),
             emptyMap()).notices.single()
@@ -149,5 +141,28 @@ class MissionNoticeTest {
         // The second post failed: only the first mission is kept, the second is announced at a later check.
         val check = MissionNotice.check(projects(mission("m1", "needs_decision"), mission("m2", "blocked")), emptyMap())
         assertEquals(setOf("m1"), check.remembered(posted = setOf("m1")).keys)
+    }
+
+    @Test
+    fun aMissionThatLeavesOrDisappearsHasItsNoticeWithdrawn() {
+        val notified = MissionNotice.check(projects(mission("m1", "needs_decision"), mission("m2", "blocked"),
+            mission("m3", "blocked")), emptyMap()).rememberedAll()
+        val check = MissionNotice.check(projects(mission("m1", "running"), mission("m3", "blocked", "Autre")), notified)
+        // m1 runs again, m2 is gone; m3 has a new reason, whose notice replaces the old one.
+        assertEquals(setOf("m1", "m2"), check.withdrawn.toSet())
+        assertEquals(listOf("m3"), check.notices.map { it.missionId })
+    }
+
+    @Test
+    fun anErrorWithdrawsNothing() {
+        assertTrue(MissionNotice.check(null, mapOf("m1" to "blocked")).withdrawn.isEmpty())
+    }
+
+    @Test
+    fun aRejectedTokenEndsTheCheckQuietlyAndAnythingElseIsTriedAgain() {
+        assertEquals(MissionNotice.AfterFailure.Stop, MissionNotice.afterFailure(TdahApi.TokenRejected()))
+        assertEquals(MissionNotice.AfterFailure.Retry, MissionNotice.afterFailure(java.io.IOException("offline")))
+        assertEquals(MissionNotice.AfterFailure.Retry,
+            MissionNotice.afterFailure(TdahApi.Refused("TDAH_NOT_FOUND", "absent")))
     }
 }

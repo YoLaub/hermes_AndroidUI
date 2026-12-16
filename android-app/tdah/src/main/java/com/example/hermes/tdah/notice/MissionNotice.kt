@@ -21,7 +21,10 @@ object MissionNotice {
      * still current, plus the new ones whose mission id is in [posted] (one not posted is tried again later).
      */
     data class Check(val notices: List<Notice>, private val kept: Map<String, String>,
-                     private val fresh: Map<String, String>) {
+                     private val fresh: Map<String, String>, private val before: Map<String, String> = emptyMap()) {
+        /** Missions announced before that no longer wait on the person (or are gone): their notice is withdrawn. */
+        val withdrawn: List<String> get() = before.keys.filter { it !in kept && it !in fresh }
+
         fun remembered(posted: Set<String>): Map<String, String> = kept + fresh.filterKeys { it in posted }
     }
 
@@ -56,7 +59,7 @@ object MissionNotice {
             fresh[mission.id] = key
             notices += notice(mission.id, project.title, mission.status, mission.statusReason)
         }
-        return Check(notices, kept, fresh)
+        return Check(notices, kept, fresh, notified)
     }
 
     private fun notice(missionId: String, projectTitle: String, status: String, reason: String?): Notice {

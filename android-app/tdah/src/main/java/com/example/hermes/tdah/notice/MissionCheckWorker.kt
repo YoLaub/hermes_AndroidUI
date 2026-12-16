@@ -48,6 +48,9 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         // Saved first (missions that left are forgotten), then after each post, so a later failure keeps the earlier.
         val posted = mutableSetOf<String>()
         settings.saveNotifiedMissions(MissionNotice.encode(check.remembered(posted)))
+        // Cancelling needs no permission; a notice already dismissed is simply not there.
+        val shown = NotificationManagerCompat.from(applicationContext)
+        check.withdrawn.forEach { shown.cancel(notificationId(it)) }
         if (check.notices.isEmpty() || !canPost(applicationContext)) return Result.success()
         for (notice in check.notices) {
             if (!post(applicationContext, notice)) break
@@ -62,6 +65,9 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val WORK = "mission-check"
         private const val CHANNEL = "missions"
         const val EXTRA_OPEN_MISSION = "open_mission"
+
+        /** One notification id per mission: its next notice replaces it, and it can be withdrawn. */
+        private fun notificationId(missionId: String): Int = missionId.hashCode()
 
         /** Keeps one periodic check (every 6 hours, as Budget's review notice, with network); calling again changes nothing. */
         fun schedule(context: Context) {
@@ -88,7 +94,7 @@ class MissionCheckWorker(context: Context, params: WorkerParameters) : Coroutine
 
         /** One notification per mission, opening that mission; a mission's next notice replaces its last one. */
         private fun post(context: Context, notice: MissionNotice.Notice): Boolean {
-            val id = notice.missionId.hashCode()
+            val id = notificationId(notice.missionId)
             val open = Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_OPEN_MISSION, notice.missionId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
