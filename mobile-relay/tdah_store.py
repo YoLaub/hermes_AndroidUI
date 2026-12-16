@@ -548,9 +548,11 @@ class TdahStore:
         return pending
 
     def purge_change_log(self) -> int:
-        """Deletes change_log entries older than 90 days; their groups can no longer be undone."""
+        """Deletes change_log entries older than 90 days; their groups can no longer be undone. Pending actions decided
+        that long ago go too; an expired, undecided one stays, as the mission's "Proposition expirée" is read from it."""
         cutoff = _iso(self._clock() - CHANGE_LOG_RETENTION)
         with self._connect() as conn:
+            conn.execute("DELETE FROM pending_action WHERE status != 'open' AND decided_at < ?", (cutoff,))
             return conn.execute("DELETE FROM change_log WHERE created_at < ?", (cutoff,)).rowcount
 
     # ── Internals ────────────────────────────────────────────────────────────

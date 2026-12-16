@@ -542,3 +542,16 @@ def test_undoing_a_mission_creation_removes_its_decided_proposals_in_the_same_tr
     store.undo(grant, "user")
     store.undo(created, "user")
     assert store.count("mission") == 0 and store.pending_actions(open_only=False) == []
+
+
+def test_decided_proposals_go_with_the_change_log_purge(store, clock):
+    mission_id = _mission(store)
+    confirmed, rejected, expired = (_propose(store, mission_id, reason=r) for r in ("Un", "Deux", "Trois"))
+    store.apply("agent", [], store.claim_pending_action(confirmed))
+    store.reject_pending_action(rejected)
+    clock.now += tdah_store.CHANGE_LOG_RETENTION - timedelta(minutes=1)
+    store.purge_change_log()
+    assert len(store.pending_actions(open_only=False)) == 3
+    clock.now += timedelta(minutes=2)
+    store.purge_change_log()
+    assert [p["id"] for p in store.pending_actions(open_only=False)] == [expired]
