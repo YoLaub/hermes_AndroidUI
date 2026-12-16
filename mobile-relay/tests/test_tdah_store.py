@@ -357,3 +357,74 @@ def test_opening_a_file_made_before_projects_adds_them_and_keeps_its_data(tmp_pa
     assert store.get("item", "i1")["title"] == "Appeler le garage"
     _project(store)
     assert store.count("project") == 1
+
+
+# ── Missions and authorisations (T-21, spec §4 mission, authorisation) ───────
+
+def _mission(store, project_id=None, **kw):
+    project_id = project_id or _project(store, kind="digital")
+    group = store.apply("agent", [Op.insert("mission", {"project_id": project_id, "goal": "Lettre au bailleur", **kw})])
+    return store.changes(group)[0]["entity_id"]
+
+
+def test_mission_and_authorisation_are_tables(store):
+    assert {"mission", "authorisation"} <= store.tables()
+
+
+def test_a_mission_starts_waiting_for_a_decision_unverified(store):
+    mission = store.get("mission", _mission(store))
+    assert mission["status"] == "needs_decision" and mission["result_verified"] == 0 and mission["result"] is None
+
+
+def test_mission_status_is_a_closed_list_and_belongs_to_a_project(store):
+    with pytest.raises(sqlite3.IntegrityError):
+        _mission(store, status="paused")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.insert("mission", {"project_id": "nope", "goal": "x"})])
+    for status in ("todo", "running", "needs_decision", "blocked", "done", "failed"):
+        _mission(store, status=status)
+
+
+def test_a_mission_is_never_deleted_by_a_write(store):
+    mission_id = _mission(store)
+    with pytest.raises(ValueError):
+        store.apply("user", [Op.delete("mission", mission_id)])
+
+
+def test_an_authorisation_names_one_capability_of_the_list(store):
+    mission_id = _mission(store)
+    for capability in ("document.write", "items.write", "calendar.read", "calendar.write"):
+        store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": capability,
+                                                         "granted_at": "2026-12-16T09:00:00+00:00"})])
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("user", [Op.insert("authorisation", {"mission_id": mission_id, "capability": "web.post",
+                                                         "granted_at": "2026-12-16T09:00:00+00:00"})])
+    assert store.rows("authorisation", mission_id=mission_id)[0]["scope"] == "{}"
+
+
+def test_only_the_person_grants_or_revokes_an_authorisation(store):
+    mission_id = _mission(store)
+    grant = {"mission_id": mission_id, "capability": "document.write", "granted_at": "2026-12-16T09:00:00+00:00"}
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.insert("authorisation", grant)])
+    group = store.apply("user", [Op.insert("authorisation", grant)])
+    authorisation_id = store.changes(group)[0]["entity_id"]
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.update("authorisation", authorisation_id, {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+    with pytest.raises(UndoRefused):
+        store.undo(group, "agent")
+    assert store.count("authorisation") == 1
+
+
+def test_only_the_person_marks_a_result_verified(store):
+    mission_id = _mission(store)
+    with pytest.raises(PermissionError):
+        store.apply("agent", [Op.update("mission", mission_id, {"result_verified": 1})])
+    with pytest.raises(PermissionError):
+        _mission(store, result_verified=1)
+    verified = store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert store.get("mission", mission_id)["result_verified"] == 1
+    with pytest.raises(UndoRefused):
+        store.undo(verified, "agent")
+    store.undo(verified, "user")
+    assert store.get("mission", mission_id)["result_verified"] == 0

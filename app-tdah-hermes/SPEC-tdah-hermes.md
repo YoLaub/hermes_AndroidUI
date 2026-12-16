@@ -112,6 +112,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 
 **authorisation**
 - `mission_id`, `capability` (list decided in §12.3), `scope` (JSON), `granted_at`, `revoked_at`
+- Built 2026-12-16 (#68): missions and authorisations are never deleted (`revoked_at` ends an authorisation). A mission is for a `digital` project only, and such a project stays `digital`. The store itself refuses any write or undo by the agent that touches an authorisation or `result_verified`; a verified mission takes no more status reports.
 
 **change_log**: same as Budget (`change_group_id`, `actor`, `entity`, `entity_id`, `before`, `after`, `created_at`, `undone_at`). Retention **90 days**, purged like Budget's (Decided 2026-12-13); past that, a change can no longer be undone, the current state stays.
 

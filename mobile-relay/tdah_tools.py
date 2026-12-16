@@ -2,8 +2,8 @@
 
 Only the `tdah` profile may use them. Every write is direct, undoable, and returns a receipt with the
 change_group_id. There is no delete tool: abandoning is a state, given with a reason when the agent does it.
-Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. Missions and the authorisation
-check come with a later step (spec §13).
+Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the TDAH_* codes of the spec only. No tool grants an authorisation
+or marks a result verified: those are the person's, in the app. The authorisation check comes with a later step.
 """
 import os
 import re
@@ -213,6 +213,37 @@ class ListProjects(Args):
     kind: Optional[ProjectKind] = None
 
 
+class CreateMission(Args):
+    """Create a mission on a digital project: what you will do (goal) and what you may and may not do (limits). It
+    starts in needs_decision and you do not start it: it starts once the person grants its authorisations in the app."""
+    project_id: str = Field(**ID)
+    goal: str = Field(min_length=1, max_length=1000)
+    limits: str = Field("", **TEXT)
+
+
+class ReportMissionStatus(Args):
+    """Report where a mission stands, always with a short reason: running, needs_decision (you need the person),
+    blocked (say what is missing, and which parts you can still do), done (give the result, the person then checks
+    it), or failed (never dress a failure up as a block). Never claim to be working when nothing runs."""
+    mission_id: str = Field(**ID)
+    status: Literal["running", "needs_decision", "blocked", "done", "failed"]
+    reason: str = Field(min_length=1, max_length=1000)
+    result: Optional[str] = Field(None, min_length=1, **TEXT)
+
+    @model_validator(mode="after")
+    def _result_rule(self):
+        if not self.reason.strip() or (self.result is not None and not self.result.strip()):
+            raise ValueError("give a real reason, and a real result when done")
+        if (self.status == "done") != (self.result is not None):
+            raise ValueError("done carries the result, and only done does")
+        return self
+
+
+class GetMission(Args):
+    """One mission with its authorisations (which capability, valid or revoked)."""
+    mission_id: str = Field(**ID)
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -233,6 +264,9 @@ MODELS = {
     "tdah_add_capture_with_items": AddCaptureWithItems,
     "tdah_upsert_project": UpsertProject,
     "tdah_list_projects": ListProjects,
+    "tdah_create_mission": CreateMission,
+    "tdah_report_mission_status": ReportMissionStatus,
+    "tdah_get_mission": GetMission,
 }
 
 def _inline_refs(schema: dict) -> dict:
@@ -282,6 +316,9 @@ class TdahTools:
             "tdah_add_capture_with_items": self._add_capture_with_items,
             "tdah_upsert_project": self._upsert_project,
             "tdah_list_projects": self._list_projects,
+            "tdah_create_mission": self._create_mission,
+            "tdah_report_mission_status": self._report_mission_status,
+            "tdah_get_mission": self._get_mission,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -305,6 +342,8 @@ class TdahTools:
             raise TdahError("TDAH_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
             raise TdahError("TDAH_UNDO_REFUSED", str(error)) from None
+        except PermissionError as error:  # the store's person-only guard: nothing was written
+            raise TdahError("TDAH_NOT_AUTHORISED", str(error)) from None
         except sqlite3.IntegrityError as error:
             raise TdahError("INVALID_ARGUMENTS", f"rejected by the tdah schema: {error}") from None
 
@@ -403,6 +442,8 @@ class TdahTools:
             if current_steps and args.steps is None:
                 raise TdahError("INVALID_ARGUMENTS", "a project that is no longer real_world keeps no steps: "
                                                      "give steps [] to clear them in the same change")
+        if args.id and kind != "digital" and self.store.rows("mission", project_id=args.id):
+            raise TdahError("INVALID_ARGUMENTS", "a project with missions stays digital")
         if args.steps is not None:
             ops += self._step_ops(target, current_steps, args.steps)
         summary = "project created" if args.id is None else "project updated"
@@ -431,6 +472,23 @@ class TdahTools:
                 ops.append(Op.update("project_step", step.id, values))
         return ops
 
+    def _create_mission(self, args: CreateMission) -> dict:
+        project = self.store.get("project", args.project_id)
+        if project is None:
+            raise LookupError(f"project {args.project_id} not found")
+        if project["kind"] != "digital":
+            raise TdahError("INVALID_ARGUMENTS", "a mission is for a digital project only")
+        return self._write([Op.insert("mission", args.model_dump())], "mission created")
+
+    def _report_mission_status(self, args: ReportMissionStatus) -> dict:
+        current = self.store.get("mission", args.mission_id)
+        if current is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        if current["result_verified"]:
+            raise TdahError("INVALID_ARGUMENTS", "the person verified this result: the mission is closed")
+        values = {"status": args.status, "status_reason": args.reason, "result": args.result}
+        return self._write([Op.update("mission", args.mission_id, values)], f"mission {args.status}")
+
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
         self.store.undo(args.change_group_id, self.actor)
@@ -454,9 +512,21 @@ class TdahTools:
         found = []
         for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
             steps = self.store.steps(project["id"])
+            missions = [self._mission_view(m) for m in self.store.rows("mission", project_id=project["id"])]
             found.append({**project, "steps": steps, "steps_total": len(steps),
-                          "steps_done": sum(step["state"] == "done" for step in steps)})
+                          "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions})
         return {"projects": found}
+
+    def _mission_view(self, mission: dict) -> dict:
+        authorisations = [{**row, "valid": row["revoked_at"] is None}
+                          for row in self.store.rows("authorisation", mission_id=mission["id"])]
+        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
+
+    def _get_mission(self, args: GetMission) -> dict:
+        found = self.store.get("mission", args.mission_id)
+        if found is None:
+            raise LookupError(f"mission {args.mission_id} not found")
+        return {"mission": self._mission_view(found)}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
