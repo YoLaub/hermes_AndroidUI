@@ -363,7 +363,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e ->
                     if (e is TdahApi.Refused) {
                         val text = MissionToasts.refusal(e, "Lecture impossible").text
-                        _detail.update { if (it?.opened == opened) it.copy(loading = false, refusal = text) else it }
+                        _detail.update { if (it?.opened == opened) it.refused(text) else it }
                         return@onFailure
                     }
                     val problem = problemOf(e)
@@ -400,7 +400,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val state = _detail.value ?: return
         val missionId = state.mission?.id ?: return
         if (!state.canWrite) return
-        _detail.update { it?.copy(busy = true) }
+        _detail.update { it?.writing() }
         viewModelScope.launch {
             val toast = try {
                 write(relay, missionId)
@@ -409,7 +409,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w(TAG, "event=mission_write_failed reason=${e.javaClass.simpleName}")
                 MissionToasts.refusal(e, prefix)
             }
-            _detail.update { it?.copy(busy = false, toast = toast) }
+            // Still locked: a second tap before the reload would act on what the first one already changed.
+            _detail.update { it?.written(toast) }
             loadDetail()
         }
     }

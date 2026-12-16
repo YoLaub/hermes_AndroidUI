@@ -28,20 +28,29 @@ data class DetailState(
 
     fun loaded(project: Project?, mission: Mission?, open: List<PendingAction>?, at: Long): DetailState =
         copy(loading = false, project = project, mission = mission, open = open, problem = null, refusal = null,
-            offline = false, syncedAt = at)
+            offline = false, syncedAt = at, busy = false)
+
+    /** A write leaves: every gesture is off until the mission is read again. */
+    fun writing(): DetailState = copy(busy = true)
+
+    /** The relay answered the write: its toast shows, the gestures stay off until the reload ends. */
+    fun written(toast: Toast): DetailState = copy(toast = toast)
+
+    /** The relay refused the read, in its words. */
+    fun refused(text: String): DetailState = copy(loading = false, refusal = text, busy = false)
 
     /**
      * The relay could not be read. Only a network failure keeps something on screen: what this screen last read, else
      * the copy the Overview kept ([known], read at [keptAt]). A rejected token is told, never shown as offline.
      */
     fun failed(problem: Problem, known: List<Project>?, keptAt: Long? = null): DetailState {
-        if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false)
-        if (syncedAt != null && (mission != null || project != null)) return copy(loading = false, offline = true)
+        if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false, busy = false)
+        if (syncedAt != null && (mission != null || project != null)) return copy(loading = false, offline = true, busy = false)
         val kept = when (opened) {
             is Opened.Project -> known?.firstOrNull { it.id == opened.id }?.let { it to null }
             is Opened.Mission -> known?.firstNotNullOfOrNull { p -> p.missions.firstOrNull { it.id == opened.id }?.let { p to it } }
-        } ?: return copy(loading = false, problem = problem, offline = false)
+        } ?: return copy(loading = false, problem = problem, offline = false, busy = false)
         return copy(loading = false, project = kept.first, mission = kept.second, open = null, problem = null,
-            offline = true, syncedAt = keptAt)
+            offline = true, syncedAt = keptAt, busy = false)
     }
 }

@@ -1,6 +1,7 @@
 package com.example.hermes.tdah.mission
 
 import com.example.hermes.tdah.Problem
+import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.PendingAction
 import com.example.hermes.tdah.data.Project
@@ -67,5 +68,26 @@ class DetailStateTest {
         assertEquals(Problem.TokenRejected, shown.problem)
         assertFalse(shown.offline)
         assertFalse(shown.canWrite)
+    }
+
+    private val ready = DetailState(Opened.Mission("m1")).loaded(project, mission, open, at = 5)
+
+    @Test
+    fun aWriteStaysLockedUntilTheMissionIsReadAgain() {
+        val sent = ready.writing()
+        assertFalse(sent.canWrite)
+        val answered = sent.written(Toast("Autorisation accordée : Lire ton calendrier", "g1"))
+        assertFalse("still locked: the reload is not done", answered.canWrite)
+        assertEquals("g1", answered.toast!!.changeGroupId)
+        val reread = answered.loaded(project, mission, open, at = 6)
+        assertTrue(reread.canWrite)
+        assertEquals("the answer stays after the reload", "g1", reread.toast!!.changeGroupId)
+    }
+
+    @Test
+    fun aFailedReloadUnlocksToo() {
+        val answered = ready.writing().written(Toast("x", "g1"))
+        assertFalse(answered.failed(Problem.Network, known = null).busy)
+        assertFalse(answered.refused("Lecture impossible").busy)
     }
 }
