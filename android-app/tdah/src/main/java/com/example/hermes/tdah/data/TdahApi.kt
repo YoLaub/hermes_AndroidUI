@@ -114,8 +114,17 @@ data class Mission(
 data class MissionDocument(val id: String, val content: String = "")
 
 /**
+ * An appointment the agent proposed (spec §5.4), as frozen: [start] and [end] are the person's local wall-clock time,
+ * YYYY-MM-DDTHH:MM with no offset; the phone applies its own time zone.
+ */
+@Serializable
+data class CalendarEvent(val title: String, val start: String, val end: String, val location: String? = null)
+
+/**
  * A mission write the agent proposed beyond the limits (spec §4, pending_action): [tool] is the frozen tool, [reason]
  * the question for the person. [status]: open, confirmed, rejected or expired. [itemTitle]: only from GET /pending.
+ * An appointment (tool calendar_create) has its [event] and, once the phone reported, its [outcome]: created, failed,
+ * unknown or cancelled.
  */
 @Serializable
 data class PendingAction(
@@ -127,6 +136,8 @@ data class PendingAction(
     val arguments: JsonObject = JsonObject(emptyMap()),
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("item_title") val itemTitle: String? = null,
+    val event: CalendarEvent? = null,
+    val outcome: String? = null,
 ) {
     /** The title a frozen creation or update gives, from its own arguments. */
     val proposedTitle: String? get() = (arguments["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -187,6 +198,9 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     private data class ChangeList(val changes: List<Change> = emptyList())
 
     @Serializable
+    private data class Claim(val tool: String = "", val event: CalendarEvent? = null)
+
+    @Serializable
     private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "")
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -244,6 +258,31 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     suspend fun confirm(confirmationId: String): WriteReceipt =
         json.decodeFromString(WriteReceipt.serializer(), send(Request.Builder()
             .url("$relayUrl/api/tdah/confirmations/$confirmationId").auth().post(ByteArray(0).toRequestBody(null)).build()))
+
+    /**
+     * The person's « Valider » on an appointment (spec §5.4): the relay claims it once, writes nothing, and gives back
+     * the frozen event, the one the phone writes. An answer without an appointment's event is not written.
+     */
+    suspend fun claimAppointment(confirmationId: String): CalendarEvent {
+        val claim = json.decodeFromString(Claim.serializer(), send(Request.Builder()
+            .url("$relayUrl/api/tdah/confirmations/$confirmationId").auth().post(ByteArray(0).toRequestBody(null)).build()))
+        return claim.event?.takeIf { claim.tool == "calendar_create" } ?: throw IOException("not an appointment claim")
+    }
+
+    /** What the phone did with a claimed appointment: created, failed (with an optional short [detail]) or unknown. */
+    suspend fun reportAppointment(confirmationId: String, outcome: String, detail: String? = null) {
+        val fields = buildMap {
+            put("outcome", JsonPrimitive(outcome))
+            detail?.let { put("detail", JsonPrimitive(it)) }
+        }
+        post("$relayUrl/api/tdah/calendar/$confirmationId/outcome", JsonObject(fields))
+    }
+
+    /** The phone deleted the appointment it created, at the person's request. */
+    suspend fun reportAppointmentCancelled(confirmationId: String) {
+        send(Request.Builder().url("$relayUrl/api/tdah/calendar/$confirmationId/cancelled").auth()
+            .post(ByteArray(0).toRequestBody(null)).build())
+    }
 
     /** Closes one frozen action without running it. */
     suspend fun reject(confirmationId: String) {

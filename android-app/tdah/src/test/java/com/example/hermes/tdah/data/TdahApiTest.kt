@@ -356,4 +356,65 @@ class TdahApiTest {
         val denied = assertThrows(TdahApi.Refused::class.java) { kotlinx.coroutines.runBlocking { api.grant("m1", "x") } }
         assertEquals("TDAH_NOT_AUTHORISED", denied.code)
     }
+
+    // ── Appointments (issue #73, spec §5.4) ──────────────────────────────────
+
+    @Test
+    fun anAppointmentProposalCarriesItsEventAndOutcome() = runTest {
+        relay.reply = 200 to """{"mission":{"id":"m1","goal":"G","status":"needs_decision","authorisations":[],
+            "pending_actions":[{"id":"c1","mission_id":"m1","tool":"calendar_create","actor":"agent",
+            "arguments":{"mission_id":"m1","title":"Contrôle technique","start":"2026-12-17T09:00",
+            "end":"2026-12-17T10:00"},"reason":"Je l’ajoute ?","status":"open","outcome":null,
+            "event":{"title":"Contrôle technique","start":"2026-12-17T09:00","end":"2026-12-17T10:00","location":null}},
+            {"id":"c0","mission_id":"m1","tool":"calendar_create","arguments":{},"reason":"r","status":"confirmed",
+            "outcome":"created","event":{"title":"Dentiste","start":"2026-12-18T14:30","end":"2026-12-18T15:00",
+            "location":"Cabinet"}},
+            {"id":"c2","mission_id":"m1","tool":"tdah_create_item","arguments":{},"reason":"r","event":null}]}}"""
+        val (open, created, other) = api.mission("m1").pendingActions
+        assertEquals(CalendarEvent("Contrôle technique", "2026-12-17T09:00", "2026-12-17T10:00", null), open.event)
+        assertNull(open.outcome)
+        assertEquals("created", created.outcome)
+        assertEquals("Cabinet", created.event!!.location)
+        assertNull(other.event)
+    }
+
+    @Test
+    fun claimingAnAppointmentGivesBackTheFrozenEvent() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g5","rows":1,"summary":"appointment handed to the phone",
+            "confirmation_id":"c1","mission_id":"m1","tool":"calendar_create",
+            "event":{"title":"Contrôle technique","start":"2026-12-17T09:00","end":"2026-12-17T10:00","location":"Garage"}}"""
+        val event = api.claimAppointment("c1")
+        val (call, auth, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/confirmations/c1", call)
+        assertEquals("Bearer tok", auth)
+        assertEquals("", body)
+        assertEquals(CalendarEvent("Contrôle technique", "2026-12-17T09:00", "2026-12-17T10:00", "Garage"), event)
+    }
+
+    @Test
+    fun aClaimThatIsNotAnAppointmentIsRefusedRatherThanWritten() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g4","rows":2,"summary":"item created","confirmation_id":"c1"}"""
+        assertThrows(java.io.IOException::class.java) { kotlinx.coroutines.runBlocking { api.claimAppointment("c1") } }
+    }
+
+    @Test
+    fun theOutcomeIsReportedWithADetailOnlyWhenGiven() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g6","rows":1,"summary":"appointment created","outcome":"created"}"""
+        api.reportAppointment("c1", "created")
+        assertEquals("POST /api/tdah/calendar/c1/outcome", relay.seen.last().first)
+        assertEquals("Bearer tok", relay.seen.last().second)
+        assertEquals("""{"outcome":"created"}""", relay.seen.last().third)
+        api.reportAppointment("c1", "failed", "Aucun calendrier modifiable sur ce téléphone")
+        assertEquals("""{"outcome":"failed","detail":"Aucun calendrier modifiable sur ce téléphone"}""", relay.seen.last().third)
+    }
+
+    @Test
+    fun aCancelIsReportedWithNoBody() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g7","rows":1,"summary":"appointment cancelled","outcome":"cancelled"}"""
+        api.reportAppointmentCancelled("c1")
+        val (call, auth, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/calendar/c1/cancelled", call)
+        assertEquals("Bearer tok", auth)
+        assertEquals("", body)
+    }
 }

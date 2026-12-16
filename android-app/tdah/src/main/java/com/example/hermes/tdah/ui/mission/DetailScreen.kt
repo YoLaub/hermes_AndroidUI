@@ -1,5 +1,8 @@
 package com.example.hermes.tdah.ui.mission
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +34,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -40,13 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.agent.InlineMarkdown
+import com.example.hermes.tdah.mission.AppointmentCopy
+import com.example.hermes.tdah.mission.AppointmentRow
 import com.example.hermes.tdah.mission.AuthorisationRow
+import com.example.hermes.tdah.mission.CreatedRow
 import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.DocumentMarkdown
 import com.example.hermes.tdah.mission.MissionDetail
 import com.example.hermes.tdah.mission.MissionView
 import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.mission.PendingRow
+import com.example.hermes.tdah.mission.PhoneSide
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.overview.Projects
 import com.example.hermes.tdah.ui.OfflineBanner
@@ -62,11 +74,22 @@ class DetailActions(
     val onBack: () -> Unit, val onRetry: () -> Unit, val onOpenMission: (String) -> Unit,
     val onGrant: (String) -> Unit, val onRevoke: (AuthorisationRow) -> Unit, val onVerify: (Boolean) -> Unit,
     val onConfirm: (String) -> Unit, val onReject: (String) -> Unit, val onUndo: () -> Unit, val onDismissToast: () -> Unit,
+    val onValidateAppointment: (String) -> Unit = {}, val onCancelAppointment: (String) -> Unit = {},
+    val onCalendarPermission: (Boolean) -> Unit = {},
 )
 
 /** Screen 4 of spec §7 (mock-up `Projet`): a digital project with its missions, or one mission. */
 @Composable
 fun DetailScreen(state: DetailState, actions: DetailActions) {
+    // « Valider » or « Annuler » on an appointment waits on Android's calendar permission (spec §7 note: both needed).
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        actions.onCalendarPermission(result.isNotEmpty() && result.values.all { it })
+    }
+    LaunchedEffect(state.calendarAsk) {
+        if (state.calendarAsk != null) {
+            askCalendar.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -97,7 +120,9 @@ fun DetailScreen(state: DetailState, actions: DetailActions) {
                     }
                 }
                 state.opened is Opened.Mission && mission != null ->
-                    missionItems(MissionDetail.of(mission, state.open, state.offline), project?.title, state.canWrite, actions)
+                    missionItems(MissionDetail.of(mission, state.open, state.offline,
+                        PhoneSide(calendarName = state.calendarName, local = state.appointments)),
+                        project?.title, state.canWrite, actions)
                 state.opened is Opened.Project && project != null -> projectItems(state, actions)
             }
         }
@@ -145,10 +170,13 @@ private fun LazyListScope.missionItems(view: MissionView, projectTitle: String?,
             view.reason?.let { Text(it, style = TdahType.Body) }
         }
     }
-    if (view.pending.isNotEmpty()) {
+    if (view.calendarBlocked) item { CalendarAccess(canWrite, view.offReason, actions) }
+    if (view.pending.isNotEmpty() || view.appointments.isNotEmpty()) {
         item { SectionTitle("L’agent te demande") }
+        items(view.appointments, key = { "r-${it.id}" }) { Appointment(it, canWrite, view.offReason, actions) }
         items(view.pending, key = { "c-${it.id}" }) { Proposal(it, canWrite, view.offReason, actions) }
     }
+    items(view.created, key = { "k-${it.id}" }) { Created(it, canWrite, actions) }
     item { Block("But", view.goal) }
     if (view.limits.isNotBlank()) item { Block("Limites", view.limits) }
     item { SectionTitle("Autorisations") }
@@ -286,5 +314,81 @@ private fun Verify(verified: Boolean, enabled: Boolean, onVerify: (Boolean) -> U
             Text("J’ai vérifié", style = TdahType.BodyStrong)
             Text("Seule cette case t’appartient : l’agent ne peut pas la cocher.", style = TdahType.Secondary)
         }
+    }
+}
+
+/** Mock-up 12a, on the mission: the appointment the agent asks to create, with « Refuser » and « Valider ». */
+@Composable
+private fun Appointment(row: AppointmentRow, canWrite: Boolean, offReason: String?, actions: DetailActions) {
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.AccentTint, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(AppointmentCopy.HEADING, style = TdahType.Label.copy(color = TdahColors.TextSecondary))
+        Text(AppointmentCopy.ASK, style = TdahType.BodyStrong)
+        Text(row.question, style = TdahType.Secondary.copy(color = TdahColors.Text))
+        Column(
+            Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(12.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(row.title, style = TdahType.BodyStrong)
+            Text(row.slot, style = TdahType.Body)
+            row.location?.let { Text(it, style = TdahType.Secondary) }
+            Text(row.calendar, style = TdahType.Secondary)
+        }
+        Text(AppointmentCopy.IMPACT, style = TdahType.Secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { actions.onReject(row.id) }, enabled = canWrite, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Refuser", color = TdahColors.Text)
+            }
+            Button(onClick = { actions.onValidateAppointment(row.id) }, enabled = canWrite,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent)) {
+                Text("Valider")
+            }
+        }
+        offReason?.let { Text(it, style = TdahType.Secondary) }
+    }
+}
+
+/** Mock-up 12a, after: « Rendez-vous créé » with « Annuler », for an appointment this phone wrote. */
+@Composable
+private fun Created(row: CreatedRow, canWrite: Boolean, actions: DetailActions) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(TdahColors.Card, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(AppointmentCopy.CREATED, style = TdahType.Label.copy(color = TdahColors.Green))
+            Text(row.text, style = TdahType.Body)
+        }
+        OutlinedButton(onClick = { actions.onCancelAppointment(row.id) }, enabled = canWrite,
+            modifier = Modifier.heightIn(min = 48.dp)) { Text("Annuler", color = TdahColors.Text) }
+    }
+}
+
+/** Mock-up 12b: the mission is blocked for the calendar; « Accorder l’accès » grants calendar.write to this mission. */
+@Composable
+private fun CalendarAccess(canWrite: Boolean, offReason: String?, actions: DetailActions) {
+    var later by rememberSaveable { mutableStateOf(false) }
+    if (later) return
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(AppointmentCopy.BLOCKED, style = TdahType.Body)
+        Text(AppointmentCopy.BLOCKED_NEXT, style = TdahType.Secondary.copy(color = TdahColors.Text))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { actions.onGrant("calendar.write") }, enabled = canWrite,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdahColors.Accent, contentColor = TdahColors.OnAccent)) {
+                Text("Accorder l’accès")
+            }
+            TextButton(onClick = { later = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Pas maintenant", color = TdahColors.Text)
+            }
+        }
+        offReason?.let { Text(it, style = TdahType.Secondary) }
     }
 }
