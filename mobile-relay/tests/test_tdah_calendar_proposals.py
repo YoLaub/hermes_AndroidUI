@@ -392,3 +392,32 @@ def test_an_appointment_expires_after_seven_days(tmp_path):
     assert found["pending_actions"][0]["status"] == "expired"
     assert refused_claim(tools, confirmation_id).code == "TDAH_NOT_FOUND"
     assert not tools.store.reject_pending_action(confirmation_id)
+
+
+# ── The person's decisions are not the agent's to undo ───────────────────────
+
+def agent_undo_refused(tools, group):
+    with pytest.raises(TdahError) as caught:
+        call(tools, "tdah_undo", change_group_id=group)
+    return caught.value.code
+
+
+def test_the_agent_cannot_undo_what_the_person_and_the_phone_decided(tools):
+    mission_id, confirmation_id, claim_receipt = claimed(tools)
+    created = report(tools, confirmation_id, "created")
+    cancelled = cancel(tools, confirmation_id)
+    groups = [cancelled["change_group_id"], created["change_group_id"], claim_receipt["change_group_id"]]
+    for group in groups:  # newest first
+        assert agent_undo_refused(tools, group) == "TDAH_UNDO_REFUSED"
+        app(tools).run("tdah_undo", {"change_group_id": group})
+    assert mission(tools, mission_id)["status_reason"] == REASON
+
+
+def test_the_agent_cannot_undo_a_failed_report_nor_a_rejection(tools):
+    _, confirmation_id, _ = claimed(tools)
+    failed = report(tools, confirmation_id, "failed")
+    assert agent_undo_refused(tools, failed["change_group_id"]) == "TDAH_UNDO_REFUSED"
+    mission_id = granted_mission(tools)
+    assert tools.store.reject_pending_action(propose(tools, mission_id).payload["confirmation_id"])
+    [rejection] = [g for g in tools.store.change_groups() if g["actor"] == "user"][:1]
+    assert agent_undo_refused(tools, rejection["change_group_id"]) == "TDAH_UNDO_REFUSED"

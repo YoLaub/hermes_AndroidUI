@@ -438,7 +438,8 @@ class TdahStore:
                             " AND expires_at > ?", (change_group_id, self._now())).fetchone():
                 raise UndoRefused("this proposal waits for the person's decision: confirm or reject it first")
             if actor != PERSON and any(_person_only(entry) for entry in entries):
-                raise UndoRefused("only the person can undo a change to an authorisation or a verified result")
+                raise UndoRefused("only the person can undo a change to an authorisation, a verified result or"
+                                  " another of their decisions on a mission")
             created_missions = [entry["entity_id"] for entry in entries
                                 if entry["entity"] == "mission" and entry["before"] is None]
             for mission_id in created_missions:
@@ -660,7 +661,11 @@ class TdahStore:
 
 
 def _person_only(entry) -> bool:
+    """Changes the agent may never undo: an authorisation, a verified result, and any change the person made to a
+    mission (a rejection, an appointment confirmed, created, failed or cancelled on the phone): their decisions."""
     if entry["entity"] == "authorisation":
+        return True
+    if entry["entity"] == "mission" and entry["actor"] == PERSON:
         return True
     if entry["entity"] != "mission":
         return False
