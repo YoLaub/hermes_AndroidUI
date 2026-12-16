@@ -338,6 +338,11 @@ class ProposeCalendarEvent(Args):
         return self
 
 
+def calendar_event(arguments: dict) -> dict:
+    """The frozen appointment as the phone writes it and the person sees it."""
+    return {key: arguments.get(key) for key in ("title", "start", "end", "location")}
+
+
 class Confirm(Args):
     """The person's confirmation of a frozen action, from the TDAH app only: runs it once, exactly as frozen."""
     confirmation_id: str = Field(**ID)
@@ -931,7 +936,8 @@ class TdahTools:
         if found is None:
             raise LookupError(f"mission {args.mission_id} not found")
         [document] = self.store.rows("mission_document", mission_id=found["id"]) or [None]
-        pending = self.store.pending_actions(mission_id=found["id"], open_only=False)
+        pending = [{**action, "event": calendar_event(action["arguments"]) if action["tool"] == CALENDAR_CREATE else None}
+                   for action in self.store.pending_actions(mission_id=found["id"], open_only=False)]
         return {"mission": {**self._mission_view(found), "document": document, "pending_actions": pending}}
 
     def _get_next_action(self, args: GetNextAction) -> dict:

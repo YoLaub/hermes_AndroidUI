@@ -577,3 +577,33 @@ def test_the_pending_list_names_the_item_the_person_confirms(client, auth, agent
     agent("tdah_update_item", id=item, title="Appeler la propriétaire")
     created, updated = client.get("/api/tdah/pending", headers=auth).json()["pending"]
     assert created["item_title"] == "Envoyer" and updated["item_title"] == "Appeler la propriétaire"
+
+
+# ── Calendar appointments: the phone writes them (issue #73) ─────────────────
+
+EVENT = {"title": "Dentiste", "start": "2026-12-18T14:30", "end": "2026-12-18T15:00", "location": "12 rue Haute"}
+
+
+def propose_event(client, auth, agent, reason="Rendez-vous chez le dentiste ?", **event):
+    project = agent("tdah_upsert_project", title="Soins", kind="digital")["id"]
+    mission = agent("tdah_create_mission", project_id=project, goal="Prendre rendez-vous")["id"]
+    client.post(f"/api/tdah/missions/{mission}/authorisations", headers=auth, json={"capability": "calendar.write"})
+    try:
+        agent("tdah_propose_calendar_event", mission_id=mission, reason=reason, **{**EVENT, **event})
+    except tdah_tools.TdahError as error:
+        return mission, error.payload["confirmation_id"]
+    raise AssertionError("the proposal was not frozen")
+
+
+def test_the_pending_list_shows_the_appointment_to_confirm(client, auth, agent):
+    mission, confirmation = propose_event(client, auth, agent)
+    [pending] = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert pending["id"] == confirmation and pending["mission_id"] == mission
+    assert pending["tool"] == "calendar_create" and pending["reason"] == "Rendez-vous chez le dentiste ?"
+    assert pending["event"] == EVENT and pending["item_title"] is None
+
+
+def test_an_appointment_without_location_shows_none(client, auth, agent):
+    propose_event(client, auth, agent, location=None)
+    [pending] = client.get("/api/tdah/pending", headers=auth).json()["pending"]
+    assert pending["event"] == {**EVENT, "location": None}

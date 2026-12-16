@@ -152,3 +152,12 @@ def test_a_revocation_made_during_the_proposal_wins(tools, monkeypatch):
     assert propose(tools, mission_id).code == "TDAH_NOT_AUTHORISED"
     assert tools.store.pending_actions(open_only=False) == []
     assert mission(tools, mission_id)["status_reason"] is None
+
+
+def test_the_mission_lists_the_proposed_appointment(tools):
+    mission_id = granted_mission(tools)
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    [shown] = mission(tools, mission_id)["pending_actions"]
+    assert (shown["id"], shown["tool"], shown["status"], shown["reason"]) == (confirmation_id, "calendar_create",
+                                                                              "open", REASON)
+    assert shown["event"] == EVENT
