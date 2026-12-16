@@ -35,14 +35,14 @@ data class Snapshot<T>(val value: T, val savedAt: Long) {
         private val json = Json { ignoreUnknownKeys = true }
         private val now = serializer(NowData.serializer())
         private val overview = serializer(OverviewData.serializer())
-        /** The Overview as kept before projects (#77): the items alone. */
+        /** The Overview as kept before projects (#77): the items alone; its projects are unknown (null). */
         private val itemsOnly = serializer(ListSerializer(Item.serializer()))
 
         fun encodeNow(snapshot: Snapshot<NowData>): String = json.encodeToString(now, snapshot)
         fun decodeNow(text: String?): Snapshot<NowData>? = decode(now, text)
         fun encodeOverview(snapshot: Snapshot<OverviewData>): String = json.encodeToString(overview, snapshot)
         fun decodeOverview(text: String?): Snapshot<OverviewData>? = decode(overview, text)
-            ?: decode(itemsOnly, text)?.let { Snapshot(OverviewData(it.value), it.savedAt) }
+            ?: decode(itemsOnly, text)?.let { Snapshot(OverviewData(it.value, projects = null), it.savedAt) }
 
         /** An unreadable file (older format, cut write) is as good as no file: never a crash. */
         private fun <T> decode(serializer: KSerializer<Snapshot<T>>, text: String?): Snapshot<T>? =

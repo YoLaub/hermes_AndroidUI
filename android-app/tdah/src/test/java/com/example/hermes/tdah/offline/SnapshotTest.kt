@@ -49,7 +49,7 @@ class SnapshotTest {
         val older = """{"value":[{"id":"i1","kind":"task","title":"Appeler le garage","state":"open"}],"savedAt":9}"""
         val read = Snapshot.decodeOverview(older)!!
         assertEquals(listOf("Appeler le garage"), read.value.items.map { it.title })
-        assertEquals(emptyList<Project>(), read.value.projects)
+        assertNull(read.value.projects) // unknown, not "no project"
         assertEquals(9L, read.savedAt)
     }
 
