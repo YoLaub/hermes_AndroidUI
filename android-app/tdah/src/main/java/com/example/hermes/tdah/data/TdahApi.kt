@@ -103,7 +103,34 @@ data class Mission(
     @SerialName("result_verified") val resultVerified: Boolean = false,
     val authorisations: List<Authorisation> = emptyList(),
     @SerialName("has_document") val hasDocument: Boolean = false,
+    /** Only from GET /missions/:id: the mission's written result, if the agent wrote one. */
+    val document: MissionDocument? = null,
+    /** Only from GET /missions/:id: every action the agent proposed beyond the limits, with its status. */
+    @SerialName("pending_actions") val pendingActions: List<PendingAction> = emptyList(),
 )
+
+/** The written result of a digital project's mission (spec §4, mission_document): Markdown text. */
+@Serializable
+data class MissionDocument(val id: String, val content: String = "")
+
+/**
+ * A mission write the agent proposed beyond the limits (spec §4, pending_action): [tool] is the frozen tool, [reason]
+ * the question for the person. [status]: open, confirmed, rejected or expired. [itemTitle]: only from GET /pending.
+ */
+@Serializable
+data class PendingAction(
+    val id: String,
+    @SerialName("mission_id") val missionId: String,
+    val tool: String,
+    val reason: String = "",
+    val status: String = "open",
+    val arguments: JsonObject = JsonObject(emptyMap()),
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("item_title") val itemTitle: String? = null,
+) {
+    /** The title a frozen creation or update gives, from its own arguments. */
+    val proposedTitle: String? get() = (arguments["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
 
 /**
  * A project (spec §4): kind idea, real_world or digital; state exploring, planned, delegated, done or abandoned. The
@@ -133,7 +160,7 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     class TokenRejected : IOException("tdah token rejected")
 
     /** The relay refused with one of the spec's codes (TDAH_NOT_FOUND, TDAH_UNDO_REFUSED, INVALID_ARGUMENTS). */
-    class Refused(val code: String, message: String) : IOException("$code: $message")
+    class Refused(val code: String, val reason: String) : IOException("$code: $reason")
 
     @Serializable
     data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
@@ -146,6 +173,15 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
 
     @Serializable
     private data class ProjectList(val projects: List<Project> = emptyList())
+
+    @Serializable
+    private data class OneProject(val project: Project)
+
+    @Serializable
+    private data class OneMission(val mission: Mission)
+
+    @Serializable
+    private data class PendingList(val pending: List<PendingAction> = emptyList())
 
     @Serializable
     private data class ChangeList(val changes: List<Change> = emptyList())
@@ -175,6 +211,45 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     /** Every project, with its steps and its missions (GET /api/tdah/projects, no filter: nothing hidden). */
     suspend fun projects(): List<Project> =
         json.decodeFromString(ProjectList.serializer(), get("$relayUrl/api/tdah/projects")).projects
+
+    /** One project with its missions (GET /api/tdah/projects/:id). */
+    suspend fun project(id: String): Project =
+        json.decodeFromString(OneProject.serializer(), get("$relayUrl/api/tdah/projects/$id")).project
+
+    /** One mission with its authorisations, its document and its proposed actions (GET /api/tdah/missions/:id). */
+    suspend fun mission(id: String): Mission =
+        json.decodeFromString(OneMission.serializer(), get("$relayUrl/api/tdah/missions/$id")).mission
+
+    /** The person grants one capability to a mission; an already valid one answers with no change to undo. */
+    suspend fun grant(missionId: String, capability: String): WriteReceipt =
+        post("$relayUrl/api/tdah/missions/$missionId/authorisations",
+            JsonObject(mapOf("capability" to JsonPrimitive(capability))))
+
+    /** The person ends one authorisation (revoked_at set, the row stays). */
+    suspend fun revoke(missionId: String, authorisationId: String): WriteReceipt {
+        val request = Request.Builder().url("$relayUrl/api/tdah/missions/$missionId/authorisations/$authorisationId")
+            .auth().delete().build()
+        return json.decodeFromString(WriteReceipt.serializer(), send(request))
+    }
+
+    /** The person checks a done mission's result, or takes the check back. */
+    suspend fun verify(missionId: String, verified: Boolean): WriteReceipt =
+        post("$relayUrl/api/tdah/missions/$missionId/verify", JsonObject(mapOf("verified" to JsonPrimitive(verified))))
+
+    /** The open, unexpired actions the agent proposed beyond a mission's limits, each with the item it touches. */
+    suspend fun pending(): List<PendingAction> =
+        json.decodeFromString(PendingList.serializer(), get("$relayUrl/api/tdah/pending")).pending
+
+    /** Runs one frozen action, once; its receipt is the write's. */
+    suspend fun confirm(confirmationId: String): WriteReceipt =
+        json.decodeFromString(WriteReceipt.serializer(), send(Request.Builder()
+            .url("$relayUrl/api/tdah/confirmations/$confirmationId").auth().post(ByteArray(0).toRequestBody(null)).build()))
+
+    /** Closes one frozen action without running it. */
+    suspend fun reject(confirmationId: String) {
+        send(Request.Builder().url("$relayUrl/api/tdah/pending/$confirmationId/reject").auth()
+            .post(ByteArray(0).toRequestBody(null)).build())
+    }
 
     /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
      *  names who takes it. */
@@ -212,6 +287,12 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     }
 
     private fun Request.Builder.auth(): Request.Builder = header("Authorization", "Bearer $token")
+
+    private suspend fun post(url: String, body: JsonObject): WriteReceipt {
+        val request = Request.Builder().url(url).auth()
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        return json.decodeFromString(WriteReceipt.serializer(), send(request))
+    }
 
     private suspend fun get(url: String): String = send(Request.Builder().url(url).auth().get().build())
 
