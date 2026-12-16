@@ -5,6 +5,7 @@ import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.PendingAction
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.offline.OfflineText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -95,5 +96,45 @@ class DetailStateTest {
     fun anAnswerOnlyShowsOnTheScreenItBelongsTo() {
         val elsewhere = DetailState(Opened.Mission("m2")).loaded(project, mission, open, at = 5)
         assertEquals(elsewhere, elsewhere.written(Opened.Mission("m1"), Toast("Résultat vérifié", "g1")))
+    }
+
+    @Test
+    fun anUndoLeavesOnceAndLocksUntilTheReload() {
+        val shown = ready.copy(toast = Toast("Résultat vérifié", "g1"))
+        val (sending, group) = shown.startUndo()
+        assertEquals("g1", group)
+        assertTrue(sending.busy)
+        val (again, second) = sending.startUndo()
+        assertNull("no double send", second)
+        assertEquals(sending, again)
+        val done = sending.undone(Opened.Mission("m1"), failure = null)
+        assertEquals(DetailState.UNDONE, done.toast!!.text)
+        assertNull(done.toast!!.changeGroupId)
+        assertFalse(done.canWrite)
+        assertTrue(done.loaded(project, mission, open, at = 7).canWrite)
+    }
+
+    @Test
+    fun aFailedUndoSaysWhy() {
+        val (sending, _) = ready.copy(toast = Toast("x", "g1")).startUndo()
+        val failed = sending.undone(Opened.Mission("m1"), failure = Toast("Annulation impossible : le relais ne répond pas."))
+        assertEquals("Annulation impossible : le relais ne répond pas.", failed.toast!!.text)
+        assertEquals(sending, sending.undone(Opened.Mission("m2"), failure = null))
+    }
+
+    @Test
+    fun offlineAnUndoIsNotSent() {
+        val offline = ready.copy(toast = Toast("Résultat vérifié", "g1")).failed(Problem.Network, known = null)
+        val (state, group) = offline.startUndo()
+        assertNull(group)
+        assertEquals(OfflineText.GESTURES_OFF, state.toast!!.text)
+        assertNull(state.toast!!.changeGroupId)
+    }
+
+    @Test
+    fun aToastWithoutChangeIsJustDismissed() {
+        val (state, group) = ready.copy(toast = Toast("Action refusée : rien n’a été fait")).startUndo()
+        assertNull(group)
+        assertNull(state.toast)
     }
 }

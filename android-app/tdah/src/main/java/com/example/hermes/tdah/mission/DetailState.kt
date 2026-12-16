@@ -5,6 +5,7 @@ import com.example.hermes.tdah.Toast
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.PendingAction
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.offline.OfflineText
 
 /** The detail screen opened from the Overview: a digital project, or one of its missions. */
 sealed interface Opened {
@@ -39,6 +40,21 @@ data class DetailState(
      */
     fun written(from: Opened, toast: Toast): DetailState = if (opened == from) copy(toast = toast) else this
 
+    /**
+     * Annuler on the toast: the state to show and the change group to send, null when nothing leaves: one already in
+     * flight (never sent twice), offline (told why), or a toast without a change (dismissed).
+     */
+    fun startUndo(): Pair<DetailState, String?> {
+        if (busy) return this to null
+        val group = toast?.changeGroupId ?: return copy(toast = null) to null
+        if (offline) return copy(toast = Toast(OfflineText.GESTURES_OFF)) to null
+        return copy(busy = true) to group
+    }
+
+    /** The undo sent from [from] is answered: a short confirmation, or [failure]; locked until the reload ends. */
+    fun undone(from: Opened, failure: Toast?): DetailState =
+        if (opened == from) copy(toast = failure ?: Toast(UNDONE)) else this
+
     /** The relay refused the read, in its words. */
     fun refused(text: String): DetailState = copy(loading = false, refusal = text, busy = false)
 
@@ -46,6 +62,10 @@ data class DetailState(
      * The relay could not be read. Only a network failure keeps something on screen: what this screen last read, else
      * the copy the Overview kept ([known], read at [keptAt]). A rejected token is told, never shown as offline.
      */
+    companion object {
+        const val UNDONE = "Annulé : c’est revenu comme avant."
+    }
+
     fun failed(problem: Problem, known: List<Project>?, keptAt: Long? = null): DetailState {
         if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false, busy = false)
         if (syncedAt != null && (mission != null || project != null)) return copy(loading = false, offline = true, busy = false)

@@ -417,12 +417,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undoDetailToast() {
-        val group = _detail.value?.toast?.changeGroupId ?: return dismissDetailToast()
         val relay = api ?: return
+        val state = _detail.value ?: return
+        val (next, group) = state.startUndo()
+        _detail.value = next
+        if (group == null) return
         viewModelScope.launch {
-            runCatching { relay.undo(group) }
-                .onSuccess { _detail.update { it?.copy(toast = null) } }
-                .onFailure { e -> _detail.update { it?.copy(toast = MissionToasts.refusal(e, "Annulation impossible")) } }
+            val failure = runCatching { relay.undo(group) }.exceptionOrNull()
+                ?.let { e -> if (e is kotlinx.coroutines.CancellationException) throw e else MissionToasts.refusal(e, "Annulation impossible") }
+            _detail.update { it?.undone(state.opened, failure) }
             loadDetail()
         }
     }
