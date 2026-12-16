@@ -72,4 +72,11 @@ class MissionToastsTest {
         assertEquals("Pas fait : le relais refuse le jeton.",
             MissionToasts.refusal(TdahApi.TokenRejected(), "Pas fait").text)
     }
+
+    @Test
+    fun aTimeoutSaysTheAnswerIsUnknownNotThatNothingHappened() {
+        val text = MissionToasts.refusal(java.net.SocketTimeoutException("timeout"), "Pas accordée").text
+        assertEquals(MissionToasts.UNKNOWN_ANSWER, text)
+        assertTrue(!text.startsWith("Pas accordée"))
+    }
 }

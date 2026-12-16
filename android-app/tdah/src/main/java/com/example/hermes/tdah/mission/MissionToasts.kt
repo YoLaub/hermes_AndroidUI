@@ -26,7 +26,11 @@ object MissionToasts {
     private fun written(receipt: TdahApi.WriteReceipt, done: String, already: String): Toast =
         receipt.changeGroupId?.let { Toast(done, it) } ?: Toast(already)
 
+    /** The write left but no answer came back in time: it may have been made. The screen is read again after. */
+    const val UNKNOWN_ANSWER = "Le relais n’a pas répondu à temps : on ne sait pas si c’est fait. L’écran se recharge pour le montrer."
+
     fun refusal(error: Throwable, prefix: String): Toast = Toast(when (error) {
+        is java.io.InterruptedIOException -> UNKNOWN_ANSWER
         is TdahApi.Refused -> "$prefix : ${explained(error.code)} Le relais dit : « ${error.reason} »"
         is TdahApi.TokenRejected -> "$prefix : le relais refuse le jeton."
         else -> "$prefix : le relais ne répond pas."
