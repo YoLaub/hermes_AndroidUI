@@ -57,6 +57,12 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         context.tdahStore.edit { if (id == null) it.remove(SESSION_ID) else it[SESSION_ID] = id }
     }
 
+    /** Per mission, what the background check already announced (MissionNotice.key), so it survives a restart. */
+    suspend fun notifiedMissions(): String? = context.tdahStore.data.first()[NOTIFIED_MISSIONS]
+
+    suspend fun saveNotifiedMissions(encoded: String) {
+        context.tdahStore.edit { it[NOTIFIED_MISSIONS] = encoded }
+    }
 
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
@@ -84,5 +90,6 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         private val TDAH_TOKEN = stringPreferencesKey("tdah_token")
         private val SESSION_COOKIE = stringPreferencesKey("session_cookie")
         private val SESSION_ID = stringPreferencesKey("session_id")
+        private val NOTIFIED_MISSIONS = stringPreferencesKey("notified_missions")
     }
 }
