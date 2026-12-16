@@ -710,3 +710,50 @@ def test_an_empty_or_unknown_mission_document_write_is_refused(tools):
     assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id,
                     content="   ").code == "INVALID_ARGUMENTS"
     assert error_of(tools, "tdah_write_mission_document", mission_id="nope", content="x").code == "TDAH_NOT_FOUND"
+
+
+def test_a_verified_document_is_not_undone_by_the_agent(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    write_document(tools, mission_id, "v1")
+    second = write_document(tools, mission_id, "v2")
+    call(tools, "tdah_report_mission_status", mission_id=mission_id, status="done", reason="ok", result="La lettre")
+    tools.store.apply("user", [Op.update("mission", mission_id, {"result_verified": 1})])
+    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id,
+                    content="v3").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_undo", change_group_id=second["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert mission(tools, mission_id)["document"]["content"] == "v2"
+
+
+def test_undoing_a_document_write_needs_document_write_still(tools):
+    mission_id = new_mission(tools)["id"]
+    authorisation_id = grant(tools, mission_id, "document.write")
+    first = write_document(tools, mission_id, "v1")
+    tools.store.apply("user", [Op.update("authorisation", authorisation_id, {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+    assert error_of(tools, "tdah_undo", change_group_id=first["change_group_id"]).code == "TDAH_NOT_AUTHORISED"
+    assert mission(tools, mission_id)["document"]["content"] == "v1"
+
+
+def test_a_first_write_racing_another_becomes_an_update(tools, monkeypatch):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    rows = tools.store.rows
+
+    def nothing_yet_once(entity, **equals):
+        if entity == "mission_document" and not getattr(nothing_yet_once, "done", False):
+            nothing_yet_once.done = True
+            tools.store.apply("agent", [Op.insert("mission_document", {"mission_id": mission_id, "content": "autre"})])
+            return []
+        return rows(entity, **equals)
+    monkeypatch.setattr(tools.store, "rows", nothing_yet_once)
+    write_document(tools, mission_id, "le mien")
+    monkeypatch.setattr(tools.store, "rows", rows)
+    assert mission(tools, mission_id)["document"]["content"] == "le mien"
+
+
+def test_projects_list_their_missions_without_the_full_document(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "document.write")
+    write_document(tools, mission_id, "x" * 1000)
+    [listed] = projects(tools)[0]["missions"]
+    assert "document" not in listed and listed["has_document"] is True

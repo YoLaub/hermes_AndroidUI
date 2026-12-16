@@ -568,13 +568,22 @@ class TdahTools:
 
     def _write_mission_document(self, args: WriteMissionDocument) -> dict:
         self._authorise(args.mission_id, "document.write")
+        guard = self._still_authorised(args.mission_id, "document.write")
         [current] = self.store.rows("mission_document", mission_id=args.mission_id) or [None]
-        op = (Op.update("mission_document", current["id"], {"content": args.content}) if current
-              else Op.insert("mission_document", {"mission_id": args.mission_id, "content": args.content}))
-        return self._write([op], "mission document written", self._still_authorised(args.mission_id, "document.write"))
+        if current is None:
+            try:
+                return self._write([Op.insert("mission_document", {"mission_id": args.mission_id,
+                                                                   "content": args.content})],
+                                   "mission document written", guard)
+            except sqlite3.IntegrityError:  # another write made the first document meanwhile: rewrite it
+                [current] = self.store.rows("mission_document", mission_id=args.mission_id)
+        return self._write([Op.update("mission_document", current["id"], {"content": args.content})],
+                           "mission document written", guard)
 
     def _undo(self, args: Undo) -> dict:
         changes = self.store.changes(args.change_group_id)
+        if self.actor == ACTOR:
+            self._may_undo_documents(changes)
         self.store.undo(args.change_group_id, self.actor)
         for change in changes:  # a photo goes with its drop (decided 2026-12-14)
             if change["entity"] == "capture" and change["before"] is None and (change["after"] or {}).get("file_ref"):
@@ -596,23 +605,39 @@ class TdahTools:
         found = []
         for project in self.store.rows("project", **args.model_dump(exclude_none=True)):
             steps = self.store.steps(project["id"])
-            missions = [self._mission_view(m) for m in self.store.rows("mission", project_id=project["id"])]
+            missions = [{**self._mission_view(m), "has_document": bool(self.store.rows("mission_document",
+                                                                                         mission_id=m["id"]))}
+                        for m in self.store.rows("mission", project_id=project["id"])]
             found.append({**project, "steps": steps, "steps_total": len(steps),
                           "steps_done": sum(step["state"] == "done" for step in steps), "missions": missions})
         return {"projects": found}
 
+    def _may_undo_documents(self, changes: list) -> None:
+        """Undoing a document write is writing the document: the agent needs document.write still, and a verified
+        document is the person's checked result, left as it is."""
+        for change in changes:
+            if change["entity"] != "mission_document":
+                continue
+            mission_id = (change["after"] or change["before"])["mission_id"]
+            mission = self.store.get("mission", mission_id)
+            if mission and mission["result_verified"]:
+                raise TdahError("TDAH_UNDO_REFUSED", "the person verified this mission's document: it stays as it is")
+            if not self._valid_authorisations(mission_id, "document.write"):
+                message = f"undoing this document write needs the document.write authorisation of mission {mission_id}"
+                raise TdahError("TDAH_NOT_AUTHORISED", message,
+                                {"message": message, "mission_id": mission_id, "capability": "document.write"})
+
     def _mission_view(self, mission: dict) -> dict:
         authorisations = [{**row, "valid": row["revoked_at"] is None}
                           for row in self.store.rows("authorisation", mission_id=mission["id"])]
-        [document] = self.store.rows("mission_document", mission_id=mission["id"]) or [None]
-        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations,
-                "document": document}
+        return {**mission, "result_verified": bool(mission["result_verified"]), "authorisations": authorisations}
 
     def _get_mission(self, args: GetMission) -> dict:
         found = self.store.get("mission", args.mission_id)
         if found is None:
             raise LookupError(f"mission {args.mission_id} not found")
-        return {"mission": self._mission_view(found)}
+        [document] = self.store.rows("mission_document", mission_id=found["id"]) or [None]
+        return {"mission": {**self._mission_view(found), "document": document}}
 
     def _get_next_action(self, args: GetNextAction) -> dict:
         current = self.store.next_action()
