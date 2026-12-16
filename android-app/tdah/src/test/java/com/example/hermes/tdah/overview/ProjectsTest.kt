@@ -74,7 +74,7 @@ class ProjectsTest {
             mission("n", "needs_decision"),
         )))).single().missions
         assertEquals("Quel ton pour la lettre ?", missions[0].detail)
-        assertEquals("Autorisation manquante : document.write", missions[1].detail)
+        assertEquals("Autorisation manquante : Écrire le document de la mission", missions[1].detail)
         assertTrue(missions[0].needsYou)
         assertTrue(missions[1].needsYou)
         assertFalse(missions[2].needsYou)

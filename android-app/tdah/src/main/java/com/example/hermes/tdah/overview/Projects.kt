@@ -2,6 +2,7 @@ package com.example.hermes.tdah.overview
 
 import com.example.hermes.tdah.data.Mission
 import com.example.hermes.tdah.data.Project
+import com.example.hermes.tdah.mission.Capabilities
 
 /**
  * One mission under its project. [status]: the chip's key (the relay's status, or [Projects.UNKNOWN] offline);
@@ -66,7 +67,7 @@ object Projects {
     private fun row(mission: Mission, offline: Boolean): MissionRow {
         val chip = chip(mission.status)
         val status = statusKey(mission.status)
-        val reason = mission.statusReason?.takeIf { it.isNotBlank() }
+        val reason = mission.statusReason?.takeIf { it.isNotBlank() }?.let(Capabilities::reason)
         val checked = if (mission.status == "done" && mission.result != null)
             if (mission.resultVerified) "résultat vérifié" else "résultat à vérifier" else null
         val known = listOfNotNull(reason, checked).joinToString(" · ").ifEmpty { null }
