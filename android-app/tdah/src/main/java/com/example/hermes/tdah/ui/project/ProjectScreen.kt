@@ -72,6 +72,10 @@ fun ProjectScreen(
     val list = rememberLazyListState()
     val mapShown = onMap && detail is ProjectDetail.Idea && mapActions != null
     val bannerShown = offline || (mapShown && map?.offline == true)
+    // The view comes back after the app was killed (onMap is saved, the map is not): it reads the map again itself.
+    LaunchedEffect(mapShown, map == null) {
+        if (mapShown && map == null) onShowMap()
+    }
     LaunchedEffect(seeField, onMap) {
         val field = seeField ?: return@LaunchedEffect
         if (onMap) return@LaunchedEffect

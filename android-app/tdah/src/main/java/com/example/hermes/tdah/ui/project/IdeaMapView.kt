@@ -83,7 +83,11 @@ data class MapActions(
 fun IdeaMapBody(state: MapState?, actions: MapActions) {
     val map = state?.map
     when {
-        state == null || (state.loading && map == null) -> Text("Lecture de la carte…", style = TdahType.Secondary)
+        state == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Lecture de la carte…", style = TdahType.Secondary)
+            RetryButton(actions.onRetry)
+        }
+        state.loading && map == null -> Text("Lecture de la carte…", style = TdahType.Secondary)
         state.refusal != null -> Text(state.refusal, style = TdahType.Body)
         map == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(when (state.problem) {
@@ -91,11 +95,16 @@ fun IdeaMapBody(state: MapState?, actions: MapActions) {
                 Problem.NoToken -> "Aucun relais configuré : la carte ne peut pas être lue."
                 else -> "La carte n’a pas encore été lue sur ce téléphone. Elle revient avec le réseau."
             }, style = TdahType.Body)
-            OutlinedButton(onClick = actions.onRetry, modifier = Modifier.heightIn(min = 48.dp),
-                border = BorderStroke(1.5.dp, TdahColors.Outline)) { Text("Réessayer", style = TdahType.Label) }
+            RetryButton(actions.onRetry)
         }
         else -> MapDrawing(state, map, actions)
     }
+}
+
+@Composable
+private fun RetryButton(onRetry: () -> Unit) {
+    OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp),
+        border = BorderStroke(1.5.dp, TdahColors.Outline)) { Text("Réessayer", style = TdahType.Label) }
 }
 
 @Composable

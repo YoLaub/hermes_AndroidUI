@@ -157,7 +157,7 @@ private fun Tabs(vm: TdahViewModel) {
                         onBack = { openProject = null; vm.closeMap() }, onRetry = vm::refreshOverview,
                         map = ideaMap, onShowMap = { vm.openMap(id) },
                         mapActions = MapActions(onAdd = vm::addMapNode, onRename = vm::renameMapNode,
-                            onRemove = vm::removeMapNode, onRetry = vm::loadMap,
+                            onRemove = vm::removeMapNode, onRetry = { vm.openMap(id) },
                             onUndo = vm::undoMapToast, onDismissToast = vm::dismissMapToast))
                 } ?: detail?.let { opened ->
                     DetailScreen(opened, DetailActions(onBack = vm::closeDetail, onRetry = vm::loadDetail,
