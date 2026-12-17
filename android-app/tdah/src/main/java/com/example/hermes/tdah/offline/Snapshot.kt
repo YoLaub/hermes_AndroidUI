@@ -1,11 +1,14 @@
 package com.example.hermes.tdah.offline
 
 import com.example.hermes.tdah.data.Home
+import com.example.hermes.tdah.data.IdeaMap
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.Project
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /** What the Now screen shows, as last read from the relay. */
@@ -43,6 +46,13 @@ data class Snapshot<T>(val value: T, val savedAt: Long) {
         fun encodeOverview(snapshot: Snapshot<OverviewData>): String = json.encodeToString(overview, snapshot)
         fun decodeOverview(text: String?): Snapshot<OverviewData>? = decode(overview, text)
             ?: decode(itemsOnly, text)?.let { Snapshot(OverviewData(it.value, projects = null), it.savedAt) }
+
+        /** Each idea's last map read (spec §12.5), by its id. */
+        private val maps = MapSerializer(String.serializer(), serializer(IdeaMap.serializer()))
+
+        fun encodeMaps(kept: Map<String, Snapshot<IdeaMap>>): String = json.encodeToString(maps, kept)
+        fun decodeMaps(text: String?): Map<String, Snapshot<IdeaMap>> =
+            text?.let { runCatching { json.decodeFromString(maps, it) }.getOrNull() }.orEmpty()
 
         /** An unreadable file (older format, cut write) is as good as no file: never a crash. */
         private fun <T> decode(serializer: KSerializer<Snapshot<T>>, text: String?): Snapshot<T>? =

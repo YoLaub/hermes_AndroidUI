@@ -1,7 +1,10 @@
 package com.example.hermes.tdah.offline
 
 import com.example.hermes.tdah.data.Home
+import com.example.hermes.tdah.data.IdeaMap
 import com.example.hermes.tdah.data.Item
+import com.example.hermes.tdah.data.MapBranch
+import com.example.hermes.tdah.data.MapNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -32,5 +35,36 @@ class SnapshotStoreTest {
         store.clear()
         assertNull(store.now())
         assertNull(store.overview())
+    }
+
+    // ── Mind maps (issue #105): the last map read of each idea, so it stays visible offline ──
+
+    private val garden = IdeaMap("p1", "Jardin", count = 1,
+        branches = listOf(MapBranch("unknowns", "Inconnues", listOf(MapNode("n1", "Photos ?")))))
+
+    @Test
+    fun eachIdeasLastMapIsReadBackByANewStore() {
+        val office = IdeaMap("p2", "Bureau")
+        SnapshotStore(folder.root).apply {
+            saveMap("p1", Snapshot(garden, savedAt = 5))
+            saveMap("p2", Snapshot(office, savedAt = 6))
+            saveMap("p1", Snapshot(garden.copy(count = 0, branches = emptyList()), savedAt = 9))
+        }
+        val restarted = SnapshotStore(folder.root)
+        assertEquals(Snapshot(garden.copy(count = 0, branches = emptyList()), savedAt = 9), restarted.map("p1"))
+        assertEquals(Snapshot(office, savedAt = 6), restarted.map("p2"))
+        assertNull(restarted.map("p3"))
+    }
+
+    @Test
+    fun theMapsGoWithTheOtherSnapshotsAndAnUnreadableFileIsNoMap() {
+        val store = SnapshotStore(folder.root)
+        store.saveMap("p1", Snapshot(garden, savedAt = 5))
+        store.clear()
+        assertNull(store.map("p1"))
+        java.io.File(folder.root, "tdah_maps.json").writeText("not json")
+        assertNull(store.map("p1"))
+        store.saveMap("p1", Snapshot(garden, savedAt = 7))
+        assertEquals(Snapshot(garden, savedAt = 7), store.map("p1"))
     }
 }
