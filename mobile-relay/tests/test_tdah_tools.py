@@ -328,6 +328,73 @@ def test_a_reminder_for_a_missions_item_needs_items_write(tools):
     assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
 
 
+# ── Duration (#93, spec §12.4) ───────────────────────────────────────────────
+
+def test_an_item_is_created_with_its_duration_or_none(tools):
+    item_id = new_item(tools, duration_min=5)
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["id"] == item_id and item["duration_min"] == 5
+    assert tools.store.get("item", new_item(tools, title="Sans durée"))["duration_min"] is None
+
+
+def test_a_duration_is_set_and_cleared_as_logged_undoable_changes(tools):
+    item_id = new_item(tools)
+    set_receipt = call(tools, "tdah_update_item", id=item_id, duration_min=30)
+    [change] = tools.store.changes(set_receipt["change_group_id"])
+    assert change["before"]["duration_min"] is None and change["after"]["duration_min"] == 30
+    clear_receipt = call(tools, "tdah_update_item", id=item_id, duration_min=None)
+    assert tools.store.get("item", item_id)["duration_min"] is None
+    call(tools, "tdah_undo", change_group_id=clear_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["duration_min"] == 30
+    call(tools, "tdah_undo", change_group_id=set_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["duration_min"] is None
+
+
+def test_changing_another_field_keeps_the_duration(tools):
+    item_id = new_item(tools, duration_min=5)
+    call(tools, "tdah_update_item", id=item_id, title="Appeler le garage Dupont")
+    assert tools.store.get("item", item_id)["duration_min"] == 5
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 481, 5.0, 2.5, "5", "5 min", True, False, []])
+def test_a_duration_is_whole_minutes_from_1_to_480(tools, minutes):
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", duration_min=minutes).code == "INVALID_ARGUMENTS"
+    item_id = new_item(tools)
+    assert error_of(tools, "tdah_update_item", id=item_id, duration_min=minutes).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="x",
+                    items=[{"kind": "task", "title": "x", "duration_min": minutes}]).code == "INVALID_ARGUMENTS"
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["duration_min"] is None and len(tools.store.change_groups()) == 1
+
+
+@pytest.mark.parametrize("minutes", [1, 480])
+def test_a_duration_may_be_one_minute_or_a_whole_day_of_eight_hours(tools, minutes):
+    assert tools.store.get("item", new_item(tools, duration_min=minutes))["duration_min"] == minutes
+
+
+def test_a_drop_may_carry_a_duration_on_its_items(tools):
+    receipt = call(tools, "tdah_add_capture_with_items", source="text", raw_text="Envoyer un message à Paul",
+                   items=[{"kind": "task", "title": "Envoyer un message à Paul", "duration_min": 5}])
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["duration_min"] == 5 and receipt["item_ids"] == [item["id"]]
+
+
+def test_a_duration_for_a_missions_item_needs_items_write(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    refused = error_of(tools, "tdah_update_item", id=item_id, duration_min=5, mission_id=mission_id)
+    assert refused.code == "TDAH_NOT_AUTHORISED" and tools.store.get("item", item_id)["duration_min"] is None
+    grant(tools, mission_id, "items.write")
+    call(tools, "tdah_update_item", id=item_id, duration_min=5, mission_id=mission_id)
+    assert tools.store.get("item", item_id)["duration_min"] == 5
+
+
+def test_the_next_action_read_by_the_agent_carries_its_items_duration(tools):
+    item_id = new_item(tools, duration_min=5)
+    call(tools, "tdah_set_next_action", item_id=item_id, reason="Un message suffit")
+    assert call(tools, "tdah_get_next_action")["next_action"]["item"]["duration_min"] == 5
+
+
 # ── Next action ──────────────────────────────────────────────────────────────
 
 def test_the_agent_sets_the_next_action_with_a_reason(tools):

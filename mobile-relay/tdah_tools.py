@@ -36,6 +36,7 @@ ACTOR = "agent"
 ID = {"min_length": 1, "max_length": 64}
 TITLE = {"min_length": 1, "max_length": 300}
 TEXT = {"max_length": 5000}
+MINUTES = {"ge": 1, "le": 480}  # an item's duration_min, whole minutes (spec §12.4)
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
 # The person's local wall-clock time, no offset (spec §5.4, §8.1): ASCII digits only, a real date and time.
 _LOCAL_SLOT = "%Y-%m-%dT%H:%M"
@@ -124,6 +125,7 @@ class NewItem(Args):
     due_hint: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT)
+    duration_min: Optional[int] = Field(None, **MINUTES)
 
     @model_validator(mode="after")
     def _date_rule(self):
@@ -165,6 +167,7 @@ class UpdateItem(Args):
     delegated_to: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
+    duration_min: Optional[int] = Field(None, **MINUTES)
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
