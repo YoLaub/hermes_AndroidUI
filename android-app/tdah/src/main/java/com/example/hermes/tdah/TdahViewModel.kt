@@ -253,7 +253,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun done(item: Item) = triage(item, "done", null, null, "Marquée comme faite")
 
     fun postpone(item: Item, choice: Postpone, reason: String?) =
-        triage(item, "postponed", reason, choice.date(LocalDate.now()), "Reportée : ${choice.label.lowercase()}")
+        triage(item, "postponed", reason, choice.date(LocalDate.now()), "Reportée : ${choice.label.lowercase()}",
+            postpone = choice)
 
     fun abandon(item: Item, reason: String?) =
         triage(item, "abandoned", reason, null, "Abandonnée, visible dans l’historique")
@@ -262,13 +263,13 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         triage(item, "delegated", reason, null, NowText.delegated(to), delegatedTo = to)
 
     private fun triage(item: Item, state: String, reason: String?, until: String?, message: String,
-                       delegatedTo: String? = null) {
+                       delegatedTo: String? = null, postpone: Postpone? = null) {
         val relay = api ?: return
         _now.update { it.copy(busy = true) }
         viewModelScope.launch {
             // Spec §12.4: offline, Faire, Reporter and Abandonner are kept on the phone, never shown as done.
             if (_now.value.offline) {
-                if (!keepGesture(item, state, reason, until, message)) {
+                if (!keepGesture(item, state, reason, until, message, postpone)) {
                     _now.update { it.copy(toast = Toast("Pas enregistré : le relais ne répond pas.")) }
                 }
                 _now.update { it.copy(busy = false) }
@@ -280,7 +281,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     askNextAfter(state)
                 }
                 .onFailure { e ->
-                    val kept = GestureSend.keepOnFailure(state, e) && keepGesture(item, state, reason, until, message)
+                    val kept = GestureSend.keepOnFailure(state, e) && keepGesture(item, state, reason, until, message, postpone)
                     _now.update { it.copy(busy = false, toast = if (kept) it.toast else Toast(refusal(e, "Pas enregistré"))) }
                 }
             refreshNow()
@@ -292,9 +293,10 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) send(NextActionAsk.REQUEST)
     }
 
-    private suspend fun keepGesture(item: Item, state: String, reason: String?, until: String?, message: String): Boolean =
+    private suspend fun keepGesture(item: Item, state: String, reason: String?, until: String?, message: String,
+                                    postpone: Postpone?): Boolean =
         withContext(Dispatchers.IO) {
-            runCatching { gestureOutbox.add(item, state, reason, until, message) }
+            runCatching { gestureOutbox.add(item, state, reason, until, message, postpone) }
                 .onFailure { Log.w(TAG, "event=gesture_not_saved reason=${it.javaClass.simpleName}") }.getOrNull() != null
         }
 
@@ -308,8 +310,16 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             var answered = false
             while (true) {
                 val gesture = gestureOutbox.claim() ?: break
+                // A postpone is dated on the day it leaves; a fixed day already past is not sent.
+                val until = GestureSend.until(gesture, LocalDate.now())
+                if (until is GestureSend.Until.Passed) {
+                    _now.update { it.copy(toast = Toast(GestureSend.PASSED)) }
+                    answered = true
+                    withContext(Dispatchers.IO) { runCatching { gestureOutbox.answered(gesture.id) } }
+                    continue
+                }
                 val result = runCatching {
-                    relay.setState(gesture.itemId, gesture.state, gesture.reason, gesture.postponedUntil,
+                    relay.setState(gesture.itemId, gesture.state, gesture.reason, (until as GestureSend.Until.On).day,
                         expectedUpdatedAt = gesture.expectedUpdatedAt)
                 }
                 val error = result.exceptionOrNull()
@@ -321,7 +331,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     GestureSend.Outcome.Changed -> {
                         val inState = runCatching { relay.items(state = gesture.state) }.getOrDefault(emptyList())
-                        // Its reply was lost: done, with no change group to undo from here (Agent's history has it).
+                        // Its reply was lost: done, but its change group is unknown here, so no Annuler.
                         if (GestureSend.alreadyApplied(gesture, inState)) _now.update { it.copy(toast = Toast(gesture.message)) }
                         else _now.update { it.copy(changed = it.changed + gesture.title) }
                     }

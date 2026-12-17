@@ -72,4 +72,27 @@ class GestureSendTest {
         assertFalse("not read", GestureSend.alreadyApplied(gesture("done"), emptyList()))
         assertTrue(GestureSend.alreadyApplied(gesture("postponed"), listOf(Item("i1", "task", "m", state = "postponed"))))
     }
+
+    private val friday = java.time.LocalDate.of(2026, 12, 18)
+
+    @Test
+    fun aKeptPostponeChoiceIsDatedOnTheDayItIsSent() {
+        val tomorrow = gesture("postponed").copy(postpone = "Tomorrow")
+        assertEquals(GestureSend.Until.On("2026-12-19"), GestureSend.until(tomorrow, friday))
+        assertEquals(GestureSend.Until.On("2026-12-21"), GestureSend.until(tomorrow.copy(postpone = "NextWeek"), friday))
+        assertEquals(GestureSend.Until.On("2026-12-18"), GestureSend.until(tomorrow.copy(postpone = "Tonight"), friday))
+    }
+
+    @Test
+    fun aFixedDayAlreadyPastWhenSentIsNotSent() {
+        val fixed = gesture("postponed").copy(postponedUntil = "2026-12-17")
+        assertEquals(GestureSend.Until.Passed, GestureSend.until(fixed, friday))
+        assertEquals(GestureSend.Until.On("2026-12-18"), GestureSend.until(fixed.copy(postponedUntil = "2026-12-18"), friday))
+        assertEquals("Pas reporté : le jour choisi est passé. Choisis-en un autre.", GestureSend.PASSED)
+    }
+
+    @Test
+    fun aGestureWithoutADayHasNone() {
+        assertEquals(GestureSend.Until.On(null), GestureSend.until(gesture("done"), friday))
+    }
 }

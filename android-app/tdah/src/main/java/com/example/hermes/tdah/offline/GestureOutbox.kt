@@ -1,6 +1,7 @@
 package com.example.hermes.tdah.offline
 
 import com.example.hermes.tdah.data.Item
+import com.example.hermes.tdah.now.Postpone
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +13,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * Faire, Reporter or Abandonner made while the relay could not be reached (spec §12.4): the triage to send, with the
- * item's [expectedUpdatedAt] as read and the toast [message] once it is written; [createdAt] in epoch millis.
+ * item's [expectedUpdatedAt] as read and the toast [message] once it is written; [createdAt] in epoch millis. A
+ * postpone keeps the person's choice ([postpone], a [Postpone] name), dated on the day it is sent, rather than a day.
  */
 @Serializable
 data class QueuedGesture(
@@ -25,6 +27,7 @@ data class QueuedGesture(
     @SerialName("expected_updated_at") val expectedUpdatedAt: String,
     val message: String,
     @SerialName("created_at") val createdAt: Long,
+    val postpone: String? = null,
 )
 
 /**
@@ -45,10 +48,12 @@ class GestureOutbox(
 
     /** Null when the item was read without its update time (a newer change could be overwritten) or already waits. */
     @Synchronized
-    fun add(item: Item, state: String, reason: String?, postponedUntil: String?, message: String): QueuedGesture? {
+    fun add(item: Item, state: String, reason: String?, postponedUntil: String?, message: String,
+            postpone: Postpone? = null): QueuedGesture? {
         val readAt = item.updatedAt ?: return null
         if (all.any { it.itemId == item.id }) return null
-        val gesture = QueuedGesture(newId(), item.id, item.title, state, reason, postponedUntil, readAt, message, now())
+        val gesture = QueuedGesture(newId(), item.id, item.title, state, reason, postponedUntil.takeIf { postpone == null },
+            readAt, message, now(), postpone?.name)
         store.save(all + gesture)
         all = all + gesture
         _waiting.value = all

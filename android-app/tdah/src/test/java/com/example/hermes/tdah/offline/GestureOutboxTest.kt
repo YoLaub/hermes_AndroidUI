@@ -85,4 +85,13 @@ class GestureOutboxTest {
         File(folder.root, "tdah_gestures.json").writeText("{not json")
         assertTrue(outbox().waiting.value.isEmpty())
     }
+
+    @Test
+    fun aPostponeKeepsThePersonsChoiceNotADay() {
+        val kept = outbox().add(item(), "postponed", null, null, "Reportée : demain",
+            postpone = com.example.hermes.tdah.now.Postpone.Tomorrow)!!
+        assertEquals("Tomorrow", kept.postpone)
+        assertNull(kept.postponedUntil)
+        assertEquals(listOf(kept), outbox().waiting.value)
+    }
 }

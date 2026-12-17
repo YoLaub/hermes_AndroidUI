@@ -3,6 +3,8 @@ package com.example.hermes.tdah.offline
 import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.TdahApi
+import com.example.hermes.tdah.now.Postpone
+import java.time.LocalDate
 
 /**
  * Spec §12.4, gestures kept offline: which ones are kept, and what the relay's answer to a kept one means. A relay
@@ -10,6 +12,24 @@ import com.example.hermes.tdah.data.TdahApi
  */
 object GestureSend {
     enum class Outcome { Sent, Changed, Refused, Keep }
+
+    /** The day a kept gesture postpones to, on the day it is sent: [On] (null: no day), or [Passed]: not sent. */
+    sealed interface Until {
+        data class On(val day: String?) : Until
+        data object Passed : Until
+    }
+
+    /** A fixed day already past when the gesture could leave: it is dropped, and said. */
+    const val PASSED = "Pas reporté : le jour choisi est passé. Choisis-en un autre."
+
+    /** A choice (« Demain ») is dated from [today], the send day; a fixed day is kept unless it is past. */
+    fun until(gesture: QueuedGesture, today: LocalDate): Until {
+        val choice = gesture.postpone?.let { name -> Postpone.entries.firstOrNull { it.name == name } }
+        if (choice != null) return Until.On(choice.date(today))
+        val fixed = gesture.postponedUntil ?: return Until.On(null)
+        val day = runCatching { LocalDate.parse(fixed.take(10)) }.getOrNull()
+        return if (day != null && day < today) Until.Passed else Until.On(fixed)
+    }
 
     /** The item changed since it was read: nothing was written, and the newer change stands. */
     const val CHANGED = "Pas fait : cette action a changé entre-temps."
