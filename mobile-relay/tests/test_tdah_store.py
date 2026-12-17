@@ -80,6 +80,25 @@ def test_opening_a_file_made_before_calendar_outcomes_adds_the_column_and_keeps_
     assert pending["id"] == pending_id and pending["outcome"] is None
 
 
+def test_an_item_has_no_reminder_until_one_is_set(store):
+    item_id = _item(store)
+    assert store.get("item", item_id)["remind_at"] is None
+    store.apply("agent", [Op.update("item", item_id, {"remind_at": "2026-12-17T15:00"})])
+    assert store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
+
+
+def test_opening_a_file_made_before_reminders_adds_the_column_and_keeps_its_items(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    item_id = _item(TdahStore(path))
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE item DROP COLUMN remind_at")
+    reopened = TdahStore(path)
+    item = reopened.get("item", item_id)
+    assert item["title"] == "Appeler le garage" and item["remind_at"] is None
+    reopened.apply("agent", [Op.update("item", item_id, {"remind_at": "2026-12-17T15:00"})])
+    assert reopened.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
+
+
 def test_a_pending_action_outcome_is_one_of_the_phones_reports(store):
     pending_id = _propose(store, _mission(store))
     with pytest.raises(sqlite3.IntegrityError), store._connect() as conn:

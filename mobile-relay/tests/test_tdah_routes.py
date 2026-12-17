@@ -119,6 +119,20 @@ def test_home_lists_uncertain_dates_with_the_persons_words(client, auth, agent):
     assert [(i["title"], i["due_hint"]) for i in uncertain] == [("Relancer le plombier", "début de semaine prochaine")]
 
 
+def test_the_app_reads_each_items_reminder_null_when_none_was_asked(client, auth, agent):
+    reminded = agent("tdah_create_item", kind="task", title="Appeler le garage", due_at=day(0),
+                     remind_at="2026-12-17T15:00")["id"]
+    agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True, due_hint="début de semaine")
+    agent("tdah_set_next_action", item_id=reminded, reason="C'est aujourd'hui")
+    items = {i["title"]: i for i in client.get("/api/tdah/items", headers=auth).json()["items"]}
+    assert items["Appeler le garage"]["remind_at"] == "2026-12-17T15:00" and items["Dossier"]["remind_at"] is None
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["next_action"]["item"]["remind_at"] == "2026-12-17T15:00"
+    assert home["deadlines"][0]["remind_at"] == "2026-12-17T15:00"
+    assert home["uncertain_deadlines"][0]["remind_at"] is None
+    assert agent("tdah_get_next_action")["next_action"]["item"]["remind_at"] == "2026-12-17T15:00"
+
+
 def test_items_and_captures_can_be_filtered(client, auth, agent):
     agent("tdah_create_item", kind="task", title="Tâche")
     agent("tdah_create_item", kind="idea", title="Idée")
