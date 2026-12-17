@@ -824,7 +824,17 @@ def test_a_verification_checks_the_result_again_inside_the_write(tools, monkeypa
 BEYOND = "Envoyer la lettre dépasse mes limites : je te demande"
 
 
-def propose(tools, mission_id, /, tool="tdah_create_item", reason=BEYOND, arguments=None):
+CAPABILITY_OF = {"tdah_create_item": "items.write", "tdah_update_item": "items.write",
+                 "tdah_write_mission_document": "document.write"}
+
+
+def propose(tools, mission_id, /, tool="tdah_create_item", reason=BEYOND, arguments=None, granted=True):
+    """Proposes a mission write; with `granted`, the capability it would use is granted first if it is not valid
+    already (a proposal needs it, decided 2026-12-17, #80)."""
+    capability = CAPABILITY_OF.get(tool)
+    if granted and capability and tools.store.get("mission", mission_id) and not tools.store.rows(
+            "authorisation", mission_id=mission_id, capability=capability, revoked_at=None):
+        grant(tools, mission_id, capability)
     return error_of(tools, "tdah_propose_action", mission_id=mission_id, tool=tool,
                     arguments=arguments or {"kind": "task", "title": "Envoyer la lettre"}, reason=reason)
 
@@ -843,13 +853,32 @@ def test_a_proposal_writes_nothing_and_waits_for_the_persons_confirmation(tools)
     assert pending["arguments"] == {"kind": "task", "title": "Envoyer la lettre", "mission_id": mission_id}
 
 
-def test_a_proposal_needs_no_authorisation_and_widens_none(tools):
+def test_a_proposal_needs_the_capability_its_write_would_use(tools):
     mission_id = new_mission(tools)["id"]
-    assert propose(tools, mission_id, tool="tdah_write_mission_document",
-                   arguments={"content": "Madame, Monsieur"}).code \
-        == "TDAH_VALIDATION_REQUIRED"
-    assert mission(tools, mission_id)["authorisations"] == []
-    assert tools.store.count("mission_document") == 0
+    refused = propose(tools, mission_id, tool="tdah_write_mission_document", arguments={"content": "Madame, Monsieur"},
+                      granted=False)
+    assert refused.code == "TDAH_NOT_AUTHORISED" and refused.payload["capability"] == "document.write"
+    found = mission(tools, mission_id)
+    assert (found["status"], found["status_reason"]) == ("blocked", "Autorisation manquante : document.write")
+    assert tools.store.pending_actions(open_only=False) == []
+
+
+def test_a_proposal_for_a_revoked_capability_is_refused(tools):
+    mission_id = new_mission(tools)["id"]
+    grant(tools, mission_id, "items.write", revoked_at="2026-12-16T10:00:00+00:00")
+    assert propose(tools, mission_id, granted=False).code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.pending_actions(open_only=False) == [] and tools.store.count("item") == 0
+
+
+def test_a_confirmation_is_refused_once_the_capability_was_revoked(tools):
+    mission_id = new_mission(tools)["id"]
+    authorisation_id = grant(tools, mission_id, "items.write")
+    confirmation_id = propose(tools, mission_id).payload["confirmation_id"]
+    tools.store.apply("user", [Op.update("authorisation", authorisation_id,
+                                         {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+    assert refused_confirm(tools, confirmation_id).code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.count("item") == 0
+    assert [p["id"] for p in tools.store.pending_actions()] == [confirmation_id]
 
 
 def test_a_proposal_is_checked_like_the_real_write(tools):
@@ -881,7 +910,7 @@ def test_a_proposal_for_an_unknown_or_verified_mission_is_refused(tools):
 def test_a_proposal_does_not_clear_a_block_for_a_missing_authorisation(tools):
     mission_id = new_mission(tools)["id"]
     error_of(tools, "tdah_create_item", kind="task", title="x", mission_id=mission_id)
-    assert propose(tools, mission_id).code == "TDAH_NOT_AUTHORISED"
+    assert propose(tools, mission_id, granted=False).code == "TDAH_NOT_AUTHORISED"
     assert mission(tools, mission_id)["status"] == "blocked" and tools.store.pending_actions() == []
 
 
@@ -913,15 +942,13 @@ def test_the_persons_confirmation_runs_the_frozen_action_once_as_one_undoable_ch
     assert tools.store.count("item") == 0
 
 
-def test_a_confirmation_stands_for_that_one_action_and_grants_nothing(tools):
+def test_a_confirmation_grants_nothing(tools):
     mission_id = new_mission(tools)["id"]
     confirmation_id = propose(tools, mission_id, tool="tdah_write_mission_document",
                               arguments={"content": "Madame, Monsieur"}).payload["confirmation_id"]
     confirm(tools, confirmation_id)
     assert mission(tools, mission_id)["document"]["content"] == "Madame, Monsieur"
-    assert tools.store.count("authorisation") == 0
-    assert error_of(tools, "tdah_write_mission_document", mission_id=mission_id, content="Autre").code \
-        == "TDAH_NOT_AUTHORISED"
+    assert [a["capability"] for a in mission(tools, mission_id)["authorisations"]] == ["document.write"]
 
 
 def test_a_frozen_update_runs_with_its_frozen_arguments(tools):
@@ -997,7 +1024,7 @@ def test_a_rejection_puts_the_mission_back_to_the_agent_in_a_logged_change(tools
     assert tools.store.reject_pending_action(propose(tools, mission_id).payload["confirmation_id"])
     found = mission(tools, mission_id)
     assert (found["status"], found["status_reason"]) == ("needs_decision", "Action refusée")
-    [group] = [g for g in tools.store.change_groups() if g["actor"] == "user"]
+    [group] = [g for g in tools.store.change_groups() if g["actor"] == "user" and "authorisation" not in g["counts"]]
     assert group["counts"] == {"mission": {"update": 1}}
 
 

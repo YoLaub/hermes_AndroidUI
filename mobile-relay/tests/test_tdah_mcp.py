@@ -119,6 +119,8 @@ def test_a_proposal_beyond_the_limits_answers_validation_required_with_its_confi
                          ["content"][0]["text"])["id"]
     mission = json.loads(call_tool(client, "tdah_create_mission", {"project_id": project, "goal": "Rédiger"})
                          ["content"][0]["text"])["id"]
+    tdah_tools.default_tools().store.apply("user", [tdah_tools.Op.insert("authorisation", {
+        "mission_id": mission, "capability": "items.write", "granted_at": "2026-12-17T09:00:00+00:00"})])
     result = call_tool(client, "tdah_propose_action", {
         "mission_id": mission, "tool": "tdah_create_item", "arguments": {"kind": "task", "title": "Envoyer"},
         "reason": "Envoyer dépasse mes limites"})
