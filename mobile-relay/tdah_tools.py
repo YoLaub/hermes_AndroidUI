@@ -216,7 +216,10 @@ class SetNextAction(Args):
     kind: Literal["item", "triage"] = "item"
     item_id: Optional[str] = Field(None, **ID)
     reason: str = Field(min_length=1, max_length=300)
-    alternatives: list[Alternative] = Field(default_factory=list, max_length=3)
+    alternatives: list[Alternative] = Field(default_factory=list, max_length=3, description=(
+        "Up to 3 open tasks that come next by the same rules as the next action, in that order, each with its own "
+        "true reason in French (one short sentence); never an idea, never the next action's own item, each once. The "
+        "person may pick one in the app. None for a triage. Set without alternatives, none are kept."))
 
     @model_validator(mode="after")
     def _kind_rule(self):
