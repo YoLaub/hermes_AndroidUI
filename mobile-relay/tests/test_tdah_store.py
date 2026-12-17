@@ -99,6 +99,35 @@ def test_opening_a_file_made_before_reminders_adds_the_column_and_keeps_its_item
     assert reopened.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
 
 
+def test_an_item_has_no_duration_until_one_is_set(store):
+    item_id = _item(store)
+    assert store.get("item", item_id)["duration_min"] is None
+    store.apply("agent", [Op.update("item", item_id, {"duration_min": 5})])
+    assert store.get("item", item_id)["duration_min"] == 5
+
+
+@pytest.mark.parametrize("minutes", [0, -5, 481])
+def test_a_duration_is_whole_minutes_from_1_to_480(store, minutes):
+    item_id = _item(store)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.update("item", item_id, {"duration_min": minutes})])
+    assert store.get("item", item_id)["duration_min"] is None
+
+
+def test_opening_a_file_made_before_durations_adds_the_column_and_keeps_its_items(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    item_id = _item(TdahStore(path))
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE item DROP COLUMN duration_min")
+    reopened = TdahStore(path)
+    item = reopened.get("item", item_id)
+    assert item["title"] == "Appeler le garage" and item["duration_min"] is None
+    reopened.apply("agent", [Op.update("item", item_id, {"duration_min": 480})])
+    assert reopened.get("item", item_id)["duration_min"] == 480
+    with pytest.raises(sqlite3.IntegrityError):
+        reopened.apply("agent", [Op.update("item", item_id, {"duration_min": 481})])
+
+
 def test_a_pending_action_outcome_is_one_of_the_phones_reports(store):
     pending_id = _propose(store, _mission(store))
     with pytest.raises(sqlite3.IntegrityError), store._connect() as conn:
@@ -209,6 +238,37 @@ def test_changing_the_next_action_can_be_undone(store):
     group = store.set_next_action("user", item_id=second, reason="Choisie par toi.")
     store.undo(group, "user")
     assert store.next_action()["item_id"] == first and store.next_action()["chosen_by"] == "agent"
+
+
+def test_a_next_action_keeps_its_alternatives_in_order_and_a_new_one_without_them_keeps_none(store):
+    first, second, third = _item(store), _item(store), _item(store)
+    alternatives = [{"item_id": third, "reason": "Puis le dossier."}, {"item_id": second, "reason": "Ensuite."}]
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.", alternatives=alternatives)
+    assert store.next_action()["alternatives"] == alternatives
+    store.set_next_action("agent", item_id=second, reason="Seule tâche ouverte.")
+    assert store.next_action()["alternatives"] == []
+
+
+def test_alternatives_change_in_the_next_actions_change_group_and_come_back_on_undo(store):
+    first, second = _item(store), _item(store)
+    kept = [{"item_id": second, "reason": "Ensuite."}]
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.", alternatives=kept)
+    group = store.set_next_action("agent", kind="triage", reason="Trop de choses : on trie ?")
+    [change] = store.changes(group)
+    assert change["entity"] == "next_action"
+    store.undo(group, "user")
+    assert store.next_action()["item_id"] == first and store.next_action()["alternatives"] == kept
+
+
+def test_opening_a_file_made_before_alternatives_adds_them_empty_and_keeps_the_next_action(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    old_store = TdahStore(path)
+    item_id = _item(old_store)
+    old_store.set_next_action("agent", item_id=item_id, reason="Échéance vendredi.")
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE next_action DROP COLUMN alternatives")
+    reopened = TdahStore(path)
+    assert reopened.next_action()["item_id"] == item_id and reopened.next_action()["alternatives"] == []
 
 
 def test_no_next_action_yet(store):

@@ -328,6 +328,85 @@ def test_a_reminder_for_a_missions_item_needs_items_write(tools):
     assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
 
 
+# ── Duration (#93, spec §12.4) ───────────────────────────────────────────────
+
+def test_an_item_is_created_with_its_duration_or_none(tools):
+    item_id = new_item(tools, duration_min=5)
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["id"] == item_id and item["duration_min"] == 5
+    assert tools.store.get("item", new_item(tools, title="Sans durée"))["duration_min"] is None
+
+
+def test_a_duration_is_set_and_cleared_as_logged_undoable_changes(tools):
+    item_id = new_item(tools)
+    set_receipt = call(tools, "tdah_update_item", id=item_id, duration_min=30)
+    [change] = tools.store.changes(set_receipt["change_group_id"])
+    assert change["before"]["duration_min"] is None and change["after"]["duration_min"] == 30
+    clear_receipt = call(tools, "tdah_update_item", id=item_id, duration_min=None)
+    assert tools.store.get("item", item_id)["duration_min"] is None
+    call(tools, "tdah_undo", change_group_id=clear_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["duration_min"] == 30
+    call(tools, "tdah_undo", change_group_id=set_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["duration_min"] is None
+
+
+def test_changing_another_field_keeps_the_duration(tools):
+    item_id = new_item(tools, duration_min=5)
+    call(tools, "tdah_update_item", id=item_id, title="Appeler le garage Dupont")
+    assert tools.store.get("item", item_id)["duration_min"] == 5
+
+
+@pytest.mark.parametrize("name", ["tdah_create_item", "tdah_update_item", "tdah_add_capture_with_items"])
+def test_the_agent_is_told_a_duration_is_never_a_guess(name):
+    [tool] = [t for t in TOOLS if t["name"] == name]
+    properties = tool["inputSchema"]["properties"]
+    if name == "tdah_add_capture_with_items":
+        properties = properties["items"]["items"]["properties"]
+    told = " ".join(properties["duration_min"]["description"].split()).lower()
+    assert "only when" in told and "plain" in told and "the person said" in told and "never a guess" in told
+    assert "minutes" in told
+    assert ("null to clear" in told) == (name == "tdah_update_item")
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 481, 5.0, 2.5, "5", "5 min", True, False, []])
+def test_a_duration_is_whole_minutes_from_1_to_480(tools, minutes):
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", duration_min=minutes).code == "INVALID_ARGUMENTS"
+    item_id = new_item(tools)
+    assert error_of(tools, "tdah_update_item", id=item_id, duration_min=minutes).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="x",
+                    items=[{"kind": "task", "title": "x", "duration_min": minutes}]).code == "INVALID_ARGUMENTS"
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["duration_min"] is None and len(tools.store.change_groups()) == 1
+
+
+@pytest.mark.parametrize("minutes", [1, 480])
+def test_a_duration_may_be_one_minute_or_a_whole_day_of_eight_hours(tools, minutes):
+    assert tools.store.get("item", new_item(tools, duration_min=minutes))["duration_min"] == minutes
+
+
+def test_a_drop_may_carry_a_duration_on_its_items(tools):
+    receipt = call(tools, "tdah_add_capture_with_items", source="text", raw_text="Envoyer un message à Paul",
+                   items=[{"kind": "task", "title": "Envoyer un message à Paul", "duration_min": 5}])
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["duration_min"] == 5 and receipt["item_ids"] == [item["id"]]
+
+
+def test_a_duration_for_a_missions_item_needs_items_write(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    refused = error_of(tools, "tdah_update_item", id=item_id, duration_min=5, mission_id=mission_id)
+    assert refused.code == "TDAH_NOT_AUTHORISED" and tools.store.get("item", item_id)["duration_min"] is None
+    grant(tools, mission_id, "items.write")
+    call(tools, "tdah_update_item", id=item_id, duration_min=5, mission_id=mission_id)
+    assert tools.store.get("item", item_id)["duration_min"] == 5
+
+
+def test_the_next_action_read_by_the_agent_carries_its_items_duration(tools):
+    item_id = new_item(tools, duration_min=5)
+    call(tools, "tdah_set_next_action", item_id=item_id, reason="Un message suffit")
+    assert call(tools, "tdah_get_next_action")["next_action"]["item"]["duration_min"] == 5
+
+
 # ── Next action ──────────────────────────────────────────────────────────────
 
 def test_the_agent_sets_the_next_action_with_a_reason(tools):
@@ -349,6 +428,119 @@ def test_the_next_action_can_be_a_triage(tools):
 
 def test_no_next_action_yet(tools):
     assert call(tools, "tdah_get_next_action") == {"next_action": None}
+
+
+# ── Next action alternatives (#93, spec §12.4) ───────────────────────────────
+
+def _alt(item_id, reason="Ensuite, la plus proche."):
+    return {"item_id": item_id, "reason": reason}
+
+
+def test_the_agent_stores_up_to_three_alternatives_with_their_reasons(tools):
+    first, *others = [new_item(tools, title=f"Tâche {n}") for n in range(4)]
+    receipt = call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+                   alternatives=[_alt(others[2], "Puis le dossier."), _alt(others[0]), _alt(others[1], "Simple.")])
+    assert len(tools.store.changes(receipt["change_group_id"])) == 1
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert [(a["item"]["id"], a["reason"]) for a in current["alternatives"]] == [
+        (others[2], "Puis le dossier."), (others[0], "Ensuite, la plus proche."), (others[1], "Simple.")]
+    assert current["alternatives"][0]["item"]["title"] == "Tâche 3"
+
+
+def test_a_next_action_set_without_alternatives_has_none(tools):
+    first, second = new_item(tools), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.", alternatives=[_alt(second)])
+    call(tools, "tdah_set_next_action", item_id=second, reason="Seule tâche ouverte.")
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
+    call(tools, "tdah_set_next_action", kind="triage", reason="On trie ?", alternatives=[])
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
+
+
+def test_undoing_a_next_action_brings_its_alternatives_back(tools):
+    first, second = new_item(tools), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.", alternatives=[_alt(second)])
+    receipt = call(tools, "tdah_set_next_action", item_id=second, reason="Seule tâche ouverte.")
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    [alternative] = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert alternative["item"]["id"] == second
+
+
+def test_alternatives_read_back_are_only_the_ones_still_open_tasks(tools):
+    first, done, later = new_item(tools), new_item(tools, title="Faite"), new_item(tools, title="Plus tard")
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+         alternatives=[_alt(done), _alt(later)])
+    groups_before = len(tools.store.change_groups())
+    call(tools, "tdah_update_item", id=done, state="done")
+    shown = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert [a["item"]["id"] for a in shown] == [later]
+    assert len(tools.store.change_groups()) == groups_before + 1  # reading wrote nothing
+    assert len(tools.store.next_action()["alternatives"]) == 2
+
+
+def test_alternatives_must_be_open_tasks_or_deadlines_other_than_the_next_action_each_once(tools):
+    first, second = new_item(tools), new_item(tools)
+    idea = new_item(tools, kind="idea", title="Une idée")
+    thought = new_item(tools, kind="thought", title="Une pensée")
+    closed = new_item(tools, title="Faite")
+    call(tools, "tdah_update_item", id=closed, state="done")
+    refused = [
+        [_alt("unknown-item")],
+        [_alt(idea)],
+        [_alt(thought)],
+        [_alt(closed)],
+        [_alt(first)],
+        [_alt(second), _alt(second, "Encore.")],
+        [_alt(second, "")],
+        [_alt(second, "   ")],
+        [_alt(second), _alt(idea), _alt(thought), _alt(closed)],
+        [{"item_id": second}],
+        [{"item_id": second, "reason": "x", "extra": 1}],
+        [second],
+    ]
+    for alternatives in refused:
+        error = error_of(tools, "tdah_set_next_action", item_id=first, reason="x", alternatives=alternatives)
+        assert error.code == "INVALID_ARGUMENTS", alternatives
+    assert tools.store.next_action() is None
+
+
+def test_the_agent_is_told_which_alternatives_to_give(tools):
+    [tool] = [t for t in TOOLS if t["name"] == "tdah_set_next_action"]
+    told = " ".join(tool["inputSchema"]["properties"]["alternatives"]["description"].split()).lower()
+    assert "up to 3" in told and "open tasks or deadlines" in told and "come next by the same rules" in told
+    assert "never an idea" in told
+    assert "true reason" in told and "in french" in told and "triage" in told
+    assert "without alternatives, none are kept" in told
+
+
+def test_an_open_deadline_may_be_an_alternative_like_a_task(tools):
+    first = new_item(tools)
+    deadline = new_item(tools, kind="deadline", title="Dossier à rendre", due_at="2026-12-21")
+    call(tools, "tdah_set_next_action", item_id=first, reason="En retard.",
+         alternatives=[_alt(deadline, "Puis le dossier, à rendre lundi.")])
+    [shown] = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert shown["item"]["id"] == deadline and shown["reason"] == "Puis le dossier, à rendre lundi."
+    app(tools).run_app("app_choose_alternative", {"item_id": deadline})
+    assert tools.store.next_action()["item_id"] == deadline
+
+
+def test_an_alternative_turned_into_an_idea_or_a_thought_is_no_longer_shown(tools):
+    first, second, third = new_item(tools), new_item(tools, kind="deadline"), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="En retard.", alternatives=[_alt(second), _alt(third)])
+    call(tools, "tdah_update_item", id=second, kind="idea")
+    call(tools, "tdah_update_item", id=third, kind="thought")
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
+
+
+def test_more_than_three_alternatives_are_refused(tools):
+    first, *others = [new_item(tools, title=f"Tâche {n}") for n in range(5)]
+    error = error_of(tools, "tdah_set_next_action", item_id=first, reason="x", alternatives=[_alt(i) for i in others])
+    assert error.code == "INVALID_ARGUMENTS" and tools.store.next_action() is None
+
+
+def test_a_triage_has_no_alternatives(tools):
+    error = error_of(tools, "tdah_set_next_action", kind="triage", reason="On trie ?",
+                     alternatives=[_alt(new_item(tools))])
+    assert error.code == "INVALID_ARGUMENTS" and tools.store.next_action() is None
 
 
 # ── Undo ─────────────────────────────────────────────────────────────────────
@@ -1158,3 +1350,92 @@ def test_a_drop_may_carry_a_reminder_on_its_items(tools):
     assert item["remind_at"] == "2026-12-17T15:00" and receipt["item_ids"] == [item["id"]]
     assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="x",
                     items=[{"kind": "task", "title": "x", "remind_at": "demain 15h"}]).code == "INVALID_ARGUMENTS"
+
+
+# ── The person picks a day for an uncertain date (#93, spec §12.4) ───────────
+
+def test_the_person_sets_a_firm_day_keeping_their_words_in_one_undoable_change(tools):
+    item_id = new_item(tools, due_uncertain=True, due_hint="début de semaine prochaine")
+    receipt = app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": "2026-12-21"})
+    [change] = tools.store.changes(receipt["change_group_id"])
+    assert change["actor"] == "user"
+    item = tools.store.get("item", item_id)
+    assert (item["due_at"], item["due_uncertain"], item["due_hint"]) == ("2026-12-21", 0, "début de semaine prochaine")
+    call(app(tools), "tdah_undo", change_group_id=receipt["change_group_id"])
+    item = tools.store.get("item", item_id)
+    assert (item["due_at"], item["due_uncertain"]) == (None, 1)
+
+
+@pytest.mark.parametrize("due_at", ["", "2026-02-30", "2026-12-21T10:00", "21/12/2026", "2026-1-5", 20261221, None,
+                                    "٢٠٢٦-12-21", "２０２６-12-21"])
+def test_the_day_is_a_real_date(tools, due_at):
+    item_id = new_item(tools, due_uncertain=True, due_hint="bientôt")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": due_at})
+    assert caught.value.code == "INVALID_ARGUMENTS" and tools.store.get("item", item_id)["due_uncertain"] == 1
+
+
+def test_a_day_is_set_only_on_an_open_item_that_exists(tools):
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": "nope", "due_at": "2026-12-21"})
+    assert caught.value.code == "TDAH_NOT_FOUND"
+    item_id = new_item(tools, due_uncertain=True, due_hint="bientôt")
+    call(tools, "tdah_update_item", id=item_id, state="done")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": "2026-12-21"})
+    assert caught.value.code == "INVALID_ARGUMENTS" and tools.store.get("item", item_id)["due_at"] is None
+
+
+# ── The person picks one of the alternatives (#93, spec §12.4) ───────────────
+
+def _with_alternatives(tools):
+    first, second, third = (new_item(tools, title=t) for t in ("Garage", "Dossier", "Bureau"))
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+         alternatives=[_alt(second, "Puis le dossier."), _alt(third, "Simple.")])
+    return first, second, third
+
+
+def test_the_person_makes_an_alternative_the_next_action_with_its_reason(tools):
+    first, second, third = _with_alternatives(tools)
+    receipt = app(tools).run_app("app_choose_alternative", {"item_id": third})
+    [change] = tools.store.changes(receipt["change_group_id"])
+    assert change["actor"] == "user"
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert (current["item_id"], current["reason"], current["chosen_by"]) == (third, "Simple.", "user")
+    assert [(a["item"]["id"], a["reason"]) for a in current["alternatives"]] == [
+        (second, "Puis le dossier."), (first, "Échéance vendredi.")]
+
+
+def test_choosing_an_alternative_can_be_undone(tools):
+    first, second, third = _with_alternatives(tools)
+    receipt = app(tools).run_app("app_choose_alternative", {"item_id": second})
+    call(app(tools), "tdah_undo", change_group_id=receipt["change_group_id"])
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert (current["item_id"], current["chosen_by"]) == (first, "agent")
+    assert [a["item"]["id"] for a in current["alternatives"]] == [second, third]
+
+
+def test_only_a_stored_alternative_still_an_open_task_can_be_chosen(tools):
+    first, second, third = _with_alternatives(tools)
+    other = new_item(tools, title="Autre")
+    call(tools, "tdah_update_item", id=third, state="done")
+    for item_id in (other, first, third, "nope"):
+        with pytest.raises(TdahError) as caught:
+            app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+        assert caught.value.code == "INVALID_ARGUMENTS", item_id
+    call(tools, "tdah_update_item", id=second, kind="idea")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": second})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    assert tools.store.next_action()["item_id"] == first
+
+
+def test_nothing_to_choose_without_a_next_action_or_after_a_triage(tools):
+    item_id = new_item(tools)
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_set_next_action", kind="triage", reason="On trie ?")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+    assert caught.value.code == "INVALID_ARGUMENTS"

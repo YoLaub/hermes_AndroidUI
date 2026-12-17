@@ -5,8 +5,10 @@ The relay admin issues it; issuing a new one revokes the old. Failed attempts co
 blocking. The app reads; its only writes are the person's own triage of an item, undo (actor `user`), storing the file of
 a photo drop, which the agent then records as a capture (issue #61), the person's own mission decisions: granting and
 revoking an authorisation, verifying a result (issue #71), confirming or rejecting an action the agent froze beyond
-a mission's limits (issue #70), and reporting what the phone did with a confirmed appointment (issue #73): the relay
-never writes the calendar.
+a mission's limits (issue #70), reporting what the phone did with a confirmed appointment (issue #73): the relay
+never writes the calendar, and from Now (issue #93) picking a day for an uncertain date and choosing one of the next
+action's alternatives. A triage queued offline carries the item's updated_at as read and is refused (409) if the item
+changed since.
 """
 from typing import Annotated, Optional
 
@@ -19,13 +21,14 @@ from fastapi.responses import JSONResponse
 APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
 _STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_NOT_AUTHORISED": 403, "TDAH_UNDO_REFUSED": 409}
-_TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to"}
+_TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to", "expected_updated_at"}
 ORPHAN_PHOTO_SECONDS = 24 * 3600
 
 
 def _error(error: tdah_tools.TdahError) -> JSONResponse:
+    """The normalised error body; a write refused because its item changed since it was read is a conflict (409)."""
     body = {"error_code": error.code, "message": error.message, **(error.payload or {})}
-    return JSONResponse(body, status_code=_STATUS.get(error.code, 400))
+    return JSONResponse(body, status_code=409 if body.get("changed") else _STATUS.get(error.code, 400))
 
 
 def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_admin_request) -> APIRouter:
@@ -107,7 +110,7 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         tools = authorize(request)
         if "state" not in body or not set(body) <= _TRIAGE_FIELDS:
             return JSONResponse({"error_code": "INVALID_ARGUMENTS",
-                                 "message": "only state, reason, postponed_until and delegated_to can be set"}, status_code=400)
+                                 "message": "only state, reason, postponed_until, delegated_to and expected_updated_at can be set"}, status_code=400)
         arguments = {"id": item_id, "state": body["state"]}
         if body.get("reason") is not None:
             arguments["state_reason"] = body["reason"]
@@ -115,7 +118,29 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
             arguments["postponed_until"] = body["postponed_until"]
         if body.get("delegated_to") is not None:
             arguments["delegated_to"] = body["delegated_to"]
-        return run(tools, "tdah_update_item", arguments)
+        if "expected_updated_at" not in body:
+            return run(tools, "tdah_update_item", arguments)
+        if not isinstance(body["expected_updated_at"], str):
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS",
+                                 "message": "expected_updated_at is the item's updated_at as read"}, status_code=400)
+        try:
+            return tools.run_unless_changed("tdah_update_item", arguments, item_id, body["expected_updated_at"])
+        except tdah_tools.TdahError as error:
+            return _error(error)
+
+    @router.post("/items/{item_id}/due")
+    def set_due(request: Request, item_id: str, body: JsonObject):
+        """The person picks a firm day for an uncertain date (spec §12.4): their words stay in due_hint."""
+        tools = authorize(request)
+        if set(body) != {"due_at"}:
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": "only due_at can be set"},
+                                status_code=400)
+        return run_app(tools, "app_set_due", {"item_id": item_id, "due_at": body["due_at"]})
+
+    @router.post("/next-action/choose")
+    def choose(request: Request, body: JsonObject):
+        """The person makes one of the stored alternatives the next action (spec §12.4)."""
+        return run_app(authorize(request), "app_choose_alternative", body)
 
     @router.get("/changes")
     def changes(request: Request, since: Optional[str] = None, limit: int = 50):

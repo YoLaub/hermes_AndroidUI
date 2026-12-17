@@ -1,7 +1,7 @@
 """The TDAH app's HTTP API on the relay (/api/tdah/*, SPEC-tdah-hermes §6), behind a dedicated token that opens
 nothing else. The app reads; its only writes are the person's own triage of an item and undo (actor `user`)."""
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import database
 import pytest
@@ -133,6 +133,62 @@ def test_the_app_reads_each_items_reminder_null_when_none_was_asked(client, auth
     assert agent("tdah_get_next_action")["next_action"]["item"]["remind_at"] == "2026-12-17T15:00"
 
 
+def test_the_app_reads_each_items_duration_null_when_none_was_given(client, auth, agent):
+    timed = agent("tdah_create_item", kind="task", title="Envoyer un message", due_at=day(0), duration_min=5)["id"]
+    agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True, due_hint="début de semaine")
+    agent("tdah_set_next_action", item_id=timed, reason="Un message suffit")
+    items = {i["title"]: i for i in client.get("/api/tdah/items", headers=auth).json()["items"]}
+    assert items["Envoyer un message"]["duration_min"] == 5 and items["Dossier"]["duration_min"] is None
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["next_action"]["item"]["duration_min"] == 5
+    assert home["deadlines"][0]["duration_min"] == 5
+    assert home["uncertain_deadlines"][0]["duration_min"] is None
+    assert agent("tdah_get_next_action")["next_action"]["item"]["duration_min"] == 5
+
+
+def test_home_shows_the_alternatives_with_their_item_rows_and_reasons_in_order(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier", duration_min=5)["id"]
+    third = agent("tdah_create_item", kind="task", title="Ranger le bureau")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": third, "reason": "Puis le bureau."}, {"item_id": second, "reason": "Simple."}])
+    items = {i["id"]: i for i in client.get("/api/tdah/items", headers=auth).json()["items"]}
+    shown = client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"]
+    assert shown == [{"item": items[third], "reason": "Puis le bureau."}, {"item": items[second], "reason": "Simple."}]
+
+
+def test_home_keeps_only_alternatives_still_open_tasks_and_writes_nothing(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier")["id"]
+    third = agent("tdah_create_item", kind="task", title="Ranger le bureau")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": second, "reason": "Ensuite."}, {"item_id": third, "reason": "Puis."}])
+    client.post(f"/api/tdah/items/{second}/state", json={"state": "done"}, headers=auth)
+    agent("tdah_update_item", id=third, kind="idea")
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"] == changes
+
+
+def test_home_shows_an_open_deadline_among_the_alternatives(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    deadline = agent("tdah_create_item", kind="deadline", title="Dossier à rendre", due_at=day(4))["id"]
+    agent("tdah_set_next_action", item_id=first, reason="En retard.",
+          alternatives=[{"item_id": deadline, "reason": "Puis le dossier."}])
+    [shown] = client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"]
+    assert shown["item"]["id"] == deadline and shown["item"]["kind"] == "deadline"
+    response = client.post("/api/tdah/next-action/choose", headers=auth, json={"item_id": deadline})
+    assert response.status_code == 200, response.text
+
+
+def test_home_alternatives_are_empty_when_none_were_stored(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="Seule tâche ouverte.")
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+    agent("tdah_set_next_action", kind="triage", reason="On trie ?")
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+
+
 def test_items_and_captures_can_be_filtered(client, auth, agent):
     agent("tdah_create_item", kind="task", title="Tâche")
     agent("tdah_create_item", kind="idea", title="Idée")
@@ -198,6 +254,90 @@ def test_delegating_without_saying_to_whom_is_refused(client, auth, agent):
     for body in ({"state": "delegated"}, {"state": "delegated", "delegated_to": " "}):
         response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth, json=body)
         assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
+
+
+def test_the_person_picks_a_day_for_an_uncertain_date_and_can_undo_it(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True,
+                    due_hint="début de semaine prochaine")["id"]
+    response = client.post(f"/api/tdah/items/{item_id}/due", headers=auth, json={"due_at": day(4)})
+    assert response.status_code == 200, response.text
+    store = tdah_tools.default_tools().store
+    [change] = store.changes(response.json()["change_group_id"])
+    assert change["actor"] == "user"
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["uncertain_deadlines"] == [] and home["deadlines"][0]["due_hint"] == "début de semaine prochaine"
+    assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
+    assert client.get("/api/tdah/home", headers=auth).json()["uncertain_deadlines"][0]["id"] == item_id
+
+
+def test_the_day_route_takes_only_a_real_day(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True, due_hint="bientôt")["id"]
+    for body in ({}, {"due_at": "2026-02-30"}, {"due_at": day(1), "due_uncertain": True}, {"due_at": day(1), "item_id": "x"},
+                 {"due_at": day(1) + "T10:00"}):
+        response = client.post(f"/api/tdah/items/{item_id}/due", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    assert client.post("/api/tdah/items/nope/due", headers=auth, json={"due_at": day(1)}).status_code == 404
+    assert client.post(f"/api/tdah/items/{item_id}/due", json={"due_at": day(1)}).status_code == 401
+    assert agent("tdah_list_items")["items"][0]["due_uncertain"] == 1
+
+
+def test_the_person_chooses_another_next_action_among_the_alternatives_and_can_undo_it(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": second, "reason": "Un message suffit."}])
+    response = client.post("/api/tdah/next-action/choose", headers=auth, json={"item_id": second})
+    assert response.status_code == 200, response.text
+    shown = client.get("/api/tdah/home", headers=auth).json()["next_action"]
+    assert (shown["item"]["id"], shown["reason"], shown["chosen_by"]) == (second, "Un message suffit.", "user")
+    assert [(a["item"]["id"], a["reason"]) for a in shown["alternatives"]] == [(first, "Échéance vendredi.")]
+    assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["id"] == first
+
+
+def test_choosing_takes_only_a_stored_alternative(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    other = agent("tdah_create_item", kind="task", title="Autre")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.")
+    for body in ({"item_id": other}, {"item_id": first}, {}, {"item_id": other, "reason": "x"}):
+        response = client.post("/api/tdah/next-action/choose", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    assert client.post("/api/tdah/next-action/choose", json={"item_id": other}).status_code == 401
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["id"] == first
+
+
+def test_a_queued_gesture_applies_when_the_item_did_not_change_since_it_was_read(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    read = client.get("/api/tdah/items", headers=auth).json()["items"][0]["updated_at"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "done", "expected_updated_at": read})
+    assert response.status_code == 200, response.text
+    assert agent("tdah_list_items")["items"][0]["state"] == "done"
+
+
+def test_a_queued_gesture_on_an_item_changed_since_is_refused_and_writes_nothing(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="C'est le plus proche")
+    read = client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["updated_at"]
+    tdah_tools.default_tools().store._clock = lambda: datetime.now(timezone.utc) + timedelta(seconds=1)
+    agent("tdah_update_item", id=item_id, state="postponed", state_reason="Demain", postponed_until=day(1))
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "done", "expected_updated_at": read})
+    assert response.status_code == 409
+    assert response.json() == {"error_code": "INVALID_ARGUMENTS", "changed": True,
+                               "message": "the item changed since it was read"}
+    assert agent("tdah_list_items")["items"][0]["state"] == "postponed"
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"] == changes
+
+
+def test_the_expected_updated_at_is_a_string(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    for expected in (None, 12, ["x"]):
+        response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                               json={"state": "done", "expected_updated_at": expected})
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", expected
+    assert agent("tdah_list_items")["items"][0]["state"] == "open"
 
 
 def test_errors_are_normalised(client, auth):
