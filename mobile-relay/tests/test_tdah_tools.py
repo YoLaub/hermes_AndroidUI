@@ -1150,3 +1150,11 @@ def test_a_mission_waiting_for_the_persons_decision_cannot_be_undone(tools):
         assert "confirm or reject" in caught.value.message and "FOREIGN KEY" not in caught.value.message
     assert tools.store.get("mission", receipt["id"]) and tools.store.open_pending_action(confirmation_id)
 
+
+def test_a_drop_may_carry_a_reminder_on_its_items(tools):
+    receipt = call(tools, "tdah_add_capture_with_items", source="text", raw_text="Appeler le garage, rappelle-moi à 15 h",
+                   items=[{"kind": "task", "title": "Appeler le garage", "remind_at": "2026-12-17T15:00"}])
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["remind_at"] == "2026-12-17T15:00" and receipt["item_ids"] == [item["id"]]
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="x",
+                    items=[{"kind": "task", "title": "x", "remind_at": "demain 15h"}]).code == "INVALID_ARGUMENTS"

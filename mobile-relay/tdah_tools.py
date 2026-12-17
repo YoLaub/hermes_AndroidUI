@@ -123,6 +123,7 @@ class NewItem(Args):
     due_uncertain: bool = False
     due_hint: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
+    remind_at: Optional[str] = Field(None, description=_REMIND_AT)
 
     @model_validator(mode="after")
     def _date_rule(self):
@@ -135,7 +136,6 @@ class CreateItem(NewItem):
     itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
     invent a precise date."""
     capture_id: Optional[str] = Field(None, **ID)
-    remind_at: Optional[str] = Field(None, description=_REMIND_AT)
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
