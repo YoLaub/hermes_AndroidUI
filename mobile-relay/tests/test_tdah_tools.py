@@ -1330,3 +1330,37 @@ def test_a_drop_may_carry_a_reminder_on_its_items(tools):
     assert item["remind_at"] == "2026-12-17T15:00" and receipt["item_ids"] == [item["id"]]
     assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="x",
                     items=[{"kind": "task", "title": "x", "remind_at": "demain 15h"}]).code == "INVALID_ARGUMENTS"
+
+
+# ── The person picks a day for an uncertain date (#93, spec §12.4) ───────────
+
+def test_the_person_sets_a_firm_day_keeping_their_words_in_one_undoable_change(tools):
+    item_id = new_item(tools, due_uncertain=True, due_hint="début de semaine prochaine")
+    receipt = app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": "2026-12-21"})
+    [change] = tools.store.changes(receipt["change_group_id"])
+    assert change["actor"] == "user"
+    item = tools.store.get("item", item_id)
+    assert (item["due_at"], item["due_uncertain"], item["due_hint"]) == ("2026-12-21", 0, "début de semaine prochaine")
+    call(app(tools), "tdah_undo", change_group_id=receipt["change_group_id"])
+    item = tools.store.get("item", item_id)
+    assert (item["due_at"], item["due_uncertain"]) == (None, 1)
+
+
+@pytest.mark.parametrize("due_at", ["", "2026-02-30", "2026-12-21T10:00", "21/12/2026", "2026-1-5", 20261221, None,
+                                    "٢٠٢٦-12-21", "２０２６-12-21"])
+def test_the_day_is_a_real_date(tools, due_at):
+    item_id = new_item(tools, due_uncertain=True, due_hint="bientôt")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": due_at})
+    assert caught.value.code == "INVALID_ARGUMENTS" and tools.store.get("item", item_id)["due_uncertain"] == 1
+
+
+def test_a_day_is_set_only_on_an_open_item_that_exists(tools):
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": "nope", "due_at": "2026-12-21"})
+    assert caught.value.code == "TDAH_NOT_FOUND"
+    item_id = new_item(tools, due_uncertain=True, due_hint="bientôt")
+    call(tools, "tdah_update_item", id=item_id, state="done")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": "2026-12-21"})
+    assert caught.value.code == "INVALID_ARGUMENTS" and tools.store.get("item", item_id)["due_at"] is None

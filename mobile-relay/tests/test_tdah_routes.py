@@ -245,6 +245,31 @@ def test_delegating_without_saying_to_whom_is_refused(client, auth, agent):
         assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS"
 
 
+def test_the_person_picks_a_day_for_an_uncertain_date_and_can_undo_it(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True,
+                    due_hint="début de semaine prochaine")["id"]
+    response = client.post(f"/api/tdah/items/{item_id}/due", headers=auth, json={"due_at": day(4)})
+    assert response.status_code == 200, response.text
+    store = tdah_tools.default_tools().store
+    [change] = store.changes(response.json()["change_group_id"])
+    assert change["actor"] == "user"
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["uncertain_deadlines"] == [] and home["deadlines"][0]["due_hint"] == "début de semaine prochaine"
+    assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
+    assert client.get("/api/tdah/home", headers=auth).json()["uncertain_deadlines"][0]["id"] == item_id
+
+
+def test_the_day_route_takes_only_a_real_day(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True, due_hint="bientôt")["id"]
+    for body in ({}, {"due_at": "2026-02-30"}, {"due_at": day(1), "due_uncertain": True}, {"due_at": day(1), "item_id": "x"},
+                 {"due_at": day(1) + "T10:00"}):
+        response = client.post(f"/api/tdah/items/{item_id}/due", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    assert client.post("/api/tdah/items/nope/due", headers=auth, json={"due_at": day(1)}).status_code == 404
+    assert client.post(f"/api/tdah/items/{item_id}/due", json={"due_at": day(1)}).status_code == 401
+    assert agent("tdah_list_items")["items"][0]["due_uncertain"] == 1
+
+
 def test_errors_are_normalised(client, auth):
     response = client.post("/api/tdah/items/nope/state", headers=auth, json={"state": "done"})
     assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"

@@ -41,6 +41,7 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
 # The person's local wall-clock time, no offset (spec §5.4, §8.1): ASCII digits only, a real date and time.
 _LOCAL_SLOT = "%Y-%m-%dT%H:%M"
 _LOCAL_SLOT_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$")
+_DAY_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 ItemKind = Literal["task", "deadline", "thought", "idea"]
 ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
@@ -450,6 +451,25 @@ class Confirm(Args):
     confirmation_id: str = Field(**ID)
 
 
+class SetDue(Args):
+    """The person picks a firm day for an item's date (spec §12.4): due_at is set, the date is no longer uncertain,
+    their words stay in due_hint."""
+    item_id: str = Field(**ID)
+    due_at: str
+
+    @field_validator("due_at")
+    @classmethod
+    def _real_day(cls, value):
+        message = "expected a real day, YYYY-MM-DD"
+        if not _DAY_FORMAT.match(value):
+            raise ValueError(message)
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(message) from None
+        return value
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -524,6 +544,7 @@ APP_MODELS = {
     "app_confirm": Confirm,
     "app_calendar_outcome": CalendarOutcome,
     "app_calendar_cancelled": CalendarCancelled,
+    "app_set_due": SetDue,
 }
 
 
@@ -589,6 +610,7 @@ class TdahTools:
             "app_confirm": self._confirm,
             "app_calendar_outcome": self._calendar_outcome,
             "app_calendar_cancelled": self._calendar_cancelled,
+            "app_set_due": self._set_due,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -729,6 +751,15 @@ class TdahTools:
         self._require("item", args.id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
         return self._write([Op.update("item", args.id, values)], "item updated", guard)
+
+    def _set_due(self, args: SetDue) -> dict:
+        item = self.store.get("item", args.item_id)
+        if item is None:
+            raise LookupError(f"item {args.item_id} not found")
+        if item["state"] != "open":
+            raise TdahError("INVALID_ARGUMENTS", "only an open item gets a day")
+        return self._write([Op.update("item", args.item_id, {"due_at": args.due_at, "due_uncertain": 0})],
+                           "day set")
 
     def _group_items(self, args: GroupItems) -> dict:
         for item_id in args.item_ids:
