@@ -95,7 +95,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
         /** One check now: at a chosen time's alarm, or after the settings changed. */
         fun runNow(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.REPLACE,
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<ReminderWorker>().build())
         }
 
