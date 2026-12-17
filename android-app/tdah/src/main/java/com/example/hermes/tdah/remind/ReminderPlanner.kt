@@ -5,6 +5,9 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** Why a reminder goes out (spec §8.1), in priority order: the first wins when they compete. */
 enum class Trigger(val text: String) {
@@ -59,6 +62,33 @@ data class ReminderMemory(val day: LocalDate? = null, val sent: List<Sent> = emp
     fun pause(today: LocalDate): ReminderMemory = copy(pausedOn = today)
 
     fun pausedOn(today: LocalDate): Boolean = pausedOn == today
+
+    @Serializable
+    private data class Stored(val day: String? = null, val sent: List<StoredSent> = emptyList(),
+                              @SerialName("paused_on") val pausedOn: String? = null)
+
+    @Serializable
+    private data class StoredSent(val item: String, val trigger: String)
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun encode(memory: ReminderMemory): String = json.encodeToString(Stored.serializer(), Stored(
+            memory.day?.toString(), memory.sent.map { StoredSent(it.itemId, it.trigger.name) }, memory.pausedOn?.toString()))
+
+        /** Unreadable or absent: nothing remembered (at worst a reminder goes out once more). */
+        fun decode(text: String?): ReminderMemory {
+            val stored = text?.let { runCatching { json.decodeFromString(Stored.serializer(), it) }.getOrNull() }
+                ?: return ReminderMemory()
+            return ReminderMemory(
+                day = stored.day?.let(::dateOrNull),
+                sent = stored.sent.mapNotNull { s -> Trigger.entries.find { it.name == s.trigger }?.let { Sent(s.item, it) } },
+                pausedOn = stored.pausedOn?.let(::dateOrNull),
+            )
+        }
+
+        private fun dateOrNull(text: String): LocalDate? = runCatching { LocalDate.parse(text) }.getOrNull()
+    }
 }
 
 /**
