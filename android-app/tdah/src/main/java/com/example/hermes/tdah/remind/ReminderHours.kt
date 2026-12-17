@@ -2,6 +2,10 @@ package com.example.hermes.tdah.remind
 
 import java.time.LocalTime
 
+/** The reminder settings as the settings screen edits them: the switch and the quiet hours in whole hours. */
+data class ReminderChoice(val enabled: Boolean = true, val quietStart: Int = ReminderHours.DEFAULT_START,
+                          val quietEnd: Int = ReminderHours.DEFAULT_END)
+
 /** The quiet hours as the settings show and keep them: whole hours, 0 to 23. */
 object ReminderHours {
     const val DEFAULT_START = 21

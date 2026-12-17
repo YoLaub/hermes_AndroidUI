@@ -42,7 +42,9 @@ import com.example.hermes.tdah.now.TriageHold
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.notice.ReminderWorker
 import com.example.hermes.tdah.offline.AfterTurn
+import com.example.hermes.tdah.remind.ReminderChoice
 import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.CaptureTurn
 import com.example.hermes.tdah.offline.GestureOutbox
@@ -158,7 +160,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     /** The network back while the app is open: retries, so the waiting captures leave on their own (spec §9). */
     private val networkBack = NetworkBack(app) { viewModelScope.launch { onNetworkBack() } }
 
+    private val _reminders = MutableStateFlow(ReminderChoice())
+    /** The « Rappels » switch and quiet hours (spec §8.1), as stored. */
+    val reminders: StateFlow<ReminderChoice> = _reminders
+
     init {
+        viewModelScope.launch {
+            val stored = settings.reminderSettings()
+            _reminders.value = ReminderChoice(stored.enabled, stored.quiet.start.hour, stored.quiet.end.hour)
+        }
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
         viewModelScope.launch {
             val connection = settings.connection()
@@ -208,6 +218,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             _chat.value = ChatState()
             startedUp = true
             open(connection, candidate)
+        }
+    }
+
+    /** Saved at once (no « Se connecter » needed), then one check, so the change and its alarm apply now. */
+    fun setReminders(choice: ReminderChoice) {
+        _reminders.value = choice
+        viewModelScope.launch {
+            settings.saveReminderSettings(choice.enabled, choice.quietStart, choice.quietEnd)
+            ReminderWorker.runNow(getApplication())
         }
     }
 

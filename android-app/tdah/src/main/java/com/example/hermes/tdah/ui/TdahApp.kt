@@ -66,7 +66,10 @@ fun TdahApp(vm: TdahViewModel) {
         AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = TdahColors.Accent)
         }
-        is AppState.Setup -> SetupScreen(state.form, state.saving, state.failure, vm::save)
+        is AppState.Setup -> {
+            val reminders by vm.reminders.collectAsStateWithLifecycle()
+            SetupScreen(state.form, state.saving, state.failure, vm::save, reminders, vm::setReminders)
+        }
         is AppState.Ready -> {
             AskNotifications(relaySetUp = state.connection.tdahToken != null)
             Tabs(vm)
