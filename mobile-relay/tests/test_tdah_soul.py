@@ -49,3 +49,13 @@ def test_the_profile_teaches_the_calendar_tool_and_its_honest_outcome():
 
 def test_the_profile_no_longer_says_the_calendar_has_no_tool():
     assert "have no tool yet" not in SOUL
+
+
+def test_a_proposal_is_taught_to_need_the_access_it_would_use():
+    rule = _paragraph_with("tdah_propose_action")
+    assert "authorisation" in rule and "TDAH_NOT_AUTHORISED" in rule  # a proposal lifts a limit, never a missing access
+
+
+def test_reporting_done_asks_the_person_to_check_the_result():
+    rule = _paragraph_with("Report `done`")
+    assert "« J’ai vérifié »" in rule  # the person's own check, named as the app shows it
