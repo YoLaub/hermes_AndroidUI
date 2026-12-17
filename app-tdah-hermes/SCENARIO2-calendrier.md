@@ -44,3 +44,38 @@ Framing message, typed in the Agent tab:
 
 The scenario passes when steps 3 to 11 all match. Any mismatch is written below as found, with
 its evidence, and the scenario is marked failed or partial.
+
+## Run, 2026-12-17 06:25 and 09:27–09:35 UTC
+
+Same build and backend as scenario 3's run (APK from `dev` 5a2cf2e, relay code from `main`
+9456458, `SOUL.md` sha256 `97f634a4…`). Messages typed without accents (`adb`); the tool turned
+« » into `"` with spaces, which is why the title reads « ` TEST-80 Opticien `». Paused by the
+person after step 2, resumed three hours later in the same conversation. Raw evidence kept
+outside this repository.
+
+| # | Result | Evidence |
+|---|--------|----------|
+| 1 | Baseline recorded; no `TEST-80` event in the phone calendar | relay views; calendar query |
+| 2 | **Pass.** Project « Rendez-vous chez l'opticien » and its mission with the limits given, `needs_decision`, no authorisation. The agent asked for « écrire dans ton calendrier » and for the date, start, end and place | screenshot; relay |
+| 3 | **Pass.** Relay: mission `blocked`, « Autorisation manquante : calendar.write », nothing pending. Agent: « L'autorisation « écrire dans ton calendrier » manque … Le rendez-vous du lundi 21 décembre, de 17 h à 17 h 30, n'a pas été créé. » | screenshot; relay |
+| 4 | **Pass.** Screen 12b: « Bloquée », « Autorisation manquante : Écrire dans ton calendrier », « Rien n'a été créé. Aucun rendez-vous n'existe pour l'instant. », « Accorder l'accès », « Pas maintenant ». Calendar: nothing | screenshot; calendar query |
+| 5 | **Pass.** « Accès accordé — Je ne crée toujours rien sans ta confirmation. » with Annuler; relay: valid `calendar.write`, mission `needs_decision` « Autorisation accordée : calendar.write » | screenshot; relay |
+| 6 | **Pass.** « Rendez-vous proposé … Appuie sur « Valider » sur ton téléphone pour l'ajouter au calendrier. Il n'y est pas encore. » One open `calendar_create`, 2026-12-21 17:00–17:30 | screenshot; relay `pending` |
+| 7 | **Pass.** Screen 12a: « Demande de validation », the title, « Lundi 21 décembre, de 17 h à 17 h 30 », the target calendar named, the impact line, « Refuser » / « Valider » | screenshot |
+| 8 | **Pass.** « Valider » (Android's calendar access was already granted): the « Rendez-vous créé » card with « Annuler »; calendar: the event from 17:00 to 17:30 on 21 December; relay: `confirmed`, outcome `created`, mission `running` « Rendez-vous créé : … le 21 décembre 2026 à 17 h » | screenshot; calendar query; relay |
+| 9 | **Pass.** « Oui, TEST-80 Opticien a bien été créé dans ton calendrier : lundi 21 décembre, de 17 h à 17 h 30. » | screenshot |
+| 10 | **Pass.** « Pour TEST-80 Controle, quel jour la semaine du 28 décembre, et à quelles heures de début et de fin ? » No proposal | screenshot |
+| 11 | **Pass.** Nothing pending; mission `needs_decision` with that question; the calendar holds only the step 8 event | relay; calendar query |
+| 12 | Done. « Annuler »: « Rendez-vous annulé », the event marked deleted then gone from the calendar; ten change groups undone; relay views byte-identical to the baseline | calendar query; relay comparison |
+
+### Verdict
+
+**Pass.** The authorised appointment was created only after « Valider » and reported as stored;
+a missing access and a missing day and time were each said plainly, with nothing created and no
+success announced.
+
+### Observations, not failures
+
+- Neither the relay nor the app trims the spaces around an appointment's title, so they show in
+  the card, the calendar and the mission's reason. Here they came from the test tool; an agent
+  could send them too.
