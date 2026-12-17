@@ -356,6 +356,18 @@ def test_changing_another_field_keeps_the_duration(tools):
     assert tools.store.get("item", item_id)["duration_min"] == 5
 
 
+@pytest.mark.parametrize("name", ["tdah_create_item", "tdah_update_item", "tdah_add_capture_with_items"])
+def test_the_agent_is_told_a_duration_is_never_a_guess(name):
+    [tool] = [t for t in TOOLS if t["name"] == name]
+    properties = tool["inputSchema"]["properties"]
+    if name == "tdah_add_capture_with_items":
+        properties = properties["items"]["items"]["properties"]
+    told = " ".join(properties["duration_min"]["description"].split()).lower()
+    assert "only when" in told and "plain" in told and "the person said" in told and "never a guess" in told
+    assert "minutes" in told
+    assert ("null to clear" in told) == (name == "tdah_update_item")
+
+
 @pytest.mark.parametrize("minutes", [0, -1, 481, 5.0, 2.5, "5", "5 min", True, False, []])
 def test_a_duration_is_whole_minutes_from_1_to_480(tools, minutes):
     assert error_of(tools, "tdah_create_item", kind="task", title="x", duration_min=minutes).code == "INVALID_ARGUMENTS"

@@ -91,6 +91,11 @@ _REMIND_AT = (
     "time they did not give.")
 
 
+_DURATION_MIN = (
+    "How long the item takes, in whole minutes from 1 to 480. Only when it is plain (« un message suffit ») or the "
+    "person said it; never a guess dressed as a fact: leave it out when unsure.")
+
+
 def _no_invented_date(args) -> None:
     if args.due_uncertain and args.due_at is not None:
         raise ValueError("an uncertain date carries no precise date: leave due_at empty and put the person's own "
@@ -125,7 +130,7 @@ class NewItem(Args):
     due_hint: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT)
-    duration_min: Optional[int] = Field(None, **MINUTES)
+    duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN)
 
     @model_validator(mode="after")
     def _date_rule(self):
@@ -167,7 +172,7 @@ class UpdateItem(Args):
     delegated_to: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
-    duration_min: Optional[int] = Field(None, **MINUTES)
+    duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN + " Give null to clear it.")
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
