@@ -129,7 +129,10 @@ object ReminderPlanner {
         val first = chosenNow.take(room.coerceAtLeast(0))
         // A chosen time still to come today keeps its place: the lower triggers take only what is left.
         val lowerRoom = (room - first.size - chosenLater).coerceAtLeast(0)
-        val lower = (deadlines + forgotten).filter { r -> first.none { it.itemId == r.itemId } }
+        // An item is reminded once a day by the lower triggers: one already reminded today (by any trigger) is not
+        // reminded again, so one item never takes several of the day's 3 reminders through its triggers in turn.
+        val lower = (deadlines + forgotten)
+            .filter { r -> first.none { it.itemId == r.itemId } && sent.none { it.itemId == r.itemId } }
             .distinctBy { it.itemId }.take(lowerRoom)
         return first + lower
     }

@@ -174,6 +174,15 @@ class ReminderPlannerTest {
     }
 
     @Test
+    fun anItemAlreadyRemindedTodayIsNotRemindedAgainByALowerTrigger() {
+        val both = item("i1", dueAt = "2026-12-17", remindAt = "2026-12-17T09:00")
+        val first = plan(at(10, 0), listOf(both), nextAction = both, lastOpened = at(5, 0))
+        val memory = first.fold(ReminderMemory()) { m, r -> m.withSent(today, r) }
+        assertEquals(emptyList<Reminder>(),
+            plan(at(10, 15), listOf(both), nextAction = both, lastOpened = at(5, 0), memory = memory))
+    }
+
+    @Test
     fun yesterdaysRemindersDoNotCountToday() {
         val yesterday = today.minusDays(1)
         val memory = listOf("a", "b", "c").fold(ReminderMemory()) { m, id ->
