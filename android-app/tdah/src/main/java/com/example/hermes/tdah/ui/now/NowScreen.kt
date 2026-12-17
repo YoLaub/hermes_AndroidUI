@@ -115,6 +115,7 @@ import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
 import com.example.hermes.tdah.offline.canKeep
+import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.offline.GestureSend
 import com.example.hermes.tdah.offline.QueuedGesture
 import com.example.hermes.tdah.offline.OfflineText
@@ -208,7 +209,7 @@ fun NowScreen(
             }
             Spacer(Modifier.height(tail.tail))
         }
-        BottomOverlay(state.toast, waiting, tail, onUndo, onDismissToast, onCapture)
+        BottomOverlay(NowToasts.shown(state.toast, state.offline), waiting, tail, onUndo, onDismissToast, onCapture)
     }
     when (val open = sheet) {
         is Sheet.Postpone -> PostponeSheet(onDismiss = { sheet = null }) { choice, reason ->
