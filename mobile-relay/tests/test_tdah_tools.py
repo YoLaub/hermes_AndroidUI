@@ -1364,3 +1364,58 @@ def test_a_day_is_set_only_on_an_open_item_that_exists(tools):
     with pytest.raises(TdahError) as caught:
         app(tools).run_app("app_set_due", {"item_id": item_id, "due_at": "2026-12-21"})
     assert caught.value.code == "INVALID_ARGUMENTS" and tools.store.get("item", item_id)["due_at"] is None
+
+
+# ── The person picks one of the alternatives (#93, spec §12.4) ───────────────
+
+def _with_alternatives(tools):
+    first, second, third = (new_item(tools, title=t) for t in ("Garage", "Dossier", "Bureau"))
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+         alternatives=[_alt(second, "Puis le dossier."), _alt(third, "Simple.")])
+    return first, second, third
+
+
+def test_the_person_makes_an_alternative_the_next_action_with_its_reason(tools):
+    first, second, third = _with_alternatives(tools)
+    receipt = app(tools).run_app("app_choose_alternative", {"item_id": third})
+    [change] = tools.store.changes(receipt["change_group_id"])
+    assert change["actor"] == "user"
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert (current["item_id"], current["reason"], current["chosen_by"]) == (third, "Simple.", "user")
+    assert [(a["item"]["id"], a["reason"]) for a in current["alternatives"]] == [
+        (second, "Puis le dossier."), (first, "Échéance vendredi.")]
+
+
+def test_choosing_an_alternative_can_be_undone(tools):
+    first, second, third = _with_alternatives(tools)
+    receipt = app(tools).run_app("app_choose_alternative", {"item_id": second})
+    call(app(tools), "tdah_undo", change_group_id=receipt["change_group_id"])
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert (current["item_id"], current["chosen_by"]) == (first, "agent")
+    assert [a["item"]["id"] for a in current["alternatives"]] == [second, third]
+
+
+def test_only_a_stored_alternative_still_an_open_task_can_be_chosen(tools):
+    first, second, third = _with_alternatives(tools)
+    other = new_item(tools, title="Autre")
+    call(tools, "tdah_update_item", id=third, state="done")
+    for item_id in (other, first, third, "nope"):
+        with pytest.raises(TdahError) as caught:
+            app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+        assert caught.value.code == "INVALID_ARGUMENTS", item_id
+    call(tools, "tdah_update_item", id=second, kind="idea")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": second})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    assert tools.store.next_action()["item_id"] == first
+
+
+def test_nothing_to_choose_without_a_next_action_or_after_a_triage(tools):
+    item_id = new_item(tools)
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+    assert caught.value.code == "INVALID_ARGUMENTS"
+    call(tools, "tdah_set_next_action", kind="triage", reason="On trie ?")
+    with pytest.raises(TdahError) as caught:
+        app(tools).run_app("app_choose_alternative", {"item_id": item_id})
+    assert caught.value.code == "INVALID_ARGUMENTS"

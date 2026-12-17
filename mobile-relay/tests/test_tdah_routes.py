@@ -270,6 +270,31 @@ def test_the_day_route_takes_only_a_real_day(client, auth, agent):
     assert agent("tdah_list_items")["items"][0]["due_uncertain"] == 1
 
 
+def test_the_person_chooses_another_next_action_among_the_alternatives_and_can_undo_it(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": second, "reason": "Un message suffit."}])
+    response = client.post("/api/tdah/next-action/choose", headers=auth, json={"item_id": second})
+    assert response.status_code == 200, response.text
+    shown = client.get("/api/tdah/home", headers=auth).json()["next_action"]
+    assert (shown["item"]["id"], shown["reason"], shown["chosen_by"]) == (second, "Un message suffit.", "user")
+    assert [(a["item"]["id"], a["reason"]) for a in shown["alternatives"]] == [(first, "Échéance vendredi.")]
+    assert client.post(f"/api/tdah/undo/{response.json()['change_group_id']}", headers=auth).status_code == 200
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["id"] == first
+
+
+def test_choosing_takes_only_a_stored_alternative(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    other = agent("tdah_create_item", kind="task", title="Autre")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.")
+    for body in ({"item_id": other}, {"item_id": first}, {}, {"item_id": other, "reason": "x"}):
+        response = client.post("/api/tdah/next-action/choose", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    assert client.post("/api/tdah/next-action/choose", json={"item_id": other}).status_code == 401
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["id"] == first
+
+
 def test_errors_are_normalised(client, auth):
     response = client.post("/api/tdah/items/nope/state", headers=auth, json={"state": "done"})
     assert response.status_code == 404 and response.json()["error_code"] == "TDAH_NOT_FOUND"

@@ -470,6 +470,11 @@ class SetDue(Args):
         return value
 
 
+class ChooseAlternative(Args):
+    """The person makes one of the stored alternatives the next action, with the reason the agent gave it."""
+    item_id: str = Field(**ID)
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -545,6 +550,7 @@ APP_MODELS = {
     "app_calendar_outcome": CalendarOutcome,
     "app_calendar_cancelled": CalendarCancelled,
     "app_set_due": SetDue,
+    "app_choose_alternative": ChooseAlternative,
 }
 
 
@@ -611,6 +617,7 @@ class TdahTools:
             "app_calendar_outcome": self._calendar_outcome,
             "app_calendar_cancelled": self._calendar_cancelled,
             "app_set_due": self._set_due,
+            "app_choose_alternative": self._choose_alternative,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -782,6 +789,21 @@ class TdahTools:
         changes = self.store.changes(group)
         return {"change_group_id": group, "rows": len(changes), "summary": "next action set",
                 "id": changes[0]["entity_id"]}
+
+    def _choose_alternative(self, args: ChooseAlternative) -> dict:
+        """The chosen item becomes the next action with its stored reason; in its place among the alternatives goes the
+        previous next action's item with its reason. One change group, the person's."""
+        current = self.store.next_action()
+        stored = current["alternatives"] if current else []
+        [chosen] = [a for a in stored if a["item_id"] == args.item_id] or [None]
+        if chosen is None or not _open_task(self.store.get("item", args.item_id)):
+            raise TdahError("INVALID_ARGUMENTS", "this item is not one of the next action's alternatives still open")
+        previous = {"item_id": current["item_id"], "reason": current["reason"]} if current["item_id"] else None
+        swapped = (previous if alternative is chosen else alternative for alternative in stored)
+        alternatives = [alternative for alternative in swapped if alternative is not None]
+        group = self.store.set_next_action(self.actor, item_id=args.item_id, reason=chosen["reason"],
+                                           alternatives=alternatives)
+        return {"change_group_id": group, "rows": 1, "summary": "next action chosen", "id": current["id"]}
 
     def _upsert_project(self, args: UpsertProject) -> dict:
         fields = args.model_dump(exclude_none=True, exclude={"id", "steps"})

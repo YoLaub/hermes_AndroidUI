@@ -6,7 +6,8 @@ blocking. The app reads; its only writes are the person's own triage of an item,
 a photo drop, which the agent then records as a capture (issue #61), the person's own mission decisions: granting and
 revoking an authorisation, verifying a result (issue #71), confirming or rejecting an action the agent froze beyond
 a mission's limits (issue #70), reporting what the phone did with a confirmed appointment (issue #73): the relay
-never writes the calendar, and picking a day for an uncertain date (issue #93).
+never writes the calendar, picking a day for an uncertain date and choosing one of the next action's alternatives
+(issue #93).
 """
 from typing import Annotated, Optional
 
@@ -125,6 +126,11 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
             return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": "only due_at can be set"},
                                 status_code=400)
         return run_app(tools, "app_set_due", {"item_id": item_id, "due_at": body["due_at"]})
+
+    @router.post("/next-action/choose")
+    def choose(request: Request, body: JsonObject):
+        """The person makes one of the stored alternatives the next action (spec §12.4)."""
+        return run_app(authorize(request), "app_choose_alternative", body)
 
     @router.get("/changes")
     def changes(request: Request, since: Optional[str] = None, limit: int = 50):
