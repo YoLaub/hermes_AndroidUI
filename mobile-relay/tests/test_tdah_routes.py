@@ -853,3 +853,90 @@ def test_an_appointment_is_rejected_like_any_proposal(client, auth, agent):
     refused = client.post(f"/api/tdah/confirmations/{confirmation}", headers=auth)
     assert refused.status_code == 404 and refused.json()["error_code"] == "TDAH_NOT_FOUND"
     assert agent("tdah_get_mission", mission_id=mission)["mission"]["status_reason"] == "Action refusée"
+
+
+# ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────────
+
+def _idea(agent, title="Jardinage"):
+    return agent("tdah_upsert_project", kind="idea", title=title)["id"]
+
+
+def test_the_person_reads_the_same_map_as_the_agent(client, auth, agent):
+    idea = _idea(agent)
+    node = agent("tdah_add_idea_node", project_id=idea, branch="unknowns", label="Faut-il des photos ?")["node_id"]
+    response = client.get(f"/api/tdah/projects/{idea}/map", headers=auth)
+    assert response.status_code == 200, response.text
+    assert response.json() == agent("tdah_get_idea_map", project_id=idea)
+    assert response.json()["branches"][3] == {"branch": "unknowns", "label": "Inconnues",
+                                              "nodes": [{"id": node, "label": "Faut-il des photos ?",
+                                                         "children": []}]}
+    assert client.get(f"/api/tdah/projects/{idea}/map").status_code == 401
+
+
+def test_the_person_adds_renames_and_removes_nodes_each_undoable(client, auth, agent):
+    idea = _idea(agent)
+    added = client.post(f"/api/tdah/projects/{idea}/map/nodes", headers=auth,
+                        json={"branch": "benefits", "label": " Des légumes frais "})
+    assert added.status_code == 200, added.text
+    assert set(added.json()) == {"node_id", "change_group_id"}
+    node = added.json()["node_id"]
+    child = client.post(f"/api/tdah/projects/{idea}/map/nodes", headers=auth,
+                        json={"branch": "benefits", "parent_id": node, "label": "Tomates"}).json()["node_id"]
+    renamed = client.patch(f"/api/tdah/map/nodes/{node}", headers=auth, json={"label": "Des légumes"})
+    assert renamed.status_code == 200 and set(renamed.json()) == {"change_group_id"}
+    shown = client.get(f"/api/tdah/projects/{idea}/map", headers=auth).json()["branches"][1]["nodes"]
+    assert shown == [{"id": node, "label": "Des légumes", "children": [{"id": child, "label": "Tomates",
+                                                                         "children": []}]}]
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    assert [c["actor"] for c in changes[:3]] == ["user", "user", "user"]
+    removed = client.delete(f"/api/tdah/map/nodes/{node}", headers=auth)
+    assert removed.status_code == 200 and set(removed.json()) == {"change_group_id"}
+    assert client.get(f"/api/tdah/projects/{idea}/map", headers=auth).json()["count"] == 0
+    assert client.post(f"/api/tdah/undo/{removed.json()['change_group_id']}", headers=auth).status_code == 200
+    assert client.get(f"/api/tdah/projects/{idea}/map", headers=auth).json()["branches"][1]["nodes"] == shown
+
+
+def test_a_map_route_answers_the_refusal_with_its_reason(client, auth, agent):
+    idea = _idea(agent)
+    parent = agent("tdah_add_idea_node", project_id=idea, branch="unknowns", label="Quel budget ?")["node_id"]
+    child = agent("tdah_add_idea_node", project_id=idea, branch="unknowns", label="50 €", parent_id=parent)["node_id"]
+    deep = client.post(f"/api/tdah/projects/{idea}/map/nodes", headers=auth,
+                       json={"branch": "unknowns", "parent_id": child, "label": "x"})
+    assert deep.status_code == 400
+    assert deep.json()["error_code"] == "INVALID_ARGUMENTS" and deep.json()["reason"] == "too_deep"
+    for i in range(28):
+        agent("tdah_add_idea_node", project_id=idea, branch="interest", label=f"Nœud {i}")
+    full = client.post(f"/api/tdah/projects/{idea}/map/nodes", headers=auth, json={"branch": "interest", "label": "x"})
+    assert full.status_code == 400 and full.json()["reason"] == "map_full"
+
+
+def test_map_routes_take_only_their_keys_and_known_rows(client, auth, agent):
+    idea = _idea(agent)
+    task = agent("tdah_upsert_project", kind="real_world", title="Bureau")["id"]
+    node = agent("tdah_add_idea_node", project_id=idea, branch="unknowns", label="x")["node_id"]
+    nodes = f"/api/tdah/projects/{idea}/map/nodes"
+    for body in ({"branch": "interest"}, {"branch": "interest", "label": "x", "project_id": task},
+                 {"branch": "interest", "label": "x", "mission_id": "m"}, {"branch": "nope", "label": "x"},
+                 {"branch": "interest", "label": "  "}):
+        response = client.post(nodes, headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    for body in ({}, {"label": "x", "node_id": "y"}, {"label": ""}):
+        response = client.patch(f"/api/tdah/map/nodes/{node}", headers=auth, json=body)
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
+    assert client.get(f"/api/tdah/projects/{task}/map", headers=auth).status_code == 400
+    assert client.get("/api/tdah/projects/nope/map", headers=auth).status_code == 404
+    assert client.post("/api/tdah/projects/nope/map/nodes", headers=auth,
+                       json={"branch": "interest", "label": "x"}).status_code == 404
+    assert client.patch("/api/tdah/map/nodes/nope", headers=auth, json={"label": "x"}).status_code == 404
+    assert client.delete("/api/tdah/map/nodes/nope", headers=auth).status_code == 404
+    assert client.delete(f"/api/tdah/map/nodes/{node}").status_code == 401
+    assert agent("tdah_get_idea_map", project_id=idea)["count"] == 1
+
+
+def test_undoing_an_add_the_person_built_on_is_refused(client, auth, agent):
+    idea = _idea(agent)
+    added = agent("tdah_add_idea_node", project_id=idea, branch="unknowns", label="Quel budget ?")
+    client.post(f"/api/tdah/projects/{idea}/map/nodes", headers=auth,
+                json={"branch": "unknowns", "parent_id": added["node_id"], "label": "50 €"})
+    response = client.post(f"/api/tdah/undo/{added['change_group_id']}", headers=auth)
+    assert response.status_code == 409 and response.json()["error_code"] == "TDAH_UNDO_REFUSED"

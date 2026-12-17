@@ -1601,3 +1601,25 @@ def test_a_node_of_a_project_no_longer_an_idea_is_left_alone(tools):
     call(tools, "tdah_upsert_project", id=idea, kind="digital")
     assert error_of(tools, "tdah_rename_idea_node", node_id=node, label="x").code == "INVALID_ARGUMENTS"
     assert error_of(tools, "tdah_remove_idea_node", node_id=node).code == "INVALID_ARGUMENTS"
+
+
+def test_the_persons_map_actions_are_app_only_and_logged_as_theirs(tools):
+    from tdah_tools import APP_MODELS
+    names = {"app_get_idea_map", "app_add_idea_node", "app_rename_idea_node", "app_remove_idea_node"}
+    assert names <= set(APP_MODELS) and not names & {tool["name"] for tool in TOOLS}
+    idea = new_idea(tools)
+    person = app(tools)
+    node = person.run_app("app_add_idea_node", {"project_id": idea, "branch": "interest", "label": "x"})["node_id"]
+    renamed = person.run_app("app_rename_idea_node", {"node_id": node, "label": "y"})
+    assert [c["actor"] for c in tools.store.changes(renamed["change_group_id"])] == ["user"]
+    assert person.run_app("app_get_idea_map", {"project_id": idea}) == idea_map(tools, idea)
+    person.run_app("app_remove_idea_node", {"node_id": node})
+    assert idea_map(tools, idea)["count"] == 0
+
+
+def test_the_map_never_rewrites_the_ideas_sheet(tools):
+    idea = call(tools, "tdah_upsert_project", title="Jardinage", kind="idea", unknowns="La météo")["id"]
+    node = add_node(tools, idea)["node_id"]
+    call(tools, "tdah_rename_idea_node", node_id=node, label="Des photos ?")
+    call(tools, "tdah_remove_idea_node", node_id=node)
+    assert tools.store.get("project", idea)["unknowns"] == "La météo"

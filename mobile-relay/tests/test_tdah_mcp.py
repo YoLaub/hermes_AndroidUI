@@ -139,3 +139,24 @@ def test_the_agent_cannot_confirm_over_mcp(client):
         result = call_tool(client, name, {"confirmation_id": "x"})
         assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
                                                                                    "PROFILE_DENIED")
+
+
+def test_the_agent_edits_an_idea_map_but_not_through_the_persons_actions(client):
+    listed = names(rpc(client, "tools/list"))
+    assert {"tdah_get_idea_map", "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node"} <= listed
+    assert not any(name.startswith("app_") for name in listed)
+    idea = json.loads(call_tool(client, "tdah_upsert_project", {"title": "Jardinage", "kind": "idea"})
+                      ["content"][0]["text"])["id"]
+    for name in ("app_add_idea_node", "app_get_idea_map"):
+        result = call_tool(client, name, {"project_id": idea, "branch": "interest", "label": "x"})
+        assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
+                                                                                   "PROFILE_DENIED")
+    parent = json.loads(call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns",
+                                                                 "label": "Quel budget ?"})["content"][0]["text"])
+    child = json.loads(call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns",
+                                                                "label": "50 €", "parent_id": parent["node_id"]})
+                       ["content"][0]["text"])
+    deep = call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns", "label": "x",
+                                                    "parent_id": child["node_id"]})
+    code, _, body = deep["content"][0]["text"].partition(": ")
+    assert deep["isError"] and code == "INVALID_ARGUMENTS" and json.loads(body)["reason"] == "too_deep"

@@ -616,6 +616,11 @@ APP_MODELS = {
     "app_calendar_cancelled": CalendarCancelled,
     "app_set_due": SetDue,
     "app_choose_alternative": ChooseAlternative,
+    # The person edits the same map with the same rules (spec §12.5).
+    "app_get_idea_map": GetIdeaMap,
+    "app_add_idea_node": AddIdeaNode,
+    "app_rename_idea_node": RenameIdeaNode,
+    "app_remove_idea_node": RemoveIdeaNode,
 }
 
 
@@ -687,6 +692,10 @@ class TdahTools:
             "app_calendar_cancelled": self._calendar_cancelled,
             "app_set_due": self._set_due,
             "app_choose_alternative": self._choose_alternative,
+            "app_get_idea_map": self._get_idea_map,
+            "app_add_idea_node": self._add_idea_node,
+            "app_rename_idea_node": self._rename_idea_node,
+            "app_remove_idea_node": self._remove_idea_node,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:

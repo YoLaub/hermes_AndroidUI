@@ -7,7 +7,8 @@ a photo drop, which the agent then records as a capture (issue #61), the person'
 revoking an authorisation, verifying a result (issue #71), confirming or rejecting an action the agent froze beyond
 a mission's limits (issue #70), reporting what the phone did with a confirmed appointment (issue #73): the relay
 never writes the calendar, and from Now (issue #93) picking a day for an uncertain date and choosing one of the next
-action's alternatives. A triage queued offline carries the item's updated_at as read and is refused (409) if the item
+action's alternatives, and an idea project's mind map (issue #105): reading it, adding, renaming and removing nodes,
+as the person. A triage queued offline carries the item's updated_at as read and is refused (409) if the item
 changed since.
 """
 from typing import Annotated, Optional
@@ -22,6 +23,7 @@ APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
 _STATUS = {"INVALID_ARGUMENTS": 400, "TDAH_NOT_FOUND": 404, "TDAH_NOT_AUTHORISED": 403, "TDAH_UNDO_REFUSED": 409}
 _TRIAGE_FIELDS = {"state", "reason", "postponed_until", "delegated_to", "expected_updated_at"}
+_NODE_FIELDS = {"branch", "parent_id", "label"}
 ORPHAN_PHOTO_SECONDS = 24 * 3600
 
 
@@ -141,6 +143,31 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     def choose(request: Request, body: JsonObject):
         """The person makes one of the stored alternatives the next action (spec §12.4)."""
         return run_app(authorize(request), "app_choose_alternative", body)
+
+    @router.get("/projects/{project_id}/map")
+    def idea_map(request: Request, project_id: str):
+        """An idea project's mind map, as the agent reads it (spec §12.5)."""
+        return run_app(authorize(request), "app_get_idea_map", {"project_id": project_id})
+
+    @router.post("/projects/{project_id}/map/nodes")
+    def add_idea_node(request: Request, project_id: str, body: JsonObject):
+        tools = authorize(request)
+        if not set(body) <= _NODE_FIELDS:
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS",
+                                 "message": "only branch, parent_id and label can be given"}, status_code=400)
+        return run_app(tools, "app_add_idea_node", {**body, "project_id": project_id})
+
+    @router.patch("/map/nodes/{node_id}")
+    def rename_idea_node(request: Request, node_id: str, body: JsonObject):
+        tools = authorize(request)
+        if set(body) != {"label"}:
+            return JSONResponse({"error_code": "INVALID_ARGUMENTS", "message": "only label can be set"},
+                                status_code=400)
+        return run_app(tools, "app_rename_idea_node", {"node_id": node_id, "label": body["label"]})
+
+    @router.delete("/map/nodes/{node_id}")
+    def remove_idea_node(request: Request, node_id: str):
+        return run_app(authorize(request), "app_remove_idea_node", {"node_id": node_id})
 
     @router.get("/changes")
     def changes(request: Request, since: Optional[str] = None, limit: int = 50):
