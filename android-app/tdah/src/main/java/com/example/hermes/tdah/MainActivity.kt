@@ -35,9 +35,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The forgotten next action (spec §8.1) counts from the last time the app was in front.
         val now = System.currentTimeMillis()
-        lifecycleScope.launch { TdahSettings(applicationContext).saveAppOpenedAt(now) }
-        // A reminder time set since the last check gets its exact alarm now (spec §8.1).
-        ReminderWorker.runNow(this)
+        // A reminder time set since the last check gets its exact alarm now (spec §8.1). The check runs after the
+        // opening time is saved, or it could send a « forgotten next action » reminder as the person opens the app.
+        lifecycleScope.launch {
+            TdahSettings(applicationContext).saveAppOpenedAt(now)
+            ReminderWorker.runNow(this@MainActivity)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
