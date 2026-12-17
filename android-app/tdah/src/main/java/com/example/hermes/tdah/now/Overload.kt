@@ -9,20 +9,23 @@ import kotlinx.serialization.json.Json
 
 /**
  * What the person said to the overload card, kept on the phone: [postponedOn] the day of « Reporter »; [refused] with
- * [newestAtRefusal], the newest capture still to triage then (null: none waited).
+ * [newestAtRefusal], the newest capture still to triage then (null: none waited). [unread]: the captures could not be
+ * read at refusal (offline), so [newestAtRefusal] is not known yet; the next read sets it.
  */
 @Serializable
 data class TriageHold(
     @SerialName("postponed_on") val postponedOn: String? = null,
     val refused: Boolean = false,
     @SerialName("newest_at_refusal") val newestAtRefusal: String? = null,
+    val unread: Boolean = false,
 )
 
 /**
  * Spec §12.4, the overload card (screen 9, a `triage` next action): « Reporter » hides it until tomorrow; « Refuser »
  * hides it until a capture newer than the newest one waiting at refusal arrives to triage. Both stay on the phone and
  * change no item. The signal is the newest `new` capture's created_at, from GET /captures?status=new: a count could
- * stay the same while one capture is triaged and another arrives. When it cannot be read, a refusal stands.
+ * stay the same while one capture is triaged and another arrives. Refused without reading them (offline), the card
+ * stays hidden and the first read sets the mark ([settle]): the captures already there never bring it back.
  */
 object Overload {
     enum class Held { Postponed, Refused }
@@ -31,12 +34,22 @@ object Overload {
 
     fun postpone(today: LocalDate): TriageHold = TriageHold(postponedOn = today.toString())
 
+    /** Refused with the captures read: [newestCapture] is the newest still to triage, null when none waited. */
     fun refuse(newestCapture: String?): TriageHold = TriageHold(refused = true, newestAtRefusal = newestCapture)
+
+    /** Refused while the captures could not be read: held until a read sets the mark. */
+    fun refuseUnread(): TriageHold = TriageHold(refused = true, unread = true)
+
+    /** The first read after an unread refusal: what waits then is what was refused. Any other hold is left as it is. */
+    fun settle(hold: TriageHold, newestCapture: String?): TriageHold =
+        if (hold.refused && hold.unread) refuse(newestCapture) else hold
 
     /** Why the card is hidden now, or null when it shows (the hold is then over and can be forgotten). */
     fun held(hold: TriageHold?, today: LocalDate, newestCapture: String?): Held? = when {
         hold == null -> null
-        hold.refused -> Held.Refused.takeUnless { newestCapture != null && later(newestCapture, hold.newestAtRefusal) }
+        hold.refused -> Held.Refused.takeUnless {
+            !hold.unread && newestCapture != null && later(newestCapture, hold.newestAtRefusal)
+        }
         hold.postponedOn != null ->
             Held.Postponed.takeIf { runCatching { today <= LocalDate.parse(hold.postponedOn) }.getOrDefault(false) }
         else -> null

@@ -338,13 +338,19 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Whether the overload card is held by the person (spec §12.4). A refusal reads the captures still to triage when
-     * the relay answers; unread, it stands. A hold that is over is forgotten.
+     * the relay answers; a refusal made without them gets its mark from this read. Unread, it stands. A hold that is
+     * over is forgotten.
      */
     private suspend fun heldTriage(relay: TdahApi?): Overload.Held? {
-        val hold = Overload.decode(settings.triageHold()) ?: return null
-        val newest = if (hold.refused && relay != null) {
-            runCatching { Overload.newest(relay.captures(status = "new")) }.getOrDefault(hold.newestAtRefusal)
-        } else hold.newestAtRefusal
+        val stored = Overload.decode(settings.triageHold()) ?: return null
+        val read = if (stored.refused && relay != null) {
+            runCatching { Overload.newest(relay.captures(status = "new")) }
+        } else null
+        val hold = read?.getOrNull().let { newest ->
+            if (read?.isSuccess == true) Overload.settle(stored, newest) else stored
+        }
+        if (hold != stored) settings.saveTriageHold(Overload.encode(hold))
+        val newest = if (read?.isSuccess == true) read.getOrNull() else hold.newestAtRefusal
         return Overload.held(hold, LocalDate.now(), newest).also { if (it == null) settings.saveTriageHold(null) }
     }
 
@@ -353,7 +359,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /** « Refuser » on the overload card: hidden until a new capture arrives to triage, on this phone only. */
     fun refuseTriage() = holdTriage(Overload.Held.Refused) {
-        Overload.refuse(api?.let { relay -> runCatching { Overload.newest(relay.captures(status = "new")) }.getOrNull() })
+        val read = api?.let { relay -> runCatching { Overload.newest(relay.captures(status = "new")) } }
+        if (read?.isSuccess == true) Overload.refuse(read.getOrNull()) else Overload.refuseUnread()
     }
 
     /** « Reprendre le tri »: the card shows again. */

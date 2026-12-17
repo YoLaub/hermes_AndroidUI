@@ -32,10 +32,43 @@ class OverloadTest {
     }
 
     @Test
-    fun refusedWithNothingWaitingAnyCaptureBringsItBack() {
+    fun refusedWhenTheCapturesWereReadAndNoneWaitedAnyCaptureBringsItBack() {
         val hold = Overload.refuse(newestCapture = null)
         assertEquals(Overload.Held.Refused, Overload.held(hold, thursday, null))
         assertNull(Overload.held(hold, thursday, "2026-12-17T09:30:00+00:00"))
+    }
+
+    @Test
+    fun refusedWithoutReadingTheCapturesItStaysHeldWhateverWaits() {
+        val hold = Overload.refuseUnread()
+        assertEquals(Overload.Held.Refused, Overload.held(hold, thursday, null))
+        assertEquals("captures already there do not bring it back", Overload.Held.Refused,
+            Overload.held(hold, thursday, "2026-12-17T09:30:00+00:00"))
+    }
+
+    @Test
+    fun theFirstReadAfterAnUnreadRefusalSetsTheMarkWithoutBringingItBack() {
+        val settled = Overload.settle(Overload.refuseUnread(), newestCapture = "2026-12-17T09:30:00+00:00")
+        assertEquals(Overload.refuse("2026-12-17T09:30:00+00:00"), settled)
+        assertEquals(Overload.Held.Refused, Overload.held(settled, thursday, "2026-12-17T09:30:00+00:00"))
+        assertNull("only a newer capture brings it back", Overload.held(settled, thursday, "2026-12-17T10:00:00+00:00"))
+    }
+
+    @Test
+    fun theFirstReadWithNothingWaitingMarksNoneWaited() {
+        assertEquals(Overload.refuse(null), Overload.settle(Overload.refuseUnread(), newestCapture = null))
+    }
+
+    @Test
+    fun aKnownRefusalOrAPostponeIsLeftAsItIs() {
+        val known = Overload.refuse("2026-12-17T08:00:00+00:00")
+        assertEquals(known, Overload.settle(known, "2026-12-17T10:00:00+00:00"))
+        assertEquals(Overload.postpone(thursday), Overload.settle(Overload.postpone(thursday), "x"))
+    }
+
+    @Test
+    fun anUnreadRefusalIsKeptAsText() {
+        assertEquals(Overload.refuseUnread(), Overload.decode(Overload.encode(Overload.refuseUnread())))
     }
 
     @Test
