@@ -133,6 +133,19 @@ def test_the_app_reads_each_items_reminder_null_when_none_was_asked(client, auth
     assert agent("tdah_get_next_action")["next_action"]["item"]["remind_at"] == "2026-12-17T15:00"
 
 
+def test_the_app_reads_each_items_duration_null_when_none_was_given(client, auth, agent):
+    timed = agent("tdah_create_item", kind="task", title="Envoyer un message", due_at=day(0), duration_min=5)["id"]
+    agent("tdah_create_item", kind="deadline", title="Dossier", due_uncertain=True, due_hint="début de semaine")
+    agent("tdah_set_next_action", item_id=timed, reason="Un message suffit")
+    items = {i["title"]: i for i in client.get("/api/tdah/items", headers=auth).json()["items"]}
+    assert items["Envoyer un message"]["duration_min"] == 5 and items["Dossier"]["duration_min"] is None
+    home = client.get("/api/tdah/home", headers=auth).json()
+    assert home["next_action"]["item"]["duration_min"] == 5
+    assert home["deadlines"][0]["duration_min"] == 5
+    assert home["uncertain_deadlines"][0]["duration_min"] is None
+    assert agent("tdah_get_next_action")["next_action"]["item"]["duration_min"] == 5
+
+
 def test_items_and_captures_can_be_filtered(client, auth, agent):
     agent("tdah_create_item", kind="task", title="Tâche")
     agent("tdah_create_item", kind="idea", title="Idée")
