@@ -116,3 +116,8 @@ def test_the_map_rule_states_its_limits_and_says_so_plainly_when_full():
     rule = " ".join(_paragraph_with("tdah_add_idea_node").split())
     assert "3 levels" in rule and "30 nodes" in rule
     assert "too_deep" in rule and "map_full" in rule and "say so plainly" in rule
+
+
+def test_the_three_project_kinds_stay_listed_together():
+    kinds = _paragraph_with("A project is one of three kinds")
+    assert "`idea`" in kinds and "`real_world`" in kinds and "`digital`" in kinds
