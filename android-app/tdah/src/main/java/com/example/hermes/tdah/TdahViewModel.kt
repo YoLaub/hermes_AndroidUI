@@ -32,6 +32,9 @@ import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.now.DueDays
+import com.example.hermes.tdah.project.MapEdit
+import com.example.hermes.tdah.project.MapState
+import com.example.hermes.tdah.project.MapTarget
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.OtherChoice
 import com.example.hermes.tdah.now.Overload
@@ -137,6 +140,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val _detail = MutableStateFlow<DetailState?>(null)
     /** The project or mission opened from the Overview (screen 4 of spec §7); null: the Overview itself. */
     val detail: StateFlow<DetailState?> = _detail
+    private val _ideaMap = MutableStateFlow<MapState?>(null)
+    /** The « Carte mentale » of the idea opened from the Overview (spec §12.5); null: not shown. */
+    val ideaMap: StateFlow<MapState?> = _ideaMap
     /** The screens opened before the current detail, so Back goes to the one before, then to the Overview. */
     private val detailBack = ArrayDeque<Opened>()
     private val _relayDown = MutableStateFlow(false)
@@ -526,6 +532,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun leaveDetail() {
         detailBack.clear()
         _detail.value = null
+        closeMap()
     }
 
     fun loadDetail() {
@@ -690,6 +697,96 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissDetailToast() = _detail.update { it?.copy(toast = null) }
+
+    // ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────
+
+    /** « Carte mentale » on the idea [itemId]: its map read from the relay (what was shown stays while it loads). */
+    fun openMap(itemId: String) {
+        if (_ideaMap.value?.itemId != itemId) _ideaMap.value = MapState(itemId)
+        loadMap()
+    }
+
+    fun closeMap() {
+        _ideaMap.value = null
+    }
+
+    fun loadMap() {
+        val itemId = _ideaMap.value?.itemId ?: return
+        val relay = api ?: run { _ideaMap.update { it?.failed(Problem.NoToken, null) }; return }
+        _ideaMap.update { it?.copy(loading = it.map == null, problem = null, refusal = null) }
+        viewModelScope.launch {
+            runCatching { relay.ideaMap(itemId) }
+                .onSuccess { map ->
+                    val snapshot = Snapshot(map, System.currentTimeMillis())
+                    _relayDown.value = false
+                    _ideaMap.update { if (it?.itemId == itemId) it.loaded(map, snapshot.savedAt) else it }
+                    keep { snapshots.saveMap(itemId, snapshot) }
+                }
+                .onFailure { e ->
+                    if (e is TdahApi.Refused) {
+                        val text = MissionToasts.refusal(e, "Lecture impossible").text
+                        _ideaMap.update { if (it?.itemId == itemId) it.refused(text) else it }
+                        return@onFailure
+                    }
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val kept = if (problem == Problem.Network) kept { snapshots.map(itemId) } else null
+                    _ideaMap.update { if (it?.itemId == itemId) it.failed(problem, kept) else it }
+                }
+        }
+    }
+
+    /** « Ajouter dessous » on a branch, or on a node ([parent]), with the label already checked by [MapEdit.label]. */
+    fun addMapNode(branch: String, parent: String?, label: String) {
+        val text = MapEdit.label(label) ?: return
+        mapWrite("Pas ajouté") { relay, itemId ->
+            MapEdit.added(text, relay.addIdeaNode(itemId, branch, parent, text).changeGroupId)
+        }
+    }
+
+    fun renameMapNode(node: MapTarget.Node, label: String) {
+        val text = MapEdit.label(label) ?: return
+        mapWrite("Pas renommé") { relay, _ -> MapEdit.renamed(text, relay.renameIdeaNode(node.id, text).changeGroupId) }
+    }
+
+    fun removeMapNode(node: MapTarget.Node) =
+        mapWrite("Pas retiré") { relay, _ -> MapEdit.removed(node, relay.removeIdeaNode(node.id).changeGroupId) }
+
+    /** One edit of the person: the relay's answer as the toast (map_full, too_deep in plain words), then the map read again. */
+    private fun mapWrite(prefix: String, write: suspend (TdahApi, String) -> Toast) {
+        val relay = api ?: return
+        val state = _ideaMap.value ?: return
+        if (!state.canWrite) return
+        val from = state.itemId
+        _ideaMap.update { it?.writing() }
+        viewModelScope.launch {
+            val toast = try {
+                write(relay, from)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=map_write_failed reason=${e.javaClass.simpleName}")
+                MapEdit.refusal(e, prefix)
+            }
+            _ideaMap.update { it?.written(from, toast) }
+            loadMap()
+        }
+    }
+
+    fun undoMapToast() {
+        val relay = api ?: return
+        val state = _ideaMap.value ?: return
+        val (next, group) = state.startUndo()
+        _ideaMap.value = next
+        if (group == null) return
+        viewModelScope.launch {
+            val failure = runCatching { relay.undo(group) }.exceptionOrNull()
+                ?.let { e -> if (e is kotlinx.coroutines.CancellationException) throw e else MissionToasts.refusal(e, "Annulation impossible") }
+            _ideaMap.update { it?.undone(state.itemId, failure) }
+            loadMap()
+        }
+    }
+
+    fun dismissMapToast() = _ideaMap.update { it?.copy(toast = null) }
 
     // ── Agent ────────────────────────────────────────────────────────────────
 
