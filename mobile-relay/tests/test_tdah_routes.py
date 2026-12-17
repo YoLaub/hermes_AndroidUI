@@ -170,6 +170,17 @@ def test_home_keeps_only_alternatives_still_open_tasks_and_writes_nothing(client
     assert client.get("/api/tdah/changes", headers=auth).json()["changes"] == changes
 
 
+def test_home_shows_an_open_deadline_among_the_alternatives(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    deadline = agent("tdah_create_item", kind="deadline", title="Dossier à rendre", due_at=day(4))["id"]
+    agent("tdah_set_next_action", item_id=first, reason="En retard.",
+          alternatives=[{"item_id": deadline, "reason": "Puis le dossier."}])
+    [shown] = client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"]
+    assert shown["item"]["id"] == deadline and shown["item"]["kind"] == "deadline"
+    response = client.post("/api/tdah/next-action/choose", headers=auth, json={"item_id": deadline})
+    assert response.status_code == 200, response.text
+
+
 def test_home_alternatives_are_empty_when_none_were_stored(client, auth, agent):
     item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
     agent("tdah_set_next_action", item_id=item_id, reason="Seule tâche ouverte.")

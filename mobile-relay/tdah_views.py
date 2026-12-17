@@ -9,7 +9,7 @@ def home(store: TdahStore) -> dict:
     """What the Now screen shows: the next action and its item, how many captures wait for triage, the nearest dated
     open items (late ones first, so nothing overdue hides), and open items whose date is uncertain. A next action whose
     item is no longer open (done, postponed, delegated, abandoned) is not offered; undoing that change brings it back.
-    Its alternatives are those still open tasks, each with its item row and reason (spec §12.4)."""
+    Its alternatives are those still open tasks or deadlines, each with its item row and reason (spec §12.4)."""
     current = store.next_action()
     if current is not None and current["item_id"]:
         item = store.get("item", current["item_id"])

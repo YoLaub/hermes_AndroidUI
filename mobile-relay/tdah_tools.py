@@ -199,7 +199,7 @@ class GroupItems(Args):
 
 
 class Alternative(Args):
-    """One open task that comes next by the same rules, with its own true reason."""
+    """One open task or deadline that comes next by the same rules, with its own true reason."""
     item_id: str = Field(**ID)
     reason: str = Field(min_length=1, max_length=300)
 
@@ -788,8 +788,9 @@ class TdahTools:
     def _set_next_action(self, args: SetNextAction) -> dict:
         self._require("item", args.item_id)
         for alternative in args.alternatives:
-            if not _open_task(self.store.get("item", alternative.item_id)):
-                raise TdahError("INVALID_ARGUMENTS", f"alternative {alternative.item_id} is not an open task")
+            if not _may_come_next(self.store.get("item", alternative.item_id)):
+                raise TdahError("INVALID_ARGUMENTS",
+                                f"alternative {alternative.item_id} is not an open task or deadline")
         group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason,
                                            alternatives=[a.model_dump() for a in args.alternatives])
         changes = self.store.changes(group)
@@ -802,7 +803,7 @@ class TdahTools:
         current = self.store.next_action()
         stored = current["alternatives"] if current else []
         [chosen] = [a for a in stored if a["item_id"] == args.item_id] or [None]
-        if chosen is None or not _open_task(self.store.get("item", args.item_id)):
+        if chosen is None or not _may_come_next(self.store.get("item", args.item_id)):
             raise TdahError("INVALID_ARGUMENTS", "this item is not one of the next action's alternatives still open")
         previous = {"item_id": current["item_id"], "reason": current["reason"]} if current["item_id"] else None
         swapped = (previous if alternative is chosen else alternative for alternative in stored)
@@ -1166,18 +1167,21 @@ class TdahTools:
         return {"next_action": {**current, "item": item, "alternatives": alternatives_view(self.store, current)}}
 
 
-def _open_task(item: Optional[dict]) -> bool:
-    """Whether an item may be an alternative to the next action: it exists and is an open task (never an idea)."""
-    return item is not None and item["kind"] == "task" and item["state"] == "open"
+NEXT_ACTION_KINDS = ("task", "deadline")  # an idea or a thought is never the next action (spec §12.1)
+
+
+def _may_come_next(item: Optional[dict]) -> bool:
+    """Whether an item may be an alternative to the next action: it exists, is open, and is a task or a deadline."""
+    return item is not None and item["kind"] in NEXT_ACTION_KINDS and item["state"] == "open"
 
 
 def alternatives_view(store: TdahStore, next_action: dict) -> list:
     """The stored alternatives as the app reads them, in order: each with its item row and reason, only those still
-    open tasks (filtered on read, nothing written)."""
+    open tasks or deadlines (filtered on read, nothing written)."""
     shown = []
     for alternative in next_action["alternatives"]:
         item = store.get("item", alternative["item_id"])
-        if _open_task(item):
+        if _may_come_next(item):
             shown.append({"item": item, "reason": alternative["reason"]})
     return shown
 

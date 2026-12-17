@@ -477,22 +477,22 @@ def test_alternatives_read_back_are_only_the_ones_still_open_tasks(tools):
     assert len(tools.store.next_action()["alternatives"]) == 2
 
 
-def test_alternatives_must_be_open_tasks_other_than_the_next_action_each_once(tools):
+def test_alternatives_must_be_open_tasks_or_deadlines_other_than_the_next_action_each_once(tools):
     first, second = new_item(tools), new_item(tools)
     idea = new_item(tools, kind="idea", title="Une idée")
-    deadline = new_item(tools, kind="deadline", title="Échéance")
+    thought = new_item(tools, kind="thought", title="Une pensée")
     closed = new_item(tools, title="Faite")
     call(tools, "tdah_update_item", id=closed, state="done")
     refused = [
         [_alt("unknown-item")],
         [_alt(idea)],
-        [_alt(deadline)],
+        [_alt(thought)],
         [_alt(closed)],
         [_alt(first)],
         [_alt(second), _alt(second, "Encore.")],
         [_alt(second, "")],
         [_alt(second, "   ")],
-        [_alt(second), _alt(idea), _alt(deadline), _alt(closed)],
+        [_alt(second), _alt(idea), _alt(thought), _alt(closed)],
         [{"item_id": second}],
         [{"item_id": second, "reason": "x", "extra": 1}],
         [second],
@@ -509,6 +509,25 @@ def test_the_agent_is_told_which_alternatives_to_give(tools):
     assert "up to 3" in told and "open tasks" in told and "come next by the same rules" in told
     assert "true reason" in told and "in french" in told and "triage" in told
     assert "without alternatives, none are kept" in told
+
+
+def test_an_open_deadline_may_be_an_alternative_like_a_task(tools):
+    first = new_item(tools)
+    deadline = new_item(tools, kind="deadline", title="Dossier à rendre", due_at="2026-12-21")
+    call(tools, "tdah_set_next_action", item_id=first, reason="En retard.",
+         alternatives=[_alt(deadline, "Puis le dossier, à rendre lundi.")])
+    [shown] = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert shown["item"]["id"] == deadline and shown["reason"] == "Puis le dossier, à rendre lundi."
+    app(tools).run_app("app_choose_alternative", {"item_id": deadline})
+    assert tools.store.next_action()["item_id"] == deadline
+
+
+def test_an_alternative_turned_into_an_idea_or_a_thought_is_no_longer_shown(tools):
+    first, second, third = new_item(tools), new_item(tools, kind="deadline"), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="En retard.", alternatives=[_alt(second), _alt(third)])
+    call(tools, "tdah_update_item", id=second, kind="idea")
+    call(tools, "tdah_update_item", id=third, kind="thought")
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
 
 
 def test_more_than_three_alternatives_are_refused(tools):
