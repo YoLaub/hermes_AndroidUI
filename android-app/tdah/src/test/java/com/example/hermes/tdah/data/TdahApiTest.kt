@@ -417,4 +417,103 @@ class TdahApiTest {
         assertEquals("Bearer tok", auth)
         assertEquals("", body)
     }
+
+    @Test
+    fun anItemReadsItsDurationAndWhenItLastChanged() = runTest {
+        relay.reply = 200 to """{"items":[{"id":"i1","kind":"task","title":"Mutuelle","duration_min":5,
+            "updated_at":"2026-12-17T08:00:00.000000+00:00"},{"id":"i2","kind":"task","title":"Plombier",
+            "duration_min":null},{"id":"i3","kind":"task","title":"Ancien relais"}]}"""
+        val (timed, unset, older) = api.items()
+        assertEquals(5, timed.durationMin)
+        assertEquals("2026-12-17T08:00:00.000000+00:00", timed.updatedAt)
+        assertNull(unset.durationMin)
+        assertNull("a relay without the key: no duration", older.durationMin)
+        assertNull(older.updatedAt)
+    }
+
+    @Test
+    fun theNextActionReadsItsAlternativesEachWithItsReason() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"Le plus proche","chosen_by":"agent",
+            "item":{"id":"i1","kind":"task","title":"Mutuelle"},
+            "alternatives":[{"item":{"id":"i2","kind":"task","title":"Dentiste"},"reason":"Un seul appel"}]}}"""
+        val alternative = api.home().nextAction!!.alternatives.single()
+        assertEquals("Dentiste", alternative.item.title)
+        assertEquals("Un seul appel", alternative.reason)
+    }
+
+    @Test
+    fun aNextActionWithoutTheKeyHasNoAlternatives() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent"}}"""
+        assertEquals(emptyList<Alternative>(), api.home().nextAction!!.alternatives)
+    }
+
+    @Test
+    fun choosingAnAlternativeNamesItsItem() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g7","rows":1}"""
+        assertEquals("g7", api.chooseNext("i2").changeGroupId)
+        val (call, _, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/next-action/choose", call)
+        assertEquals("""{"item_id":"i2"}""", body)
+    }
+
+    @Test
+    fun aDayChosenSetsTheItemsDate() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g8","rows":1}"""
+        assertEquals("g8", api.setDue("i1", "2026-12-21").changeGroupId)
+        val (call, _, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/items/i1/due", call)
+        assertEquals("""{"due_at":"2026-12-21"}""", body)
+    }
+
+    @Test
+    fun aKeptGestureCarriesTheItemAsRead() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g9","rows":1}"""
+        api.setState("i1", "done", reason = null, expectedUpdatedAt = "2026-12-17T08:00:00+00:00")
+        assertEquals("""{"state":"done","expected_updated_at":"2026-12-17T08:00:00+00:00"}""", relay.seen.single().third)
+    }
+
+    @Test
+    fun anItemChangedSinceItWasReadIsToldApart() = runTest {
+        relay.reply = 409 to """{"error_code":"INVALID_ARGUMENTS","changed":true,"message":"item changed"}"""
+        val error = assertThrows(TdahApi.Changed::class.java) {
+            kotlinx.coroutines.runBlocking { api.setState("i1", "done", null, expectedUpdatedAt = "x") }
+        }
+        assertEquals("INVALID_ARGUMENTS", error.code)
+    }
+
+    @Test
+    fun anOtherRefusalIsNotAChange() = runTest {
+        relay.reply = 400 to """{"error_code":"INVALID_ARGUMENTS","message":"bad state"}"""
+        val error = assertThrows(TdahApi.Refused::class.java) {
+            kotlinx.coroutines.runBlocking { api.setState("i1", "done", null) }
+        }
+        assertTrue(error !is TdahApi.Changed)
+    }
+
+    @Test
+    fun capturesAreReadByStatus() = runTest {
+        relay.reply = 200 to """{"captures":[{"id":"c1","status":"new","raw_text":"x","source":"text",
+            "created_at":"2026-12-17T08:00:00+00:00"}]}"""
+        val capture = api.captures(status = "new").single()
+        assertEquals("GET /api/tdah/captures?status=new", relay.seen.single().first)
+        assertEquals("2026-12-17T08:00:00+00:00", capture.createdAt)
+        assertEquals("new", capture.status)
+    }
+
+    @Test
+    fun aMalformedAlternativeIsSkippedNotTheWholeHome() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent",
+            "item":{"id":"i1","kind":"task","title":"Mutuelle"},
+            "alternatives":[{"reason":"sans élément"},{"item":{"id":"i2","kind":"task","title":"Dentiste"},"reason":"Un appel"},
+            "texte",{"item":{"id":"i3"},"reason":"sans titre"}]},"to_triage":1}"""
+        val home = api.home()
+        assertEquals(listOf("Dentiste"), home.nextAction!!.alternatives.map { it.item.title })
+        assertEquals(1, home.toTriage)
+    }
+
+    @Test
+    fun nullAlternativesAreNone() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent","alternatives":null}}"""
+        assertEquals(emptyList<Alternative>(), api.home().nextAction!!.alternatives)
+    }
 }
