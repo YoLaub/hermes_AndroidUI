@@ -1,7 +1,7 @@
 """The TDAH app's HTTP API on the relay (/api/tdah/*, SPEC-tdah-hermes §6), behind a dedicated token that opens
 nothing else. The app reads; its only writes are the person's own triage of an item and undo (actor `user`)."""
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import database
 import pytest
@@ -293,6 +293,40 @@ def test_choosing_takes_only_a_stored_alternative(client, auth, agent):
         assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", body
     assert client.post("/api/tdah/next-action/choose", json={"item_id": other}).status_code == 401
     assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["id"] == first
+
+
+def test_a_queued_gesture_applies_when_the_item_did_not_change_since_it_was_read(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    read = client.get("/api/tdah/items", headers=auth).json()["items"][0]["updated_at"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "done", "expected_updated_at": read})
+    assert response.status_code == 200, response.text
+    assert agent("tdah_list_items")["items"][0]["state"] == "done"
+
+
+def test_a_queued_gesture_on_an_item_changed_since_is_refused_and_writes_nothing(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="C'est le plus proche")
+    read = client.get("/api/tdah/home", headers=auth).json()["next_action"]["item"]["updated_at"]
+    tdah_tools.default_tools().store._clock = lambda: datetime.now(timezone.utc) + timedelta(seconds=1)
+    agent("tdah_update_item", id=item_id, state="postponed", state_reason="Demain", postponed_until=day(1))
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                           json={"state": "done", "expected_updated_at": read})
+    assert response.status_code == 409
+    assert response.json() == {"error_code": "INVALID_ARGUMENTS", "changed": True,
+                               "message": "the item changed since it was read"}
+    assert agent("tdah_list_items")["items"][0]["state"] == "postponed"
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"] == changes
+
+
+def test_the_expected_updated_at_is_a_string(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    for expected in (None, 12, ["x"]):
+        response = client.post(f"/api/tdah/items/{item_id}/state", headers=auth,
+                               json={"state": "done", "expected_updated_at": expected})
+        assert response.status_code == 400 and response.json()["error_code"] == "INVALID_ARGUMENTS", expected
+    assert agent("tdah_list_items")["items"][0]["state"] == "open"
 
 
 def test_errors_are_normalised(client, auth):

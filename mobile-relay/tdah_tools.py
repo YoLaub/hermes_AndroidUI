@@ -629,6 +629,12 @@ class TdahTools:
         """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
         return self._dispatch(MODELS, self._handlers, name, arguments)
 
+    def run_unless_changed(self, name: str, arguments: dict, item_id: str, expected_updated_at: str) -> dict:
+        """Runs one tool that writes the item `item_id` only if the item's updated_at is still `expected_updated_at`,
+        checked inside the write's transaction; otherwise nothing is written and the answer says it changed (a
+        gesture queued offline never overwrites a newer change, spec §12.4)."""
+        return _Unchanged(self, item_id, expected_updated_at).run(name, arguments)
+
     def run_app(self, name: str, arguments: dict) -> dict:
         """Runs one of the app's own actions; they are the person's, so the agent's tools refuse them."""
         if self.actor != PERSON:
@@ -1230,6 +1236,27 @@ class _Frozen(TdahTools):
             still_authorised(conn)
             guard(conn)
         return checked
+
+
+ITEM_CHANGED = "the item changed since it was read"
+
+
+class _Unchanged(TdahTools):
+    """Runs one item write guarded by the item's updated_at as read."""
+
+    def __init__(self, tools: TdahTools, item_id: str, expected_updated_at: str):
+        super().__init__(tools.store, actor=tools.actor, photos=tools.photos)
+        self._item_id = item_id
+        self._expected = expected_updated_at
+
+    def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
+        def unchanged(conn) -> None:
+            row = conn.execute("SELECT updated_at FROM item WHERE id = ?", (self._item_id,)).fetchone()
+            if row is None or row["updated_at"] != self._expected:
+                raise TdahError("INVALID_ARGUMENTS", ITEM_CHANGED, {"changed": True})
+            if guard is not None:
+                guard(conn)
+        return super()._write(ops, summary, unchanged)
 
 
 _instances: dict[str, TdahTools] = {}
