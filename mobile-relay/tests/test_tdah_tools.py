@@ -1601,3 +1601,39 @@ def test_a_node_of_an_item_no_longer_an_idea_is_left_alone(tools):
     call(tools, "tdah_update_item", id=idea, kind="thought")
     assert error_of(tools, "tdah_rename_idea_node", node_id=node, label="x").code == "INVALID_ARGUMENTS"
     assert error_of(tools, "tdah_remove_idea_node", node_id=node).code == "INVALID_ARGUMENTS"
+
+
+def test_a_map_write_for_a_mission_needs_items_write(tools):
+    idea = new_idea(tools)
+    node = add_node(tools, idea)["node_id"]
+    mission_id = new_mission(tools)["id"]
+    writes = [("tdah_add_idea_node", {"item_id": idea, "branch": "interest", "label": "x"}),
+              ("tdah_rename_idea_node", {"node_id": node, "label": "x"}),
+              ("tdah_remove_idea_node", {"node_id": node})]
+    for name, arguments in writes:
+        refused = error_of(tools, name, mission_id=mission_id, **arguments)
+        assert refused.code == "TDAH_NOT_AUTHORISED" and refused.payload["capability"] == "items.write"
+    assert mission(tools, mission_id)["status"] == "blocked"
+    assert idea_map(tools, idea)["branches"][3]["nodes"][0]["label"] == "Faut-il des photos ?"
+    assert idea_map(tools, idea)["count"] == 1
+    grant(tools, mission_id, "items.write")
+    for name, arguments in writes:
+        assert call(tools, name, mission_id=mission_id, **arguments)["change_group_id"]
+    assert idea_map(tools, idea)["count"] == 1
+
+
+def test_a_revocation_meanwhile_stops_the_map_write(tools, monkeypatch):
+    idea = new_idea(tools)
+    mission_id = new_mission(tools)["id"]
+    authorisation_id = grant(tools, mission_id, "items.write")
+    check = tools._valid_authorisations
+
+    def revoke_after_check(*args):
+        found = check(*args)
+        tools.store.apply("user", [Op.update("authorisation", authorisation_id,
+                                             {"revoked_at": "2026-12-16T10:00:00+00:00"})])
+        return found
+    monkeypatch.setattr(tools, "_valid_authorisations", revoke_after_check)
+    assert error_of(tools, "tdah_add_idea_node", mission_id=mission_id, item_id=idea, branch="interest",
+                    label="x").code == "TDAH_NOT_AUTHORISED"
+    assert tools.store.count("idea_node") == 0
