@@ -713,25 +713,29 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMap() {
         val projectId = _ideaMap.value?.projectId ?: return
         val relay = api ?: run { _ideaMap.update { it?.failed(Problem.NoToken, null) }; return }
-        _ideaMap.update { it?.copy(loading = it.map == null, problem = null, refusal = null) }
+        // Numbered, so a read that left before a write's answer never unlocks the edits (see MapState.lockedBefore).
+        val next = _ideaMap.value?.startRead()?.let { it.copy(loading = it.map == null, problem = null, refusal = null) }
+            ?: return
+        _ideaMap.value = next
+        val read = next.reads
         viewModelScope.launch {
             runCatching { relay.ideaMap(projectId) }
                 .onSuccess { map ->
                     val snapshot = Snapshot(map, System.currentTimeMillis())
                     _relayDown.value = false
-                    _ideaMap.update { if (it?.projectId == projectId) it.loaded(map, snapshot.savedAt) else it }
+                    _ideaMap.update { if (it?.projectId == projectId) it.loaded(map, snapshot.savedAt, read) else it }
                     keep { snapshots.saveMap(projectId, snapshot) }
                 }
                 .onFailure { e ->
                     if (e is TdahApi.Refused) {
                         val text = MissionToasts.refusal(e, "Lecture impossible").text
-                        _ideaMap.update { if (it?.projectId == projectId) it.refused(text) else it }
+                        _ideaMap.update { if (it?.projectId == projectId) it.refused(text, read) else it }
                         return@onFailure
                     }
                     val problem = problemOf(e)
                     _relayDown.value = problem == Problem.Network
                     val kept = if (problem == Problem.Network) kept { snapshots.map(projectId) } else null
-                    _ideaMap.update { if (it?.projectId == projectId) it.failed(problem, kept) else it }
+                    _ideaMap.update { if (it?.projectId == projectId) it.failed(problem, kept, read) else it }
                 }
         }
     }

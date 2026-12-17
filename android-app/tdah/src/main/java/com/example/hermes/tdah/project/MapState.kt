@@ -16,6 +16,9 @@ data class MapState(
     val projectId: String, val loading: Boolean = true, val map: IdeaMap? = null, val problem: Problem? = null,
     val refusal: String? = null, val offline: Boolean = false, val syncedAt: Long? = null, val busy: Boolean = false,
     val toast: Toast? = null,
+    /** How many reads were started; [lockedBefore]: a read numbered below it cannot unlock the edits (a write or an
+     *  undo not answered yet is [Int.MAX_VALUE]; answered, the next read started is the one that unlocks). */
+    val reads: Int = 0, val lockedBefore: Int? = null,
 ) {
     /** A write goes to the relay only when what is shown was just read from it, and none is under way. */
     val canWrite: Boolean get() = map != null && !offline && !busy && problem == null && refusal == null && !loading
@@ -25,35 +28,45 @@ data class MapState(
     fun offers(target: MapTarget): List<MapEdit.Offer> =
         MapEdit.offers(target, map?.count ?: 0, map?.max ?: 30, offline = offline, busy = !offline && !canWrite)
 
-    fun loaded(map: IdeaMap, at: Long): MapState = copy(loading = false, map = map, problem = null, refusal = null,
-        offline = false, syncedAt = at, busy = false)
+    /** A read leaves: its number is the new [reads]. */
+    fun startRead(): MapState = copy(reads = reads + 1)
+
+    /** The read numbered [read] unlocks the edits only if no write is waiting for its answer or for a later read. */
+    private fun answeredBy(read: Int): MapState =
+        if (lockedBefore == null || read >= lockedBefore) copy(busy = false, lockedBefore = null) else copy(busy = true)
+
+    fun loaded(map: IdeaMap, at: Long, read: Int = reads): MapState = copy(loading = false, map = map, problem = null,
+        refusal = null, offline = false, syncedAt = at).answeredBy(read)
 
     /**
      * The relay could not be read. Only a network failure keeps a map on screen: the one shown, else the one [kept] on
      * the phone. A rejected token, or no map ever read, is told; never a map the phone does not have.
      */
-    fun failed(problem: Problem, kept: Snapshot<IdeaMap>?): MapState {
-        if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false, busy = false)
-        if (map != null) return copy(loading = false, offline = true, busy = false)
-        if (kept == null) return copy(loading = false, problem = problem, busy = false)
-        return copy(loading = false, map = kept.value, offline = true, syncedAt = kept.savedAt, problem = null, busy = false)
-    }
+    fun failed(problem: Problem, kept: Snapshot<IdeaMap>?, read: Int = reads): MapState = when {
+        problem != Problem.Network -> copy(loading = false, problem = problem, offline = false)
+        map != null -> copy(loading = false, offline = true)
+        kept == null -> copy(loading = false, problem = problem)
+        else -> copy(loading = false, map = kept.value, offline = true, syncedAt = kept.savedAt, problem = null)
+    }.answeredBy(read)
 
-    fun refused(text: String): MapState = copy(loading = false, refusal = text, busy = false)
+    fun refused(text: String, read: Int = reads): MapState = copy(loading = false, refusal = text).answeredBy(read)
 
-    fun writing(): MapState = copy(busy = true)
+    /** A write leaves: the edits stay off until it is answered and the map read after it. */
+    fun writing(): MapState = copy(busy = true, lockedBefore = Int.MAX_VALUE)
 
-    /** The relay answered a write made on [from]: its toast shows only if the same idea is still open. */
-    fun written(from: String, toast: Toast): MapState = if (projectId == from) copy(toast = toast) else this
+    /** The relay answered a write made on [from]: its toast shows only if the same idea is still open; only a read
+     *  started from now on unlocks the edits. */
+    fun written(from: String, toast: Toast): MapState =
+        if (projectId == from) copy(toast = toast, lockedBefore = reads + 1) else this
 
     /** Annuler: the state to show and the change group to send; null when nothing leaves (see [DetailState.startUndo]). */
     fun startUndo(): Pair<MapState, String?> {
         if (busy) return this to null
         val group = toast?.changeGroupId ?: return copy(toast = null) to null
         if (offline) return copy(toast = Toast(OfflineText.GESTURES_OFF)) to null
-        return copy(busy = true) to group
+        return writing() to group
     }
 
     fun undone(from: String, failure: Toast?): MapState =
-        if (projectId == from) copy(toast = failure ?: Toast(DetailState.UNDONE)) else this
+        if (projectId == from) copy(toast = failure ?: Toast(DetailState.UNDONE), lockedBefore = reads + 1) else this
 }

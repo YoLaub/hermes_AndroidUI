@@ -111,4 +111,52 @@ class MapStateTest {
         assertEquals(Toast("Annulé : c’est revenu comme avant."), state.undone("p1", failure = null).toast)
         assertEquals(Toast("Annulation impossible"), state.undone("p1", Toast("Annulation impossible")).toast)
     }
+
+    // ── Edits stay locked until the write and the read after it are done (#105, gate N3) ──
+
+    @Test
+    fun aReadStartedBeforeTheWriteAnsweredDoesNotUnlockTheEdits() {
+        val writing = MapState("p1").loaded(garden, at = 5).writing()
+        val early = writing.startRead() // ex. « Carte mentale » tapped again, or Réessayer, during the write
+        val earlyRead = early.reads
+        val answered = early.written("p1", Toast("Ajouté : « x »", "g1"))
+        val stale = answered.loaded(garden, at = 6, read = earlyRead)
+        assertFalse(stale.canWrite)
+        assertTrue(stale.busy)
+        val reread = stale.startRead()
+        assertTrue(reread.loaded(garden.copy(count = 2), at = 7, read = reread.reads).canWrite)
+    }
+
+    @Test
+    fun aReadLandingBeforeTheWriteAnsweredDoesNotUnlockEither() {
+        val writing = MapState("p1").loaded(garden, at = 5).writing().startRead()
+        assertFalse(writing.loaded(garden, at = 6, read = writing.reads).canWrite)
+        assertFalse(writing.failed(Problem.Network, kept = null, read = writing.reads).let { !it.busy })
+    }
+
+    @Test
+    fun theReadAfterAFailedWriteUnlocksEvenOffline() {
+        val answered = MapState("p1").loaded(garden, at = 5).writing().written("p1", Toast("Pas ajouté"))
+        val reread = answered.startRead()
+        val offline = reread.failed(Problem.Network, kept = null, read = reread.reads)
+        assertFalse(offline.busy)
+        assertTrue(offline.offline)
+    }
+
+    @Test
+    fun anUndoLocksTheEditsUntilTheReadAfterItsAnswer() {
+        val told = MapState("p1").loaded(garden, at = 5).copy(toast = Toast("Ajouté", "g1"))
+        val sending = told.startUndo().first.startRead()
+        val early = sending.reads
+        val answered = sending.undone("p1", failure = null)
+        assertFalse(answered.loaded(garden, at = 6, read = early).canWrite)
+        val reread = answered.startRead()
+        assertTrue(reread.loaded(garden, at = 7, read = reread.reads).canWrite)
+    }
+
+    @Test
+    fun withoutAWriteAnyReadUnlocks() {
+        val reading = MapState("p1").startRead()
+        assertTrue(reading.loaded(garden, at = 5, read = reading.reads).canWrite)
+    }
 }
