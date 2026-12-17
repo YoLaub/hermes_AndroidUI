@@ -455,4 +455,13 @@ class TdahApiTest {
         assertEquals("POST /api/tdah/next-action/choose", call)
         assertEquals("""{"item_id":"i2"}""", body)
     }
+
+    @Test
+    fun aDayChosenSetsTheItemsDate() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g8","rows":1}"""
+        assertEquals("g8", api.setDue("i1", "2026-12-21").changeGroupId)
+        val (call, _, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/items/i1/due", call)
+        assertEquals("""{"due_at":"2026-12-21"}""", body)
+    }
 }

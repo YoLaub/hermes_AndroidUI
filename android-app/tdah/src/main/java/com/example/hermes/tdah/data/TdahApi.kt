@@ -315,6 +315,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
         return json.decodeFromString(WriteReceipt.serializer(), send(request))
     }
 
+    /** The person picks a day for an uncertain date: it becomes firm, their words stay (undoable). [day]: YYYY-MM-DD. */
+    suspend fun setDue(itemId: String, day: String): WriteReceipt =
+        post("$relayUrl/api/tdah/items/$itemId/due", JsonObject(mapOf("due_at" to JsonPrimitive(day))))
+
     /** The person makes one of the stored alternatives the next action, with its stored reason (undoable). */
     suspend fun chooseNext(itemId: String): WriteReceipt =
         post("$relayUrl/api/tdah/next-action/choose", JsonObject(mapOf("item_id" to JsonPrimitive(itemId))))
