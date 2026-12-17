@@ -499,4 +499,21 @@ class TdahApiTest {
         assertEquals("2026-12-17T08:00:00+00:00", capture.createdAt)
         assertEquals("new", capture.status)
     }
+
+    @Test
+    fun aMalformedAlternativeIsSkippedNotTheWholeHome() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent",
+            "item":{"id":"i1","kind":"task","title":"Mutuelle"},
+            "alternatives":[{"reason":"sans élément"},{"item":{"id":"i2","kind":"task","title":"Dentiste"},"reason":"Un appel"},
+            "texte",{"item":{"id":"i3"},"reason":"sans titre"}]},"to_triage":1}"""
+        val home = api.home()
+        assertEquals(listOf("Dentiste"), home.nextAction!!.alternatives.map { it.item.title })
+        assertEquals(1, home.toTriage)
+    }
+
+    @Test
+    fun nullAlternativesAreNone() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent","alternatives":null}}"""
+        assertEquals(emptyList<Alternative>(), api.home().nextAction!!.alternatives)
+    }
 }

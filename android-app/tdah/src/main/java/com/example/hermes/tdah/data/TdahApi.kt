@@ -4,7 +4,14 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -54,9 +61,23 @@ data class NextAction(
     val reason: String,
     @SerialName("chosen_by") val chosenBy: String,
     val item: Item? = null,
-    /** Up to 3, stored by the agent with the next action; none from an older relay. */
-    val alternatives: List<Alternative> = emptyList(),
+    /** Up to 3, stored by the agent with the next action; none from an older relay. A malformed one is skipped. */
+    @Serializable(with = LenientAlternatives::class) val alternatives: List<Alternative> = emptyList(),
 )
+
+/** Alternatives read one by one: one that cannot be read is left out, so it never fails the whole of /home. */
+object LenientAlternatives : KSerializer<List<Alternative>> {
+    private val list = ListSerializer(Alternative.serializer())
+    override val descriptor: SerialDescriptor = list.descriptor
+
+    override fun deserialize(decoder: Decoder): List<Alternative> {
+        val input = decoder as? JsonDecoder ?: return list.deserialize(decoder)
+        val array = input.decodeJsonElement() as? JsonArray ?: return emptyList()
+        return array.mapNotNull { runCatching { input.json.decodeFromJsonElement(Alternative.serializer(), it) }.getOrNull() }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<Alternative>) = list.serialize(encoder, value)
+}
 
 /** GET /api/tdah/home: what the Now screen shows. */
 @Serializable
