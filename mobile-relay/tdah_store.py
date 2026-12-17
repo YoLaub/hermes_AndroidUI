@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS item (
     delegated_to TEXT,
     source TEXT NOT NULL CHECK (source IN ('user', 'agent')),
     review_hint TEXT,
+    remind_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK (due_uncertain = 0 OR due_at IS NULL)
@@ -244,6 +245,9 @@ class TdahStore:
             if "outcome" not in {row["name"] for row in conn.execute("PRAGMA table_info(pending_action)")}:
                 conn.execute("ALTER TABLE pending_action ADD COLUMN outcome TEXT CHECK (outcome IS NULL OR outcome IN"
                              " ('created', 'failed', 'unknown', 'cancelled'))")
+            # Same for the person's chosen reminder time (issue #97).
+            if "remind_at" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN remind_at TEXT")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
