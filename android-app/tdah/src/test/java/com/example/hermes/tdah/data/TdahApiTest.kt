@@ -464,4 +464,29 @@ class TdahApiTest {
         assertEquals("POST /api/tdah/items/i1/due", call)
         assertEquals("""{"due_at":"2026-12-21"}""", body)
     }
+
+    @Test
+    fun aKeptGestureCarriesTheItemAsRead() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g9","rows":1}"""
+        api.setState("i1", "done", reason = null, expectedUpdatedAt = "2026-12-17T08:00:00+00:00")
+        assertEquals("""{"state":"done","expected_updated_at":"2026-12-17T08:00:00+00:00"}""", relay.seen.single().third)
+    }
+
+    @Test
+    fun anItemChangedSinceItWasReadIsToldApart() = runTest {
+        relay.reply = 409 to """{"error_code":"INVALID_ARGUMENTS","changed":true,"message":"item changed"}"""
+        val error = assertThrows(TdahApi.Changed::class.java) {
+            kotlinx.coroutines.runBlocking { api.setState("i1", "done", null, expectedUpdatedAt = "x") }
+        }
+        assertEquals("INVALID_ARGUMENTS", error.code)
+    }
+
+    @Test
+    fun anOtherRefusalIsNotAChange() = runTest {
+        relay.reply = 400 to """{"error_code":"INVALID_ARGUMENTS","message":"bad state"}"""
+        val error = assertThrows(TdahApi.Refused::class.java) {
+            kotlinx.coroutines.runBlocking { api.setState("i1", "done", null) }
+        }
+        assertTrue(error !is TdahApi.Changed)
+    }
 }

@@ -181,7 +181,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     class TokenRejected : IOException("tdah token rejected")
 
     /** The relay refused with one of the spec's codes (TDAH_NOT_FOUND, TDAH_UNDO_REFUSED, INVALID_ARGUMENTS). */
-    class Refused(val code: String, val reason: String) : IOException("$code: $reason")
+    open class Refused(val code: String, val reason: String) : IOException("$code: $reason")
+
+    /** 409 with `changed`: the item changed since it was read (expected_updated_at); nothing was written. */
+    class Changed(code: String, reason: String) : Refused(code, reason)
 
     @Serializable
     data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
@@ -211,7 +214,8 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     private data class Claim(val tool: String = "", val event: CalendarEvent? = null)
 
     @Serializable
-    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "")
+    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "",
+                                 val changed: Boolean = false)
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val http = OkHttpClient.Builder()
@@ -301,14 +305,15 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     }
 
     /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
-     *  names who takes it. */
+     *  names who takes it. [expectedUpdatedAt]: the item as read; if it changed since, [Changed] and nothing written. */
     suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null,
-                         delegatedTo: String? = null): WriteReceipt {
+                         delegatedTo: String? = null, expectedUpdatedAt: String? = null): WriteReceipt {
         val fields = buildMap {
             put("state", JsonPrimitive(state))
             reason?.let { put("reason", JsonPrimitive(it)) }
             postponedUntil?.let { put("postponed_until", JsonPrimitive(it)) }
             delegatedTo?.let { put("delegated_to", JsonPrimitive(it)) }
+            expectedUpdatedAt?.let { put("expected_updated_at", JsonPrimitive(it)) }
         }
         val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/state").auth()
             .post(JsonObject(fields).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
@@ -360,7 +365,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
                 response.code == 401 -> throw TokenRejected()
                 !response.isSuccessful -> {
                     val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
-                    if (error != null && error.errorCode.isNotEmpty()) throw Refused(error.errorCode, error.message)
+                    if (error != null && error.errorCode.isNotEmpty()) {
+                        if (response.code == 409 && error.changed) throw Changed(error.errorCode, error.message)
+                        throw Refused(error.errorCode, error.message)
+                    }
                     throw IOException("HTTP ${response.code}")
                 }
                 else -> body
