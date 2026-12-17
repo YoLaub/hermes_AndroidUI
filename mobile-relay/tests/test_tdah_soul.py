@@ -95,5 +95,5 @@ def test_the_next_action_is_stored_with_up_to_three_alternatives_each_with_a_tru
     rule = " ".join(_paragraph_with("alternatives").split()).lower()
     assert "tdah_set_next_action" in rule and "up to 3" in rule
     assert "same rules" in rule and "true reason in french" in rule
-    assert "open tasks" in rule and "never an idea" in rule and "not a deadline" in rule
+    assert "a task or a deadline" in rule and "never an idea" in rule and "not a deadline" not in rule
     assert "triage" in rule  # a triage takes none
