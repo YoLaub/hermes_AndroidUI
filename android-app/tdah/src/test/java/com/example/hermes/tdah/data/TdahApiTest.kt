@@ -489,4 +489,14 @@ class TdahApiTest {
         }
         assertTrue(error !is TdahApi.Changed)
     }
+
+    @Test
+    fun capturesAreReadByStatus() = runTest {
+        relay.reply = 200 to """{"captures":[{"id":"c1","status":"new","raw_text":"x","source":"text",
+            "created_at":"2026-12-17T08:00:00+00:00"}]}"""
+        val capture = api.captures(status = "new").single()
+        assertEquals("GET /api/tdah/captures?status=new", relay.seen.single().first)
+        assertEquals("2026-12-17T08:00:00+00:00", capture.createdAt)
+        assertEquals("new", capture.status)
+    }
 }

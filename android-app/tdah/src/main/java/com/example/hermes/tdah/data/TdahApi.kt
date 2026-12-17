@@ -39,6 +39,10 @@ data class Item(
     val dueUncertain: Boolean get() = dueUncertainFlag != 0
 }
 
+/** Something dropped by the person (spec §4): `new` while still to triage. */
+@Serializable
+data class Capture(val id: String, val status: String = "new", @SerialName("created_at") val createdAt: String = "")
+
 /** An action that could come next instead, with the agent's stored reason (spec §12.4). */
 @Serializable
 data class Alternative(val item: Item, val reason: String)
@@ -193,6 +197,9 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     private data class ItemList(val items: List<Item> = emptyList())
 
     @Serializable
+    private data class CaptureList(val captures: List<Capture> = emptyList())
+
+    @Serializable
     private data class GroupList(val groups: List<Group> = emptyList())
 
     @Serializable
@@ -231,6 +238,12 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
             .apply { kind?.let { addQueryParameter("kind", it) }; state?.let { addQueryParameter("state", it) } }
             .build()
         return json.decodeFromString(ItemList.serializer(), get(url.toString())).items
+    }
+
+    suspend fun captures(status: String? = null): List<Capture> {
+        val url = "$relayUrl/api/tdah/captures".toHttpUrl().newBuilder()
+            .apply { status?.let { addQueryParameter("status", it) } }.build()
+        return json.decodeFromString(CaptureList.serializer(), get(url.toString())).captures
     }
 
     suspend fun groups(): List<Group> =
