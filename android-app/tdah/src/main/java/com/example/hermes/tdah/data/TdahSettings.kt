@@ -5,12 +5,18 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.hermes.core.security.SecretCipher
 import com.example.hermes.core.security.SecretCodec
 import com.example.hermes.core.security.keystoreSecretCipher
+import com.example.hermes.tdah.remind.ReminderHours
+import com.example.hermes.tdah.remind.ReminderMemory
+import com.example.hermes.tdah.remind.ReminderSettings
 import kotlinx.coroutines.flow.first
 
 private val Context.tdahStore: DataStore<Preferences> by preferencesDataStore(name = "tdah_settings")
@@ -79,6 +85,35 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         context.tdahStore.edit { if (encoded == null) it.remove(TRIAGE_HOLD) else it[TRIAGE_HOLD] = encoded }
     }
 
+    /** The « Rappels » switch (on by default) and the quiet hours (21 h → 9 h by default), spec §8.1. */
+    suspend fun reminderSettings(): ReminderSettings {
+        val prefs = context.tdahStore.data.first()
+        return ReminderSettings(prefs[REMINDERS_ON] ?: true, ReminderHours.quiet(prefs[QUIET_START], prefs[QUIET_END]))
+    }
+
+    suspend fun saveReminderSettings(enabled: Boolean, quietStart: Int, quietEnd: Int) {
+        context.tdahStore.edit {
+            it[REMINDERS_ON] = enabled
+            it[QUIET_START] = quietStart
+            it[QUIET_END] = quietEnd
+        }
+    }
+
+    /** What the reminders already did today and the « Pas aujourd’hui » day (ReminderMemory's text). */
+    suspend fun reminderMemory(): ReminderMemory = ReminderMemory.decode(context.tdahStore.data.first()[REMINDER_MEMORY])
+
+    /** One atomic change of the reminder memory, so the check and a notification action never undo each other. */
+    suspend fun editReminderMemory(change: (ReminderMemory) -> ReminderMemory) {
+        context.tdahStore.edit { it[REMINDER_MEMORY] = ReminderMemory.encode(change(ReminderMemory.decode(it[REMINDER_MEMORY]))) }
+    }
+
+    /** When the app was last brought to the front (epoch millis), for the forgotten next action; null: never. */
+    suspend fun appOpenedAt(): Long? = context.tdahStore.data.first()[APP_OPENED_AT]
+
+    suspend fun saveAppOpenedAt(millis: Long) {
+        context.tdahStore.edit { it[APP_OPENED_AT] = millis }
+    }
+
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String?): Boolean {
@@ -108,5 +143,10 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         private val NOTIFIED_MISSIONS = stringPreferencesKey("notified_missions")
         private val APPOINTMENTS = stringPreferencesKey("calendar_appointments")
         private val TRIAGE_HOLD = stringPreferencesKey("triage_hold")
+        private val REMINDERS_ON = booleanPreferencesKey("reminders_on")
+        private val QUIET_START = intPreferencesKey("reminders_quiet_start")
+        private val QUIET_END = intPreferencesKey("reminders_quiet_end")
+        private val REMINDER_MEMORY = stringPreferencesKey("reminder_memory")
+        private val APP_OPENED_AT = longPreferencesKey("app_opened_at")
     }
 }
