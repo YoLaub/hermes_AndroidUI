@@ -33,6 +33,7 @@ import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
+import com.example.hermes.tdah.now.OtherChoice
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
@@ -272,6 +273,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { relay.setDue(item.id, day.toString()) }
                 .onSuccess { receipt ->
                     _now.update { it.copy(busy = false, toast = Toast(DueDays.chosen(day, LocalDate.now()), receipt.changeGroupId)) }
+                }
+                .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
+            refreshNow()
+        }
+    }
+
+    /** « En choisir une autre »: a stored alternative becomes the next action, as the person, undoable (spec §12.4). */
+    fun chooseNext(item: Item) {
+        val relay = api ?: return
+        _now.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { relay.chooseNext(item.id) }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(OtherChoice.chosen(item), receipt.changeGroupId)) }
                 }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()

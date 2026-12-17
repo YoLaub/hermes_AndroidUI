@@ -100,11 +100,13 @@ import com.example.hermes.tdah.capture.Dictation
 import com.example.hermes.tdah.capture.DictationText
 import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.capture.VoiceRecognizer
+import com.example.hermes.tdah.data.Alternative
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
 import com.example.hermes.tdah.now.DayOption
 import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
+import com.example.hermes.tdah.now.OtherChoice
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
@@ -138,6 +140,7 @@ fun NowScreen(
     waiting: Int = 0,
     onSeeAll: () -> Unit = {},
     onSetDue: (Item, LocalDate) -> Unit = { _, _ -> },
+    onChoose: (Item) -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -176,7 +179,12 @@ fun NowScreen(
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onDelegate = { sheet = Sheet.Delegate(item) },
                             onGroup = { onGroup(item) }, onPrecise = { sheet = Sheet.Precise(item) },
-                            onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
+                            onOther = {
+                                when (val other = OtherChoice.of(next)) {
+                                    is OtherChoice.Sheet -> sheet = Sheet.Other(other.alternatives)
+                                    OtherChoice.AskAgent -> onAskAgent(OtherChoice.ASK)
+                                }
+                            })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent(NextActionAsk.REQUEST) }
                         home.toTriage == 0 -> Empty(emptyHeight)
                     }
@@ -196,6 +204,9 @@ fun NowScreen(
         is Sheet.Delegate -> DelegateSheet(onDismiss = { sheet = null }) { to, reason ->
             onDelegate(open.item, to, reason); sheet = null
         }
+        is Sheet.Other -> OtherSheet(open.alternatives, onDismiss = { sheet = null }) { item ->
+            onChoose(item); sheet = null
+        }
         is Sheet.Precise -> PreciseSheet(DueDays.options(open.item.dueHint, today), today, onDismiss = { sheet = null }) { day ->
             onSetDue(open.item, day); sheet = null
         }
@@ -208,6 +219,7 @@ private sealed interface Sheet {
     data class Abandon(val item: Item) : Sheet
     data class Delegate(val item: Item) : Sheet
     data class Precise(val item: Item) : Sheet
+    data class Other(val alternatives: List<Alternative>) : Sheet
 }
 
 @Composable
@@ -266,14 +278,16 @@ private fun ActionCard(
             Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canTriage, onAbandon, Modifier.weight(1f))
         }
         if (offline) OfflineReason()
+        // Stored alternatives only need the relay; without them the agent is asked (spec §12.4).
+        val otherOn = if (next.alternatives.isNotEmpty()) canTriage else askOff == null
         OutlinedButton(
-            onClick = onOther, enabled = askOff == null, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
-            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (askOff == null) 1f else 0.5f),
+            onClick = onOther, enabled = otherOn, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
+            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (otherOn) 1f else 0.5f),
         ) {
             Icon(Icons.Outlined.SwapHoriz, null, tint = TdahColors.Text)
             Text("  En choisir une autre", style = TdahType.Label.copy(fontSize = TdahType.Body.fontSize))
         }
-        if (askOff != null && !offline) OfflineReason(askOff)
+        if (askOff != null && !offline && !otherOn) OfflineReason(askOff)
     }
 }
 
@@ -505,6 +519,28 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
+        }
+    }
+}
+
+/** Mock-up « Maintenant », « En choisir une autre »: the alternatives the agent keeps, each with its reason. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OtherSheet(alternatives: List<Alternative>, onDismiss: () -> Unit, onPick: (Item) -> Unit) {
+    TdahSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("En choisir une autre", style = TdahType.Heading)
+            Text("L’agent les garde au chaud, rien ne se perd.", style = TdahType.Secondary)
+            alternatives.forEach { alternative ->
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+                        .clickable { onPick(alternative.item) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(alternative.item.title, style = TdahType.BodyStrong)
+                    Text(alternative.reason, style = TdahType.Secondary)
+                }
+            }
         }
     }
 }

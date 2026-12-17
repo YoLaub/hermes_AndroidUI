@@ -143,7 +143,7 @@ private fun Tabs(vm: TdahViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
-                    onDelegate = vm::delegate, onGroup = vm::group, onSetDue = vm::setDue,
+                    onDelegate = vm::delegate, onGroup = vm::group, onSetDue = vm::setDue, onChoose = vm::chooseNext,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
                     onSeeAll = { tab = Tab.Overview })
