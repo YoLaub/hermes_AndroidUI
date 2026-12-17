@@ -86,4 +86,13 @@ class DueDaysTest {
         assertEquals("Date précisée : lundi 21", DueDays.chosen(LocalDate.of(2026, 12, 21), thursday))
         assertEquals("Date précisée : aujourd’hui", DueDays.chosen(thursday, thursday))
     }
+
+    @Test
+    fun theDatePickersDayIsReadInUtcAndNeverBeforeToday() {
+        val monday = java.time.Instant.parse("2026-12-21T00:00:00Z").toEpochMilli()
+        assertEquals(LocalDate.of(2026, 12, 21), DueDays.picked(monday))
+        assertEquals(true, DueDays.pickable(monday, thursday))
+        assertEquals(true, DueDays.pickable(java.time.Instant.parse("2026-12-17T00:00:00Z").toEpochMilli(), thursday))
+        assertEquals(false, DueDays.pickable(java.time.Instant.parse("2026-12-16T00:00:00Z").toEpochMilli(), thursday))
+    }
 }

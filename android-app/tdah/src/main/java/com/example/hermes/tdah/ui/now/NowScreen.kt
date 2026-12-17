@@ -47,11 +47,16 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +102,8 @@ import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.capture.VoiceRecognizer
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
+import com.example.hermes.tdah.now.DayOption
+import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
@@ -130,6 +137,7 @@ fun NowScreen(
     onSettings: () -> Unit,
     waiting: Int = 0,
     onSeeAll: () -> Unit = {},
+    onSetDue: (Item, LocalDate) -> Unit = { _, _ -> },
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -167,7 +175,7 @@ fun NowScreen(
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onDelegate = { sheet = Sheet.Delegate(item) },
-                            onGroup = { onGroup(item) },
+                            onGroup = { onGroup(item) }, onPrecise = { sheet = Sheet.Precise(item) },
                             onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent(NextActionAsk.REQUEST) }
                         home.toTriage == 0 -> Empty(emptyHeight)
@@ -188,6 +196,9 @@ fun NowScreen(
         is Sheet.Delegate -> DelegateSheet(onDismiss = { sheet = null }) { to, reason ->
             onDelegate(open.item, to, reason); sheet = null
         }
+        is Sheet.Precise -> PreciseSheet(DueDays.options(open.item.dueHint, today), today, onDismiss = { sheet = null }) { day ->
+            onSetDue(open.item, day); sheet = null
+        }
         null -> Unit
     }
 }
@@ -196,13 +207,14 @@ private sealed interface Sheet {
     data class Postpone(val item: Item) : Sheet
     data class Abandon(val item: Item) : Sheet
     data class Delegate(val item: Item) : Sheet
+    data class Precise(val item: Item) : Sheet
 }
 
 @Composable
 private fun ActionCard(
     next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onGroup: () -> Unit, onOther: () -> Unit,
-    onDelegate: () -> Unit,
+    onDelegate: () -> Unit, onPrecise: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NextLabel()
@@ -232,6 +244,15 @@ private fun ActionCard(
             ) {
                 Icon(Icons.Outlined.Check, null)
                 Text("  Faire", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
+            }
+            // Screen 8: an uncertain date can be made firm by the person, never by the app on its own.
+            if (item.dueUncertain) OutlinedButton(
+                onClick = onPrecise, enabled = canTriage, shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (canTriage) 1f else 0.5f),
+            ) {
+                Icon(Icons.Outlined.EditCalendar, null, tint = TdahColors.Text)
+                Text("  Préciser la date", style = TdahType.BodyStrong)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,6 +505,61 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
+        }
+    }
+}
+
+/**
+ * Screen 8, « Préciser la date »: today, tomorrow, the days of the person's own words, any other day from a picker, or
+ * leave the date open (nothing written).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreciseSheet(options: List<DayOption>, today: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    TdahSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Préciser la date", style = TdahType.Heading)
+            Text("Choisis un jour. Rien n’est fixé sans toi.", style = TdahType.Secondary)
+            options.forEach { option ->
+                DayRow(option.label, option.sub) { onPick(option.day) }
+            }
+            DayRow("Un autre jour", null) { picking = true }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Laisser la date ouverte")
+            }
+        }
+    }
+    if (picking) {
+        val picker = rememberDatePickerState(selectableDates = remember(today) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = DueDays.pickable(utcTimeMillis, today)
+            }
+        })
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = { picker.selectedDateMillis?.let { onPick(DueDays.picked(it)) }; picking = false },
+                    enabled = picker.selectedDateMillis != null, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choisir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { picking = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Finalement non") }
+            },
+        ) { DatePicker(picker) }
+    }
+}
+
+@Composable
+private fun DayRow(label: String, sub: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Outlined.CalendarToday, null, Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = TdahType.BodyStrong)
+            sub?.let { Text(it, style = TdahType.Secondary) }
         }
     }
 }

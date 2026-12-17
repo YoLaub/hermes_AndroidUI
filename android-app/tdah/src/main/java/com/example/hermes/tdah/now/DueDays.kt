@@ -2,7 +2,9 @@ package com.example.hermes.tdah.now
 
 import java.text.Normalizer
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 /** One day offered by « Préciser la date »: [label] names it, [sub] says why it is offered. */
@@ -32,6 +34,12 @@ object DueDays {
     /** The toast once a day is set: « Date précisée : lundi 21 ». */
     fun chosen(day: LocalDate, today: LocalDate): String =
         "Date précisée : ${NowText.day(day.toString(), today).replaceFirstChar(Char::lowercase)}"
+
+    /** « Un autre jour »: the Material date picker gives the day at midnight UTC. */
+    fun picked(utcMillis: Long): LocalDate = Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+
+    /** A past day is not offered by the picker. */
+    fun pickable(utcMillis: Long, today: LocalDate): Boolean = picked(utcMillis) >= today
 
     /** The days the words name, in order, none before today; empty when they name none. */
     fun fromWords(hint: String?, today: LocalDate): List<LocalDate> {

@@ -31,6 +31,7 @@ import com.example.hermes.tdah.mission.CalendarAsk
 import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
+import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
@@ -257,6 +258,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) {
                         send(NextActionAsk.REQUEST)
                     }
+                }
+                .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
+            refreshNow()
+        }
+    }
+
+    /** « Préciser la date »: the day chosen becomes the item's firm date, as the person, undoable (spec §12.4). */
+    fun setDue(item: Item, day: LocalDate) {
+        val relay = api ?: return
+        _now.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { relay.setDue(item.id, day.toString()) }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(DueDays.chosen(day, LocalDate.now()), receipt.changeGroupId)) }
                 }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()
