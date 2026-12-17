@@ -240,6 +240,37 @@ def test_changing_the_next_action_can_be_undone(store):
     assert store.next_action()["item_id"] == first and store.next_action()["chosen_by"] == "agent"
 
 
+def test_a_next_action_keeps_its_alternatives_in_order_and_a_new_one_without_them_keeps_none(store):
+    first, second, third = _item(store), _item(store), _item(store)
+    alternatives = [{"item_id": third, "reason": "Puis le dossier."}, {"item_id": second, "reason": "Ensuite."}]
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.", alternatives=alternatives)
+    assert store.next_action()["alternatives"] == alternatives
+    store.set_next_action("agent", item_id=second, reason="Seule tâche ouverte.")
+    assert store.next_action()["alternatives"] == []
+
+
+def test_alternatives_change_in_the_next_actions_change_group_and_come_back_on_undo(store):
+    first, second = _item(store), _item(store)
+    kept = [{"item_id": second, "reason": "Ensuite."}]
+    store.set_next_action("agent", item_id=first, reason="Échéance vendredi.", alternatives=kept)
+    group = store.set_next_action("agent", kind="triage", reason="Trop de choses : on trie ?")
+    [change] = store.changes(group)
+    assert change["entity"] == "next_action"
+    store.undo(group, "user")
+    assert store.next_action()["item_id"] == first and store.next_action()["alternatives"] == kept
+
+
+def test_opening_a_file_made_before_alternatives_adds_them_empty_and_keeps_the_next_action(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    old_store = TdahStore(path)
+    item_id = _item(old_store)
+    old_store.set_next_action("agent", item_id=item_id, reason="Échéance vendredi.")
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE next_action DROP COLUMN alternatives")
+    reopened = TdahStore(path)
+    assert reopened.next_action()["item_id"] == item_id and reopened.next_action()["alternatives"] == []
+
+
 def test_no_next_action_yet(store):
     assert store.next_action() is None
 
