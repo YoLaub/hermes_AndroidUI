@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS item (
     source TEXT NOT NULL CHECK (source IN ('user', 'agent')),
     review_hint TEXT,
     remind_at TEXT,
+    duration_min INTEGER CHECK (duration_min IS NULL OR duration_min BETWEEN 1 AND 480),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK (due_uncertain = 0 OR due_at IS NULL)
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS next_action (
     item_id TEXT REFERENCES item(id),
     reason TEXT NOT NULL CHECK (length(reason) > 0),
     chosen_by TEXT NOT NULL CHECK (chosen_by IN ('user', 'agent')),
+    alternatives TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK ((kind = 'item' AND item_id IS NOT NULL) OR (kind = 'triage' AND item_id IS NULL))
@@ -248,6 +250,13 @@ class TdahStore:
             # Same for the person's chosen reminder time (issue #97).
             if "remind_at" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
                 conn.execute("ALTER TABLE item ADD COLUMN remind_at TEXT")
+            # Same for how long an item takes, when plain or said (issue #93).
+            if "duration_min" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN duration_min INTEGER"
+                             " CHECK (duration_min IS NULL OR duration_min BETWEEN 1 AND 480)")
+            # And the next action's stored alternatives, as JSON (issue #93).
+            if "alternatives" not in {row["name"] for row in conn.execute("PRAGMA table_info(next_action)")}:
+                conn.execute("ALTER TABLE next_action ADD COLUMN alternatives TEXT NOT NULL DEFAULT '[]'")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -291,10 +300,10 @@ class TdahStore:
             return [dict(row) for row in found]
 
     def next_action(self) -> Optional[dict]:
-        """The one current next action, or None."""
+        """The one current next action, or None; its alternatives as a list of {"item_id", "reason"}, in order."""
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM next_action WHERE slot = 1").fetchone()
-        return dict(row) if row else None
+        return {**dict(row), "alternatives": json.loads(row["alternatives"])} if row else None
 
     def steps(self, project_id: str) -> list:
         """A project's steps in their order."""
@@ -379,9 +388,12 @@ class TdahStore:
 
     # ── Writes ───────────────────────────────────────────────────────────────
 
-    def set_next_action(self, actor: str, *, reason: str, item_id: Optional[str] = None, kind: str = "item") -> str:
-        """Replaces the current next action (logged and undoable); returns the change_group_id."""
-        values = {"kind": kind, "item_id": item_id, "reason": reason, "chosen_by": actor}
+    def set_next_action(self, actor: str, *, reason: str, item_id: Optional[str] = None, kind: str = "item",
+                        alternatives: tuple = ()) -> str:
+        """Replaces the current next action and its alternatives ({"item_id", "reason"} each, none if not given), in
+        one logged and undoable change; returns the change_group_id."""
+        values = {"kind": kind, "item_id": item_id, "reason": reason, "chosen_by": actor,
+                  "alternatives": json.dumps(list(alternatives), ensure_ascii=False)}
         current = self.next_action()
         op = Op.update("next_action", current["id"], values) if current else Op.insert("next_action", values)
         return self.apply(actor, [op])

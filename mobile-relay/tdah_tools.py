@@ -36,10 +36,12 @@ ACTOR = "agent"
 ID = {"min_length": 1, "max_length": 64}
 TITLE = {"min_length": 1, "max_length": 300}
 TEXT = {"max_length": 5000}
+MINUTES = {"ge": 1, "le": 480}  # an item's duration_min, whole minutes (spec §12.4)
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
 # The person's local wall-clock time, no offset (spec §5.4, §8.1): ASCII digits only, a real date and time.
 _LOCAL_SLOT = "%Y-%m-%dT%H:%M"
 _LOCAL_SLOT_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$")
+_DAY_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 ItemKind = Literal["task", "deadline", "thought", "idea"]
 ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
@@ -90,6 +92,11 @@ _REMIND_AT = (
     "time they did not give.")
 
 
+_DURATION_MIN = (
+    "How long the item takes, in whole minutes from 1 to 480. Only when it is plain (« un message suffit ») or the "
+    "person said it; never a guess dressed as a fact: leave it out when unsure.")
+
+
 def _no_invented_date(args) -> None:
     if args.due_uncertain and args.due_at is not None:
         raise ValueError("an uncertain date carries no precise date: leave due_at empty and put the person's own "
@@ -124,6 +131,7 @@ class NewItem(Args):
     due_hint: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT)
+    duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN)
 
     @model_validator(mode="after")
     def _date_rule(self):
@@ -165,6 +173,7 @@ class UpdateItem(Args):
     delegated_to: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
+    duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN + " Give null to clear it.")
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
@@ -189,12 +198,30 @@ class GroupItems(Args):
         return self
 
 
+class Alternative(Args):
+    """One open task or deadline that comes next by the same rules, with its own true reason."""
+    item_id: str = Field(**ID)
+    reason: str = Field(min_length=1, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def _real_reason(cls, value):
+        if not value.strip():
+            raise ValueError("give a real reason")
+        return value
+
+
 class SetNextAction(Args):
     """Set the one next action shown first in the app, with one short sentence of reason. kind item needs item_id;
     kind triage (sorting things out together, when there is too much) has no item_id."""
     kind: Literal["item", "triage"] = "item"
     item_id: Optional[str] = Field(None, **ID)
     reason: str = Field(min_length=1, max_length=300)
+    alternatives: list[Alternative] = Field(default_factory=list, max_length=3, description=(
+        "Up to 3 open tasks or deadlines that come next by the same rules as the next action, in that order, each "
+        "with its own true reason in French (one short sentence); never an idea nor a thought, never the next "
+        "action's own item, each once. The "
+        "person may pick one in the app. None for a triage. Set without alternatives, none are kept."))
 
     @model_validator(mode="after")
     def _kind_rule(self):
@@ -202,6 +229,13 @@ class SetNextAction(Args):
             raise ValueError("kind item needs item_id")
         if self.kind == "triage" and self.item_id is not None:
             raise ValueError("kind triage has no item_id")
+        if self.kind == "triage" and self.alternatives:
+            raise ValueError("kind triage has no alternatives")
+        ids = [alternative.item_id for alternative in self.alternatives]
+        if len(set(ids)) != len(ids):
+            raise ValueError("each alternative is a different item")
+        if self.item_id in ids:
+            raise ValueError("an alternative is another item than the next action's")
         return self
 
 
@@ -418,6 +452,30 @@ class Confirm(Args):
     confirmation_id: str = Field(**ID)
 
 
+class SetDue(Args):
+    """The person picks a firm day for an item's date (spec §12.4): due_at is set, the date is no longer uncertain,
+    their words stay in due_hint."""
+    item_id: str = Field(**ID)
+    due_at: str
+
+    @field_validator("due_at")
+    @classmethod
+    def _real_day(cls, value):
+        message = "expected a real day, YYYY-MM-DD"
+        if not _DAY_FORMAT.match(value):
+            raise ValueError(message)
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(message) from None
+        return value
+
+
+class ChooseAlternative(Args):
+    """The person makes one of the stored alternatives the next action, with the reason the agent gave it."""
+    item_id: str = Field(**ID)
+
+
 class Undo(Args):
     """Undo one change group, from its receipt."""
     change_group_id: str = Field(**ID)
@@ -492,6 +550,8 @@ APP_MODELS = {
     "app_confirm": Confirm,
     "app_calendar_outcome": CalendarOutcome,
     "app_calendar_cancelled": CalendarCancelled,
+    "app_set_due": SetDue,
+    "app_choose_alternative": ChooseAlternative,
 }
 
 
@@ -557,6 +617,8 @@ class TdahTools:
             "app_confirm": self._confirm,
             "app_calendar_outcome": self._calendar_outcome,
             "app_calendar_cancelled": self._calendar_cancelled,
+            "app_set_due": self._set_due,
+            "app_choose_alternative": self._choose_alternative,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -567,6 +629,12 @@ class TdahTools:
     def run(self, name: str, arguments: dict) -> dict:
         """Validates and runs one tool as this instance's actor, without the profile check (the caller did it)."""
         return self._dispatch(MODELS, self._handlers, name, arguments)
+
+    def run_unless_changed(self, name: str, arguments: dict, item_id: str, expected_updated_at: str) -> dict:
+        """Runs one tool that writes the item `item_id` only if the item's updated_at is still `expected_updated_at`,
+        checked inside the write's transaction; otherwise nothing is written and the answer says it changed (a
+        gesture queued offline never overwrites a newer change, spec §12.4)."""
+        return _Unchanged(self, item_id, expected_updated_at).run(name, arguments)
 
     def run_app(self, name: str, arguments: dict) -> dict:
         """Runs one of the app's own actions; they are the person's, so the agent's tools refuse them."""
@@ -698,6 +766,15 @@ class TdahTools:
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
         return self._write([Op.update("item", args.id, values)], "item updated", guard)
 
+    def _set_due(self, args: SetDue) -> dict:
+        item = self.store.get("item", args.item_id)
+        if item is None:
+            raise LookupError(f"item {args.item_id} not found")
+        if item["state"] != "open":
+            raise TdahError("INVALID_ARGUMENTS", "only an open item gets a day")
+        return self._write([Op.update("item", args.item_id, {"due_at": args.due_at, "due_uncertain": 0})],
+                           "day set")
+
     def _group_items(self, args: GroupItems) -> dict:
         for item_id in args.item_ids:
             self._require("item", item_id)
@@ -711,10 +788,30 @@ class TdahTools:
 
     def _set_next_action(self, args: SetNextAction) -> dict:
         self._require("item", args.item_id)
-        group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason)
+        for alternative in args.alternatives:
+            if not _may_come_next(self.store.get("item", alternative.item_id)):
+                raise TdahError("INVALID_ARGUMENTS",
+                                f"alternative {alternative.item_id} is not an open task or deadline")
+        group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason,
+                                           alternatives=[a.model_dump() for a in args.alternatives])
         changes = self.store.changes(group)
         return {"change_group_id": group, "rows": len(changes), "summary": "next action set",
                 "id": changes[0]["entity_id"]}
+
+    def _choose_alternative(self, args: ChooseAlternative) -> dict:
+        """The chosen item becomes the next action with its stored reason; in its place among the alternatives goes the
+        previous next action's item with its reason. One change group, the person's."""
+        current = self.store.next_action()
+        stored = current["alternatives"] if current else []
+        [chosen] = [a for a in stored if a["item_id"] == args.item_id] or [None]
+        if chosen is None or not _may_come_next(self.store.get("item", args.item_id)):
+            raise TdahError("INVALID_ARGUMENTS", "this item is not one of the next action's alternatives still open")
+        previous = {"item_id": current["item_id"], "reason": current["reason"]} if current["item_id"] else None
+        swapped = (previous if alternative is chosen else alternative for alternative in stored)
+        alternatives = [alternative for alternative in swapped if alternative is not None]
+        group = self.store.set_next_action(self.actor, item_id=args.item_id, reason=chosen["reason"],
+                                           alternatives=alternatives)
+        return {"change_group_id": group, "rows": 1, "summary": "next action chosen", "id": current["id"]}
 
     def _upsert_project(self, args: UpsertProject) -> dict:
         fields = args.model_dump(exclude_none=True, exclude={"id", "steps"})
@@ -1068,7 +1165,26 @@ class TdahTools:
         if current is None:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
-        return {"next_action": {**current, "item": item}}
+        return {"next_action": {**current, "item": item, "alternatives": alternatives_view(self.store, current)}}
+
+
+NEXT_ACTION_KINDS = ("task", "deadline")  # an idea or a thought is never the next action (spec §12.1)
+
+
+def _may_come_next(item: Optional[dict]) -> bool:
+    """Whether an item may be an alternative to the next action: it exists, is open, and is a task or a deadline."""
+    return item is not None and item["kind"] in NEXT_ACTION_KINDS and item["state"] == "open"
+
+
+def alternatives_view(store: TdahStore, next_action: dict) -> list:
+    """The stored alternatives as the app reads them, in order: each with its item row and reason, only those still
+    open tasks or deadlines (filtered on read, nothing written)."""
+    shown = []
+    for alternative in next_action["alternatives"]:
+        item = store.get("item", alternative["item_id"])
+        if _may_come_next(item):
+            shown.append({"item": item, "reason": alternative["reason"]})
+    return shown
 
 
 def _not_verified(conn, mission_id: str) -> None:
@@ -1125,6 +1241,27 @@ class _Frozen(TdahTools):
             still_authorised(conn)
             guard(conn)
         return checked
+
+
+ITEM_CHANGED = "the item changed since it was read"
+
+
+class _Unchanged(TdahTools):
+    """Runs one item write guarded by the item's updated_at as read."""
+
+    def __init__(self, tools: TdahTools, item_id: str, expected_updated_at: str):
+        super().__init__(tools.store, actor=tools.actor, photos=tools.photos)
+        self._item_id = item_id
+        self._expected = expected_updated_at
+
+    def _write(self, ops: list, summary: str, guard: Optional[Callable] = None) -> dict:
+        def unchanged(conn) -> None:
+            row = conn.execute("SELECT updated_at FROM item WHERE id = ?", (self._item_id,)).fetchone()
+            if row is None or row["updated_at"] != self._expected:
+                raise TdahError("INVALID_ARGUMENTS", ITEM_CHANGED, {"changed": True})
+            if guard is not None:
+                guard(conn)
+        return super()._write(ops, summary, unchanged)
 
 
 _instances: dict[str, TdahTools] = {}
