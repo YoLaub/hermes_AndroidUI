@@ -146,6 +146,38 @@ def test_the_app_reads_each_items_duration_null_when_none_was_given(client, auth
     assert agent("tdah_get_next_action")["next_action"]["item"]["duration_min"] == 5
 
 
+def test_home_shows_the_alternatives_with_their_item_rows_and_reasons_in_order(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier", duration_min=5)["id"]
+    third = agent("tdah_create_item", kind="task", title="Ranger le bureau")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": third, "reason": "Puis le bureau."}, {"item_id": second, "reason": "Simple."}])
+    items = {i["id"]: i for i in client.get("/api/tdah/items", headers=auth).json()["items"]}
+    shown = client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"]
+    assert shown == [{"item": items[third], "reason": "Puis le bureau."}, {"item": items[second], "reason": "Simple."}]
+
+
+def test_home_keeps_only_alternatives_still_open_tasks_and_writes_nothing(client, auth, agent):
+    first = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    second = agent("tdah_create_item", kind="task", title="Envoyer le dossier")["id"]
+    third = agent("tdah_create_item", kind="task", title="Ranger le bureau")["id"]
+    agent("tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+          alternatives=[{"item_id": second, "reason": "Ensuite."}, {"item_id": third, "reason": "Puis."}])
+    client.post(f"/api/tdah/items/{second}/state", json={"state": "done"}, headers=auth)
+    agent("tdah_update_item", id=third, kind="idea")
+    changes = client.get("/api/tdah/changes", headers=auth).json()["changes"]
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+    assert client.get("/api/tdah/changes", headers=auth).json()["changes"] == changes
+
+
+def test_home_alternatives_are_empty_when_none_were_stored(client, auth, agent):
+    item_id = agent("tdah_create_item", kind="task", title="Appeler le garage")["id"]
+    agent("tdah_set_next_action", item_id=item_id, reason="Seule tâche ouverte.")
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+    agent("tdah_set_next_action", kind="triage", reason="On trie ?")
+    assert client.get("/api/tdah/home", headers=auth).json()["next_action"]["alternatives"] == []
+
+
 def test_items_and_captures_can_be_filtered(client, auth, agent):
     agent("tdah_create_item", kind="task", title="Tâche")
     agent("tdah_create_item", kind="idea", title="Idée")
