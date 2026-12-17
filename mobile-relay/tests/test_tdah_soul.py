@@ -97,3 +97,27 @@ def test_the_next_action_is_stored_with_up_to_three_alternatives_each_with_a_tru
     assert "same rules" in rule and "true reason in french" in rule
     assert "a task or a deadline" in rule and "never an idea" in rule and "not a deadline" not in rule
     assert "triage" in rule  # a triage takes none
+
+
+def test_the_map_rule_names_its_tools_and_when_to_use_them():
+    rule = " ".join(_paragraph_with("tdah_add_idea_node").split())
+    for name in ("tdah_get_idea_map", "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node"):
+        assert name in rule, name
+    assert "explores an idea" in rule and "asks for its map" in rule
+
+
+def test_the_map_rule_keeps_his_words_and_commits_to_nothing():
+    rule = " ".join(_paragraph_with("tdah_add_idea_node").split()).lower()
+    assert "his own words" in rule and "one node per thought" in rule and "right branch" in rule
+    assert "commits to nothing" in rule and "never create an item, a project or a step from it" in rule
+
+
+def test_the_map_rule_states_its_limits_and_says_so_plainly_when_full():
+    rule = " ".join(_paragraph_with("tdah_add_idea_node").split())
+    assert "3 levels" in rule and "30 nodes" in rule
+    assert "too_deep" in rule and "map_full" in rule and "say so plainly" in rule
+
+
+def test_the_three_project_kinds_stay_listed_together():
+    kinds = _paragraph_with("A project is one of three kinds")
+    assert "`idea`" in kinds and "`real_world`" in kinds and "`digital`" in kinds
