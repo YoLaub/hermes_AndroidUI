@@ -68,6 +68,24 @@ class TdahApiTest {
     }
 
     @Test
+    fun anItemCarriesItsChosenReminderTimeWhenTheRelayGivesOne() = runTest {
+        relay.reply = 200 to """{"items":[{"id":"i1","kind":"task","title":"Appeler","state":"open",
+            "remind_at":"2026-12-17T15:00"},{"id":"i2","kind":"task","title":"Lire","state":"open","remind_at":null},
+            {"id":"i3","kind":"task","title":"Ranger","state":"open"}]}"""
+        val items = api.items(state = "open")
+        assertEquals("2026-12-17T15:00", items[0].remindAt)
+        assertNull(items[1].remindAt)
+        assertNull(items[2].remindAt)
+    }
+
+    @Test
+    fun theNextActionItemCarriesItsChosenReminderTime() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent",
+            "item":{"id":"i1","kind":"task","title":"Appeler","state":"open","remind_at":"2026-12-17T15:00"}}}"""
+        assertEquals("2026-12-17T15:00", api.home().nextAction!!.item!!.remindAt)
+    }
+
+    @Test
     fun theTriageSendsOnlyWhatIsGiven() = runTest {
         relay.reply = 200 to """{"change_group_id":"g1","rows":1,"summary":"item updated","id":"i1"}"""
         assertEquals("g1", api.setState("i1", "postponed", reason = null, postponedUntil = "2026-12-20").changeGroupId)
