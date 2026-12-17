@@ -110,7 +110,7 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
         tools = authorize(request)
         if "state" not in body or not set(body) <= _TRIAGE_FIELDS:
             return JSONResponse({"error_code": "INVALID_ARGUMENTS",
-                                 "message": "only state, reason, postponed_until and delegated_to can be set"}, status_code=400)
+                                 "message": "only state, reason, postponed_until, delegated_to and expected_updated_at can be set"}, status_code=400)
         arguments = {"id": item_id, "state": body["state"]}
         if body.get("reason") is not None:
             arguments["state_reason"] = body["reason"]
