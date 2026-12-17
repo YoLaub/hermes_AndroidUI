@@ -407,7 +407,7 @@ private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, o
         Button(onClick = onTriage, enabled = enabled, shape = RoundedCornerShape(20.dp),
             colors = accentColors(),
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
-            Text("Trier 5 éléments", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
+            Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
         // Screen 9: kept on the phone only, no item changes, so both work offline too.
