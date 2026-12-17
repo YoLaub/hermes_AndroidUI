@@ -296,6 +296,14 @@ def test_changing_another_field_keeps_the_reminder(tools):
     assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
 
 
+@pytest.mark.parametrize("name", ["tdah_create_item", "tdah_update_item"])
+def test_the_agent_is_told_to_set_a_reminder_only_at_the_persons_request(name):
+    [tool] = [t for t in TOOLS if t["name"] == name]
+    told = " ".join(tool["inputSchema"]["properties"]["remind_at"]["description"].split()).lower()
+    assert "only when the person asked" in told and "local" in told and "never invent" in told
+    assert "yyyy-mm-ddthh:mm" in told
+
+
 @pytest.mark.parametrize("remind_at", [
     "", "2026-12-17", "2026-12-17T15:00:00", "2026-12-17T15:00+01:00", "2026-12-17T15:00Z", "2026-12-17 15:00",
     "2026-02-30T10:00", "2026-12-17T25:00", "2026-12-17T15:60", "demain 15h", 1734447600,

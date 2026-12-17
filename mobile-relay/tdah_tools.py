@@ -84,6 +84,12 @@ def _local_wall_clock(value: str) -> str:
     return value
 
 
+_REMIND_AT = (
+    "Only when the person asked to be reminded at a time: that time, in their local wall-clock time, "
+    "YYYY-MM-DDTHH:MM with no offset (the phone applies its own time zone and sends the reminder). Never invent a "
+    "time they did not give.")
+
+
 def _no_invented_date(args) -> None:
     if args.due_uncertain and args.due_at is not None:
         raise ValueError("an uncertain date carries no precise date: leave due_at empty and put the person's own "
@@ -129,7 +135,7 @@ class CreateItem(NewItem):
     itself. If the date is ambiguous, set due_uncertain with the person's words in due_hint and no due_at: never
     invent a precise date."""
     capture_id: Optional[str] = Field(None, **ID)
-    remind_at: Optional[str] = None
+    remind_at: Optional[str] = Field(None, description=_REMIND_AT)
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
@@ -158,7 +164,7 @@ class UpdateItem(Args):
     postponed_until: Optional[str] = None
     delegated_to: Optional[str] = Field(None, max_length=300)
     review_hint: Optional[str] = Field(None, max_length=300)
-    remind_at: Optional[str] = None
+    remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
