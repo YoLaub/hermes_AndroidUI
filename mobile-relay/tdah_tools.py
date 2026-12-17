@@ -288,7 +288,9 @@ MISSION_WRITES = ("tdah_create_item", "tdah_update_item", "tdah_write_mission_do
 class ProposeAction(Args):
     """Propose a mission write that goes beyond the mission's limits, instead of doing it: give the tool
     (tdah_create_item, tdah_update_item or tdah_write_mission_document) and its arguments, checked now as the tool
-    would, and a short reason worded as the question for the person. Nothing is written: the relay freezes the action,
+    would, and a short reason worded as the question for the person. The mission needs the capability the write uses
+    (items.write or document.write): without it the proposal is refused like the write (TDAH_NOT_AUTHORISED, mission
+    blocked); ask the person to grant it first. Nothing is written: the relay freezes the action,
     sets the mission needs_decision and answers TDAH_VALIDATION_REQUIRED with a confirmation_id. Only the person
     confirms or rejects it, in the app; you cannot. tdah_get_mission then shows what they decided."""
     mission_id: str = Field(**ID)
@@ -816,7 +818,8 @@ class TdahTools:
 
     def _confirm(self, args: Confirm) -> dict:
         """Runs the frozen action once, under its author (the agent, as Budget runs a confirmed write under hermes):
-        the person's confirmation stands in for the capability check of this one action and grants nothing."""
+        the person's confirmation lifts the mission's limits for this one action and grants nothing; the capability it
+        uses must still be valid, checked again inside the write (a revocation made meanwhile wins)."""
         pending = self.store.open_pending_action(args.confirmation_id)
         if pending is None:
             raise LookupError("confirmation unknown, already used, rejected or expired")
@@ -1076,8 +1079,10 @@ def _dry_run(conn) -> None:
 
 
 class _Frozen(TdahTools):
-    """Runs one mission write with `guard` in place of the capability check: for a proposal, a dry run; for the
-    person's confirmation, the claim of that one frozen action. Only for the given mission."""
+    """Runs one mission write with `guard` after the capability check: for a proposal, a dry run; for the person's
+    confirmation, the claim of that one frozen action. Only for the given mission. The capability must be valid at
+    both moments (decided 2026-12-17, #80): a capability the person never granted or revoked is refused even with
+    their confirmation, and a proposal for it blocks the mission like the write would."""
 
     def __init__(self, tools: TdahTools, mission_id: str, guard: Callable, actor: str = ACTOR,
                  extra_ops: Optional[list] = None):
@@ -1093,7 +1098,14 @@ class _Frozen(TdahTools):
     def _checked(self, mission_id: Optional[str], capability: str) -> Optional[Callable]:
         if mission_id != self._mission_id:
             raise TdahError("INVALID_ARGUMENTS", "the action's mission_id must be the proposal's")
-        return self._guard
+        if self._guard is _dry_run:
+            self._authorise(mission_id, capability)
+        still_authorised, guard = self._still_authorised(mission_id, capability), self._guard
+
+        def checked(conn) -> None:
+            still_authorised(conn)
+            guard(conn)
+        return checked
 
 
 _instances: dict[str, TdahTools] = {}

@@ -512,6 +512,8 @@ def test_a_missing_authorisation_is_a_403(client, auth, agent, monkeypatch):
 def propose(agent, reason="Envoyer dépasse mes limites"):
     project = agent("tdah_upsert_project", title="Lettre", kind="digital")["id"]
     mission = agent("tdah_create_mission", project_id=project, goal="Rédiger")["id"]
+    tdah_tools.default_tools().store.apply("user", [tdah_tools.Op.insert("authorisation", {
+        "mission_id": mission, "capability": "items.write", "granted_at": "2026-12-17T09:00:00+00:00"})])
     try:
         agent("tdah_propose_action", mission_id=mission, tool="tdah_create_item",
               arguments={"kind": "task", "title": "Envoyer"}, reason=reason)
