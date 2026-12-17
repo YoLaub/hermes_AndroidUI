@@ -94,13 +94,19 @@ class MapLayoutTest {
     }
 
     @Test
-    fun everythingStaysInsideTheDrawingAndAPhoneNeedsNoSidewaysScroll() {
+    fun everythingStaysInsideTheDrawingAndThreeColumnsFitA360dpWideArea() {
+        // 360 dp available: a phone about 400 dp wide, once the page's 20 dp margins are off.
         val layout = MapLayout.of(full, available = 360f)
         assertTrue(layout.width <= 360f)
         layout.pieces.forEach { p ->
             assertTrue(p.box.x >= 0f && p.box.right <= layout.width)
             assertTrue(p.box.y >= 0f && p.box.bottom <= layout.height)
         }
+    }
+
+    @Test
+    fun aPhone360dpWideHas320dpForTheMapAndPansSidewaysBy32dp() {
+        assertEquals(352f, MapLayout.of(full, available = 320f).width, 0.01f)
     }
 
     @Test
