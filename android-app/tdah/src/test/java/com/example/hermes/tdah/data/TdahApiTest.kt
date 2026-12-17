@@ -516,4 +516,69 @@ class TdahApiTest {
         relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent","alternatives":null}}"""
         assertEquals(emptyList<Alternative>(), api.home().nextAction!!.alternatives)
     }
+
+    // ── Mind map of an idea (issue #105, spec §12.5) ─────────────────────────
+
+    @Test
+    fun theMapIsReadWithItsFiveBranchesAndTheirNodes() = runTest {
+        relay.reply = 200 to """{"item_id":"p1","title":"App de jardinage","count":2,"max":30,"branches":[
+            {"branch":"interest","label":"Intérêt","nodes":[]},
+            {"branch":"benefits","label":"Bénéfices","nodes":[]},
+            {"branch":"constraints","label":"Contraintes","nodes":[]},
+            {"branch":"unknowns","label":"Inconnues","nodes":[{"id":"n1","label":"Photos ?","children":[
+                {"id":"n2","label":"Lesquelles ?","children":[]}]}]},
+            {"branch":"first_action","label":"Première action","nodes":[]}]}"""
+        val map = api.ideaMap("p1")
+        assertEquals("GET /api/tdah/items/p1/map", relay.seen.single().first)
+        assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals("App de jardinage", map.title)
+        assertEquals(2, map.count)
+        assertEquals(30, map.max)
+        assertEquals(listOf("interest", "benefits", "constraints", "unknowns", "first_action"), map.branches.map { it.branch })
+        val photos = map.branches[3].nodes.single()
+        assertEquals("Photos ?", photos.label)
+        assertEquals("Lesquelles ?", photos.children.single().label)
+    }
+
+    @Test
+    fun aNodeIsAddedUnderABranchWithOnlyTheContractKeys() = runTest {
+        relay.reply = 200 to """{"node_id":"n3","change_group_id":"g1"}"""
+        val added = api.addIdeaNode("p1", "unknowns", parentId = null, label = "Quel budget ?")
+        assertEquals("POST /api/tdah/items/p1/map/nodes", relay.seen.single().first)
+        assertEquals("""{"branch":"unknowns","label":"Quel budget ?"}""", relay.seen.single().third)
+        assertEquals("n3", added.nodeId)
+        assertEquals("g1", added.changeGroupId)
+    }
+
+    @Test
+    fun aSubNodeNamesItsParent() = runTest {
+        relay.reply = 200 to """{"node_id":"n4","change_group_id":"g2"}"""
+        api.addIdeaNode("p1", "unknowns", parentId = "n1", label = "Combien ?")
+        assertEquals("""{"branch":"unknowns","parent_id":"n1","label":"Combien ?"}""", relay.seen.single().third)
+    }
+
+    @Test
+    fun aNodeIsRenamedAndRemovedByItsId() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g5"}"""
+        assertEquals("g5", api.renameIdeaNode("n1", "Des photos ?").changeGroupId)
+        assertEquals("PATCH /api/tdah/map/nodes/n1", relay.seen.last().first)
+        assertEquals("""{"label":"Des photos ?"}""", relay.seen.last().third)
+        assertEquals("g5", api.removeIdeaNode("n1").changeGroupId)
+        assertEquals("DELETE /api/tdah/map/nodes/n1", relay.seen.last().first)
+        assertEquals("Bearer tok", relay.seen.last().second)
+    }
+
+    @Test
+    fun aRefusalCarriesTheRelaysReasonKeyWhenGiven() = runTest {
+        relay.reply = 400 to """{"error_code":"INVALID_ARGUMENTS","reason":"map_full","message":"30 nodes at most"}"""
+        val full = assertThrows(TdahApi.Refused::class.java) {
+            kotlinx.coroutines.runBlocking { api.addIdeaNode("p1", "interest", null, "x") }
+        }
+        assertEquals("INVALID_ARGUMENTS", full.code)
+        assertEquals("map_full", full.refusalReason)
+        assertEquals("30 nodes at most", full.reason)
+        relay.reply = 404 to """{"error_code":"TDAH_NOT_FOUND","message":"no node"}"""
+        val gone = assertThrows(TdahApi.Refused::class.java) { kotlinx.coroutines.runBlocking { api.removeIdeaNode("n9") } }
+        assertNull(gone.refusalReason)
+    }
 }

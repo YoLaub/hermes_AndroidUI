@@ -201,12 +201,31 @@ data class Project(
     val missions: List<Mission> = emptyList(),
 )
 
+/** One free node of an idea's mind map (spec §12.5): a short label, its sub-nodes by position (one level at most). */
+@Serializable
+data class MapNode(val id: String, val label: String, val children: List<MapNode> = emptyList())
+
+/** One of the 5 fixed branches of the map (interest, benefits, constraints, unknowns, first_action), its nodes. */
+@Serializable
+data class MapBranch(val branch: String, val label: String, val nodes: List<MapNode> = emptyList())
+
+/** GET /api/tdah/items/:id/map: the idea, its 5 branches in order, and how many free nodes it holds of [max]. */
+@Serializable
+data class IdeaMap(
+    @SerialName("item_id") val itemId: String,
+    val title: String,
+    val count: Int = 0,
+    val max: Int = 30,
+    val branches: List<MapBranch> = emptyList(),
+)
+
 /** The relay's TDAH app API, with the TDAH token. It never sees the WebUI cookie. */
 class TdahApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
     class TokenRejected : IOException("tdah token rejected")
 
     /** The relay refused with one of the spec's codes (TDAH_NOT_FOUND, TDAH_UNDO_REFUSED, INVALID_ARGUMENTS). */
-    open class Refused(val code: String, val reason: String) : IOException("$code: $reason")
+    open class Refused(val code: String, val reason: String, val refusalReason: String? = null) :
+        IOException("$code: $reason")
 
     /** 409 with `changed`: the item changed since it was read (expected_updated_at); nothing was written. */
     class Changed(code: String, reason: String) : Refused(code, reason)
@@ -242,8 +261,12 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     private data class Claim(val tool: String = "", val event: CalendarEvent? = null)
 
     @Serializable
+    data class AddedNode(@SerialName("node_id") val nodeId: String, @SerialName("change_group_id") val changeGroupId: String? = null)
+
+    /** [reason]: the relay's machine reason when it gives one (ex. map_full, too_deep), apart from its message. */
+    @Serializable
     private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "",
-                                 val changed: Boolean = false)
+                                 val changed: Boolean = false, val reason: String? = null)
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val http = OkHttpClient.Builder()
@@ -362,6 +385,35 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     suspend fun chooseNext(itemId: String): WriteReceipt =
         post("$relayUrl/api/tdah/next-action/choose", JsonObject(mapOf("item_id" to JsonPrimitive(itemId))))
 
+    /** An idea's mind map (spec §12.5): the 5 branches and their nodes. */
+    suspend fun ideaMap(itemId: String): IdeaMap =
+        json.decodeFromString(IdeaMap.serializer(), get("$relayUrl/api/tdah/items/$itemId/map"))
+
+    /** The person adds a node under a branch, or under a node with [parentId] (one undoable change group). */
+    suspend fun addIdeaNode(itemId: String, branch: String, parentId: String?, label: String): AddedNode {
+        val fields = buildMap {
+            put("branch", JsonPrimitive(branch))
+            parentId?.let { put("parent_id", JsonPrimitive(it)) }
+            put("label", JsonPrimitive(label))
+        }
+        val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/map/nodes").auth()
+            .post(JsonObject(fields).toString().toRequestBody(JSON)).build()
+        return json.decodeFromString(AddedNode.serializer(), send(request))
+    }
+
+    /** The person renames a node (one undoable change group). */
+    suspend fun renameIdeaNode(nodeId: String, label: String): WriteReceipt {
+        val request = Request.Builder().url("$relayUrl/api/tdah/map/nodes/$nodeId").auth()
+            .patch(JsonObject(mapOf("label" to JsonPrimitive(label))).toString().toRequestBody(JSON)).build()
+        return json.decodeFromString(WriteReceipt.serializer(), send(request))
+    }
+
+    /** The person removes a node and its sub-nodes (one undoable change group). */
+    suspend fun removeIdeaNode(nodeId: String): WriteReceipt {
+        val request = Request.Builder().url("$relayUrl/api/tdah/map/nodes/$nodeId").auth().delete().build()
+        return json.decodeFromString(WriteReceipt.serializer(), send(request))
+    }
+
     suspend fun changes(since: String): List<Change> {
         val url = "$relayUrl/api/tdah/changes".toHttpUrl().newBuilder().addQueryParameter("since", since).build()
         return json.decodeFromString(ChangeList.serializer(), get(url.toString())).changes
@@ -380,6 +432,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
         val request = Request.Builder().url("$relayUrl/api/tdah/photos").auth()
             .post(bytes.toRequestBody(mime.toMediaType())).build()
         return json.decodeFromString(StoredPhoto.serializer(), send(request)).fileRef
+    }
+
+    private companion object {
+        val JSON = "application/json; charset=utf-8".toMediaType()
     }
 
     private fun Request.Builder.auth(): Request.Builder = header("Authorization", "Bearer $token")
@@ -401,7 +457,7 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
                     val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
                     if (error != null && error.errorCode.isNotEmpty()) {
                         if (response.code == 409 && error.changed) throw Changed(error.errorCode, error.message)
-                        throw Refused(error.errorCode, error.message)
+                        throw Refused(error.errorCode, error.message, error.reason)
                     }
                     throw IOException("HTTP ${response.code}")
                 }
