@@ -8,12 +8,12 @@ import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.offline.Snapshot
 
 /**
- * The « Carte mentale » view of the idea [itemId] (spec §12.5). [map]: as last read; [offline]: shown from the phone,
+ * The « Carte mentale » view of the idea [projectId] (spec §12.5). [map]: as last read; [offline]: shown from the phone,
  * read-only (§9); [refusal]: the relay refused the read, in its words; [busy]: a write or an undo is under way, the edits
  * wait for the map to be read again.
  */
 data class MapState(
-    val itemId: String, val loading: Boolean = true, val map: IdeaMap? = null, val problem: Problem? = null,
+    val projectId: String, val loading: Boolean = true, val map: IdeaMap? = null, val problem: Problem? = null,
     val refusal: String? = null, val offline: Boolean = false, val syncedAt: Long? = null, val busy: Boolean = false,
     val toast: Toast? = null,
 ) {
@@ -44,7 +44,7 @@ data class MapState(
     fun writing(): MapState = copy(busy = true)
 
     /** The relay answered a write made on [from]: its toast shows only if the same idea is still open. */
-    fun written(from: String, toast: Toast): MapState = if (itemId == from) copy(toast = toast) else this
+    fun written(from: String, toast: Toast): MapState = if (projectId == from) copy(toast = toast) else this
 
     /** Annuler: the state to show and the change group to send; null when nothing leaves (see [DetailState.startUndo]). */
     fun startUndo(): Pair<MapState, String?> {
@@ -55,5 +55,5 @@ data class MapState(
     }
 
     fun undone(from: String, failure: Toast?): MapState =
-        if (itemId == from) copy(toast = failure ?: Toast(DetailState.UNDONE)) else this
+        if (projectId == from) copy(toast = failure ?: Toast(DetailState.UNDONE)) else this
 }

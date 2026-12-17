@@ -521,7 +521,7 @@ class TdahApiTest {
 
     @Test
     fun theMapIsReadWithItsFiveBranchesAndTheirNodes() = runTest {
-        relay.reply = 200 to """{"item_id":"p1","title":"App de jardinage","count":2,"max":30,"branches":[
+        relay.reply = 200 to """{"project_id":"p1","title":"App de jardinage","count":2,"max":30,"branches":[
             {"branch":"interest","label":"Intérêt","nodes":[]},
             {"branch":"benefits","label":"Bénéfices","nodes":[]},
             {"branch":"constraints","label":"Contraintes","nodes":[]},
@@ -529,8 +529,9 @@ class TdahApiTest {
                 {"id":"n2","label":"Lesquelles ?","children":[]}]}]},
             {"branch":"first_action","label":"Première action","nodes":[]}]}"""
         val map = api.ideaMap("p1")
-        assertEquals("GET /api/tdah/items/p1/map", relay.seen.single().first)
+        assertEquals("GET /api/tdah/projects/p1/map", relay.seen.single().first)
         assertEquals("Bearer tok", relay.seen.single().second)
+        assertEquals("p1", map.projectId)
         assertEquals("App de jardinage", map.title)
         assertEquals(2, map.count)
         assertEquals(30, map.max)
@@ -544,7 +545,7 @@ class TdahApiTest {
     fun aNodeIsAddedUnderABranchWithOnlyTheContractKeys() = runTest {
         relay.reply = 200 to """{"node_id":"n3","change_group_id":"g1"}"""
         val added = api.addIdeaNode("p1", "unknowns", parentId = null, label = "Quel budget ?")
-        assertEquals("POST /api/tdah/items/p1/map/nodes", relay.seen.single().first)
+        assertEquals("POST /api/tdah/projects/p1/map/nodes", relay.seen.single().first)
         assertEquals("""{"branch":"unknowns","label":"Quel budget ?"}""", relay.seen.single().third)
         assertEquals("n3", added.nodeId)
         assertEquals("g1", added.changeGroupId)

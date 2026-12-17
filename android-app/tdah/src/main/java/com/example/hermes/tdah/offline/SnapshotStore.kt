@@ -17,13 +17,13 @@ class SnapshotStore(private val dir: File) {
     fun saveNow(snapshot: Snapshot<NowData>) = write(nowFile, Snapshot.encodeNow(snapshot))
     fun saveOverview(snapshot: Snapshot<OverviewData>) = write(overviewFile, Snapshot.encodeOverview(snapshot))
 
-    /** The last map read of the idea [itemId], or null. */
-    fun map(itemId: String): Snapshot<IdeaMap>? = Snapshot.decodeMaps(read(mapsFile))[itemId]
+    /** The last map read of the idea [projectId], or null. */
+    fun map(projectId: String): Snapshot<IdeaMap>? = Snapshot.decodeMaps(read(mapsFile))[projectId]
 
-    /** Keeps the map read for [itemId] in place of its older one; the other ideas' maps stay. */
+    /** Keeps the map read for [projectId] in place of its older one; the other ideas' maps stay. */
     @Synchronized
-    fun saveMap(itemId: String, snapshot: Snapshot<IdeaMap>) =
-        write(mapsFile, Snapshot.encodeMaps(Snapshot.decodeMaps(read(mapsFile)) + (itemId to snapshot)))
+    fun saveMap(projectId: String, snapshot: Snapshot<IdeaMap>) =
+        write(mapsFile, Snapshot.encodeMaps(Snapshot.decodeMaps(read(mapsFile)) + (projectId to snapshot)))
 
     /** Another relay or account: what was kept belongs to the old one. */
     fun clear() {

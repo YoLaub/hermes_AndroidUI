@@ -209,10 +209,10 @@ data class MapNode(val id: String, val label: String, val children: List<MapNode
 @Serializable
 data class MapBranch(val branch: String, val label: String, val nodes: List<MapNode> = emptyList())
 
-/** GET /api/tdah/items/:id/map: the idea, its 5 branches in order, and how many free nodes it holds of [max]. */
+/** GET /api/tdah/projects/:id/map: the idea project, its 5 branches in order, and how many free nodes it holds of [max]. */
 @Serializable
 data class IdeaMap(
-    @SerialName("item_id") val itemId: String,
+    @SerialName("project_id") val projectId: String,
     val title: String,
     val count: Int = 0,
     val max: Int = 30,
@@ -386,17 +386,17 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
         post("$relayUrl/api/tdah/next-action/choose", JsonObject(mapOf("item_id" to JsonPrimitive(itemId))))
 
     /** An idea's mind map (spec §12.5): the 5 branches and their nodes. */
-    suspend fun ideaMap(itemId: String): IdeaMap =
-        json.decodeFromString(IdeaMap.serializer(), get("$relayUrl/api/tdah/items/$itemId/map"))
+    suspend fun ideaMap(projectId: String): IdeaMap =
+        json.decodeFromString(IdeaMap.serializer(), get("$relayUrl/api/tdah/projects/$projectId/map"))
 
     /** The person adds a node under a branch, or under a node with [parentId] (one undoable change group). */
-    suspend fun addIdeaNode(itemId: String, branch: String, parentId: String?, label: String): AddedNode {
+    suspend fun addIdeaNode(projectId: String, branch: String, parentId: String?, label: String): AddedNode {
         val fields = buildMap {
             put("branch", JsonPrimitive(branch))
             parentId?.let { put("parent_id", JsonPrimitive(it)) }
             put("label", JsonPrimitive(label))
         }
-        val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/map/nodes").auth()
+        val request = Request.Builder().url("$relayUrl/api/tdah/projects/$projectId/map/nodes").auth()
             .post(JsonObject(fields).toString().toRequestBody(JSON)).build()
         return json.decodeFromString(AddedNode.serializer(), send(request))
     }

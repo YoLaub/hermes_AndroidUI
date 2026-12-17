@@ -700,9 +700,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────
 
-    /** « Carte mentale » on the idea [itemId]: its map read from the relay (what was shown stays while it loads). */
-    fun openMap(itemId: String) {
-        if (_ideaMap.value?.itemId != itemId) _ideaMap.value = MapState(itemId)
+    /** « Carte mentale » on the idea [projectId]: its map read from the relay (what was shown stays while it loads). */
+    fun openMap(projectId: String) {
+        if (_ideaMap.value?.projectId != projectId) _ideaMap.value = MapState(projectId)
         loadMap()
     }
 
@@ -711,27 +711,27 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadMap() {
-        val itemId = _ideaMap.value?.itemId ?: return
+        val projectId = _ideaMap.value?.projectId ?: return
         val relay = api ?: run { _ideaMap.update { it?.failed(Problem.NoToken, null) }; return }
         _ideaMap.update { it?.copy(loading = it.map == null, problem = null, refusal = null) }
         viewModelScope.launch {
-            runCatching { relay.ideaMap(itemId) }
+            runCatching { relay.ideaMap(projectId) }
                 .onSuccess { map ->
                     val snapshot = Snapshot(map, System.currentTimeMillis())
                     _relayDown.value = false
-                    _ideaMap.update { if (it?.itemId == itemId) it.loaded(map, snapshot.savedAt) else it }
-                    keep { snapshots.saveMap(itemId, snapshot) }
+                    _ideaMap.update { if (it?.projectId == projectId) it.loaded(map, snapshot.savedAt) else it }
+                    keep { snapshots.saveMap(projectId, snapshot) }
                 }
                 .onFailure { e ->
                     if (e is TdahApi.Refused) {
                         val text = MissionToasts.refusal(e, "Lecture impossible").text
-                        _ideaMap.update { if (it?.itemId == itemId) it.refused(text) else it }
+                        _ideaMap.update { if (it?.projectId == projectId) it.refused(text) else it }
                         return@onFailure
                     }
                     val problem = problemOf(e)
                     _relayDown.value = problem == Problem.Network
-                    val kept = if (problem == Problem.Network) kept { snapshots.map(itemId) } else null
-                    _ideaMap.update { if (it?.itemId == itemId) it.failed(problem, kept) else it }
+                    val kept = if (problem == Problem.Network) kept { snapshots.map(projectId) } else null
+                    _ideaMap.update { if (it?.projectId == projectId) it.failed(problem, kept) else it }
                 }
         }
     }
@@ -739,8 +739,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     /** « Ajouter dessous » on a branch, or on a node ([parent]), with the label already checked by [MapEdit.label]. */
     fun addMapNode(branch: String, parent: String?, label: String) {
         val text = MapEdit.label(label) ?: return
-        mapWrite("Pas ajouté") { relay, itemId ->
-            MapEdit.added(text, relay.addIdeaNode(itemId, branch, parent, text).changeGroupId)
+        mapWrite("Pas ajouté") { relay, projectId ->
+            MapEdit.added(text, relay.addIdeaNode(projectId, branch, parent, text).changeGroupId)
         }
     }
 
@@ -757,7 +757,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         val relay = api ?: return
         val state = _ideaMap.value ?: return
         if (!state.canWrite) return
-        val from = state.itemId
+        val from = state.projectId
         _ideaMap.update { it?.writing() }
         viewModelScope.launch {
             val toast = try {
@@ -781,7 +781,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val failure = runCatching { relay.undo(group) }.exceptionOrNull()
                 ?.let { e -> if (e is kotlinx.coroutines.CancellationException) throw e else MissionToasts.refusal(e, "Annulation impossible") }
-            _ideaMap.update { it?.undone(state.itemId, failure) }
+            _ideaMap.update { it?.undone(state.projectId, failure) }
             loadMap()
         }
     }
