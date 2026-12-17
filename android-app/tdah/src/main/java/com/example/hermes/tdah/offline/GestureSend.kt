@@ -14,6 +14,9 @@ object GestureSend {
     /** The item changed since it was read: nothing was written, and the newer change stands. */
     const val CHANGED = "Pas fait : cette action a changé entre-temps."
 
+    /** Under the gestures while offline: which ones still work, and that the others come back. */
+    const val OFFLINE = "Hors ligne, Faire, Reporter et Abandonner sont gardés sur ce téléphone. Le reste revient avec le réseau."
+
     /** Faire, Reporter, Abandonner: the relay alone writes them. Déléguer and the agent gestures are not kept. */
     private val keepable = mapOf("done" to "Faire", "postponed" to "Reporter", "abandoned" to "Abandonner")
 

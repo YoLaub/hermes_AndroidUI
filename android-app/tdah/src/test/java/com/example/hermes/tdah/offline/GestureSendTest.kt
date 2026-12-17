@@ -56,5 +56,7 @@ class GestureSendTest {
         assertEquals("Reporter : gardé sur ce téléphone, part dès que le réseau revient.", GestureSend.waiting("postponed"))
         assertEquals("Abandonner : gardé sur ce téléphone, part dès que le réseau revient.", GestureSend.waiting("abandoned"))
         assertEquals("Pas fait : cette action a changé entre-temps.", GestureSend.CHANGED)
+        assertEquals("Hors ligne, Faire, Reporter et Abandonner sont gardés sur ce téléphone. Le reste revient avec le réseau.",
+            GestureSend.OFFLINE)
     }
 }

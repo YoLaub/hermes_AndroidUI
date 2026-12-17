@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -113,6 +114,9 @@ import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
+import com.example.hermes.tdah.offline.canKeep
+import com.example.hermes.tdah.offline.GestureSend
+import com.example.hermes.tdah.offline.QueuedGesture
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.ui.BottomOverlay
 import com.example.hermes.tdah.ui.OfflineBanner
@@ -144,6 +148,8 @@ fun NowScreen(
     onChoose: (Item) -> Unit = {},
     onTriageHold: (refused: Boolean) -> Unit = {},
     onTriageResume: () -> Unit = {},
+    queued: List<QueuedGesture> = emptyList(),
+    onDismissChanged: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -162,6 +168,7 @@ fun NowScreen(
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
             state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
+            if (state.changed.isNotEmpty()) ChangedCard(state.changed, onDismissChanged)
             val home = state.home
             when {
                 state.loading -> CircularProgressIndicator(color = TdahColors.Accent)
@@ -179,7 +186,10 @@ fun NowScreen(
                             onRefuse = { onTriageHold(true) }) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
-                        next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
+                        next != null && item != null -> ActionCard(next, item, today,
+                            canTriage = state.canTriage && queued.none { it.itemId == item.id },
+                            canKeep = state.canKeep(item, queued.any { it.itemId == item.id }),
+                            waiting = queued.firstOrNull { it.itemId == item.id },
                             askOff = state.agentOffReason, offline = state.offline,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
@@ -230,7 +240,8 @@ private sealed interface Sheet {
 
 @Composable
 private fun ActionCard(
-    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
+    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, canKeep: Boolean, waiting: QueuedGesture?,
+    askOff: String?, offline: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onGroup: () -> Unit, onOther: () -> Unit,
     onDelegate: () -> Unit, onPrecise: () -> Unit,
 ) {
@@ -255,8 +266,13 @@ private fun ActionCard(
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))
             Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
             if (item.dueUncertain && !item.dueHint.isNullOrBlank()) YourWords(item.dueHint)
+            // Spec §12.4: a gesture kept on the phone is said as waiting, never as done.
+            waiting?.let {
+                WaitingChip()
+                Text(GestureSend.waiting(it.state), style = TdahType.Secondary)
+            }
             Button(
-                onClick = onDone, enabled = canTriage, shape = RoundedCornerShape(20.dp),
+                onClick = onDone, enabled = canKeep, shape = RoundedCornerShape(20.dp),
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(60.dp),
             ) {
@@ -275,15 +291,15 @@ private fun ActionCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gesture("Déléguer", Icons.Outlined.Send, canTriage, onDelegate, Modifier.weight(1f))
-            Gesture("Reporter", Icons.Outlined.Schedule, canTriage, onPostpone, Modifier.weight(1f))
+            Gesture("Reporter", Icons.Outlined.Schedule, canKeep, onPostpone, Modifier.weight(1f))
         }
         // Four gestures in a 2×2 grid, in the mock-up's order, so every label fits on one line.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Regrouper asks the agent: off with it, like "En choisir une autre".
             Gesture("Regrouper", Icons.Outlined.Workspaces, askOff == null, onGroup, Modifier.weight(1f))
-            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canTriage, onAbandon, Modifier.weight(1f))
+            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canKeep, onAbandon, Modifier.weight(1f))
         }
-        if (offline) OfflineReason()
+        if (offline) OfflineReason(GestureSend.OFFLINE)
         // Stored alternatives only need the relay; without them the agent is asked (spec §12.4).
         val otherOn = if (next.alternatives.isNotEmpty()) canTriage else askOff == null
         OutlinedButton(
@@ -413,6 +429,20 @@ private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, o
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
                 tint = TdahColors.Accent)
         }
+    }
+}
+
+/** Spec §12.4: a kept gesture the relay did not apply, because its item changed since it was read. */
+@Composable
+private fun ChangedCard(titles: List<String>, onDismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+            Text(GestureSend.CHANGED, style = TdahType.BodyStrong, modifier = Modifier.weight(1f))
+        }
+        titles.forEach { Text(it, style = TdahType.Secondary) }
+        TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK") }
     }
 }
 
