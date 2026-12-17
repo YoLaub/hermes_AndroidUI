@@ -306,7 +306,7 @@ def test_the_agent_is_told_to_set_a_reminder_only_at_the_persons_request(name):
 
 @pytest.mark.parametrize("remind_at", [
     "", "2026-12-17", "2026-12-17T15:00:00", "2026-12-17T15:00+01:00", "2026-12-17T15:00Z", "2026-12-17 15:00",
-    "2026-02-30T10:00", "2026-12-17T25:00", "2026-12-17T15:60", "demain 15h", 1734447600,
+    "2026-02-30T10:00", "2026-12-17T24:00", "2026-12-17T25:00", "2026-12-17T15:60", "demain 15h", 1734447600,
     "\u0662\u0660\u0662\u0666-12-17T15:00", "\uff12\uff10\uff12\uff16-12-17T15:00",
 ])
 def test_a_reminder_is_a_real_local_wall_clock_time(tools, remind_at):
@@ -1149,3 +1149,4 @@ def test_a_mission_waiting_for_the_persons_decision_cannot_be_undone(tools):
         assert caught.value.code == "TDAH_UNDO_REFUSED"
         assert "confirm or reject" in caught.value.message and "FOREIGN KEY" not in caught.value.message
     assert tools.store.get("mission", receipt["id"]) and tools.store.open_pending_action(confirmation_id)
+
