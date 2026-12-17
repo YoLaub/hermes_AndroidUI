@@ -506,7 +506,8 @@ def test_alternatives_must_be_open_tasks_or_deadlines_other_than_the_next_action
 def test_the_agent_is_told_which_alternatives_to_give(tools):
     [tool] = [t for t in TOOLS if t["name"] == "tdah_set_next_action"]
     told = " ".join(tool["inputSchema"]["properties"]["alternatives"]["description"].split()).lower()
-    assert "up to 3" in told and "open tasks" in told and "come next by the same rules" in told
+    assert "up to 3" in told and "open tasks or deadlines" in told and "come next by the same rules" in told
+    assert "never an idea" in told
     assert "true reason" in told and "in french" in told and "triage" in told
     assert "without alternatives, none are kept" in told
 
