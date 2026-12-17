@@ -59,3 +59,16 @@ def test_a_proposal_is_taught_to_need_the_access_it_would_use():
 def test_reporting_done_asks_the_person_to_check_the_result():
     rule = _paragraph_with("Report `done`")
     assert "« J’ai vérifié »" in rule  # the person's own check, named as the app shows it
+
+
+def test_the_reminder_rule_names_the_tools_that_set_and_clear_it():
+    rule = _paragraph_with("remind_at")
+    assert "tdah_create_item" in rule and "tdah_update_item" in rule
+    assert "« rappelle-moi" in rule  # the person's own words that call for it
+
+
+def test_the_reminder_rule_never_invents_a_time_nor_promises_an_unstored_reminder():
+    rule = " ".join(_paragraph_with("remind_at").split()).lower()
+    assert "never a time he did not give" in rule
+    assert "the phone sends the reminder, not you" in rule
+    assert "never promise a reminder you did not store" in rule
