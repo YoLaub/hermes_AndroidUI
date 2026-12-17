@@ -135,6 +135,17 @@ class MapLayoutTest {
     }
 
     @Test
+    fun aTappedBoxIsFoundAgainInTheMapReadAfterAWrite() {
+        val before = MapLayout.of(map(listOf(node("a", "a1"))), available = 360f)
+        val tapped = before.target("a") as MapTarget.Node
+        assertEquals(1, tapped.children)
+        val after = MapLayout.of(map(listOf(node("a", "a1", "a2"))), available = 360f)
+        assertEquals(2, (after.target(tapped.key) as MapTarget.Node).children)
+        assertEquals(MapTarget.Branch("interest", "Intérêt"), after.target("branch:interest"))
+        assertEquals(null, MapLayout.of(map(), available = 360f).target("a")) // removed meanwhile
+    }
+
+    @Test
     fun anEmptyBranchStillTakesItsOwnRow() {
         val pieces = MapLayout.of(map(listOf(node("a")), emptyList(), listOf(node("b"))), available = 360f).pieces
         val boxes = pieces.map { it.box }

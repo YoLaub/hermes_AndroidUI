@@ -100,7 +100,9 @@ fun IdeaMapBody(state: MapState?, actions: MapActions) {
 
 @Composable
 private fun MapDrawing(state: MapState, map: IdeaMap, actions: MapActions) {
-    var selected by remember { mutableStateOf<MapTarget?>(null) }
+    // The tapped box is kept by its key and found again in each map read: its sheet shows it as it is now, and closes
+    // once it is gone.
+    var selectedKey by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(MapEdit.count(map.count, map.max), Modifier.fillMaxWidth(), style = TdahType.Secondary,
             textAlign = TextAlign.End)
@@ -109,6 +111,9 @@ private fun MapDrawing(state: MapState, map: IdeaMap, actions: MapActions) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
             val layout = remember(map, maxWidth, fontScale) { MapLayout.of(map, maxWidth.value, fontScale) }
+            selectedKey?.let(layout::target)?.takeIf { it !is MapTarget.Idea }?.let { target ->
+                NodeSheet(target, state.offers(target), actions, onDismiss = { selectedKey = null })
+            }
             Box(Modifier.horizontalScroll(rememberScrollState())) {
                 Box(Modifier.size(layout.width.dp, layout.height.dp)) {
                     Canvas(Modifier.size(layout.width.dp, layout.height.dp)) {
@@ -122,15 +127,12 @@ private fun MapDrawing(state: MapState, map: IdeaMap, actions: MapActions) {
                             drawPath(path, LINE, style = stroke)
                         }
                     }
-                    layout.pieces.forEach { piece -> MapBox(piece) { selected = piece.target } }
+                    layout.pieces.forEach { piece -> MapBox(piece) { selectedKey = piece.target.key } }
                 }
             }
         }
         Text("Touche une branche ou un nœud pour le modifier ou revenir à sa rubrique. Modifier la carte ne change pas la fiche.",
             style = TdahType.Secondary)
-    }
-    selected?.takeIf { it !is MapTarget.Idea }?.let { target ->
-        NodeSheet(target, state.offers(target), actions, onDismiss = { selected = null })
     }
 }
 
@@ -170,7 +172,7 @@ private enum class Editing { NONE, ADD, RENAME }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NodeSheet(target: MapTarget, offers: List<MapEdit.Offer>, actions: MapActions, onDismiss: () -> Unit) {
-    var editing by remember(target) { mutableStateOf(Editing.NONE) }
+    var editing by remember(target.key) { mutableStateOf(Editing.NONE) }
     val label = when (target) {
         is MapTarget.Branch -> target.label
         is MapTarget.Node -> target.label

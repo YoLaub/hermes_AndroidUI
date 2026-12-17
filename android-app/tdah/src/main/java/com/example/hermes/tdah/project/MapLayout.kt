@@ -48,6 +48,9 @@ data class MapEdge(val points: List<Pair<Float, Float>>)
  * three legible columns. Up to 30 nodes on 3 levels below the idea (spec §12.5); a deeper level is not drawn.
  */
 data class MapLayout(val pieces: List<MapPiece>, val edges: List<MapEdge>, val width: Float, val height: Float) {
+    /** The box with this [MapTarget.key] as this map shows it now (ex. its sub-node count), null once it is gone. */
+    fun target(key: String): MapTarget? = pieces.firstOrNull { it.target.key == key }?.target
+
     companion object {
         /** A column is never narrower: about 13 characters a line at 14 sp. */
         const val MIN_COLUMN = 104f
