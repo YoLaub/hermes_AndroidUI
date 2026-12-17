@@ -41,7 +41,7 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
                      "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document",
                      "tdah_propose_action", "tdah_propose_calendar_event", "tdah_get_idea_map",
-                     "tdah_add_idea_node"}
+                     "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -1534,3 +1534,70 @@ def test_the_thirty_first_node_is_refused_as_map_full(tools):
     refused = error_of(tools, "tdah_add_idea_node", item_id=idea, branch="interest", label="Un de trop")
     assert refused.code == "INVALID_ARGUMENTS" and refused.payload["reason"] == "map_full"
     assert idea_map(tools, idea)["count"] == 30
+
+
+def test_a_node_is_renamed_in_one_undoable_change(tools):
+    idea = new_idea(tools)
+    node = add_node(tools, idea)["node_id"]
+    receipt = call(tools, "tdah_rename_idea_node", node_id=node, label="  Des photos ou pas ?  ")
+    assert set(receipt) == {"change_group_id"}
+    assert idea_map(tools, idea)["branches"][3]["nodes"][0]["label"] == "Des photos ou pas ?"
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert idea_map(tools, idea)["branches"][3]["nodes"][0]["label"] == "Faut-il des photos ?"
+
+
+def test_a_rename_needs_a_real_label_and_node(tools):
+    node = add_node(tools, new_idea(tools))["node_id"]
+    for label in ("", "  ", "x" * 121):
+        assert error_of(tools, "tdah_rename_idea_node", node_id=node, label=label).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_rename_idea_node", node_id="nope", label="x").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_remove_idea_node", node_id="nope").code == "TDAH_NOT_FOUND"
+
+
+def test_removing_a_node_removes_its_sub_nodes_and_one_undo_brings_them_all_back(tools):
+    idea = new_idea(tools)
+    kept = add_node(tools, idea, label="Quelle saison ?")["node_id"]
+    parent = add_node(tools, idea)["node_id"]
+    children = [add_node(tools, idea, label=f"Idée {i}", parent_id=parent)["node_id"] for i in range(2)]
+    before = idea_map(tools, idea)
+    receipt = call(tools, "tdah_remove_idea_node", node_id=parent)
+    assert set(receipt) == {"change_group_id"}
+    assert {c["entity_id"] for c in tools.store.changes(receipt["change_group_id"])} == {parent, *children}
+    after = idea_map(tools, idea)
+    assert after["count"] == 1 and [n["id"] for n in after["branches"][3]["nodes"]] == [kept]
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert idea_map(tools, idea) == before
+
+
+def test_undoing_an_add_is_refused_once_a_sub_node_was_added_under_it(tools):
+    idea = new_idea(tools)
+    added = add_node(tools, idea)
+    add_node(tools, idea, label="Moins de 50 €", parent_id=added["node_id"])
+    assert error_of(tools, "tdah_undo", change_group_id=added["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert idea_map(tools, idea)["count"] == 2
+
+
+def test_undoing_an_add_is_refused_once_the_node_was_renamed(tools):
+    idea = new_idea(tools)
+    added = add_node(tools, idea)
+    call(tools, "tdah_rename_idea_node", node_id=added["node_id"], label="Des photos ?")
+    assert error_of(tools, "tdah_undo", change_group_id=added["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+
+
+def test_undoing_a_removal_that_would_overfill_the_map_is_refused(tools):
+    idea = new_idea(tools)
+    first = add_node(tools, idea)["node_id"]
+    for i in range(29):
+        add_node(tools, idea, label=f"Nœud {i}")
+    removed = call(tools, "tdah_remove_idea_node", node_id=first)
+    add_node(tools, idea, label="Le trentième")
+    assert error_of(tools, "tdah_undo", change_group_id=removed["change_group_id"]).code == "TDAH_UNDO_REFUSED"
+    assert idea_map(tools, idea)["count"] == 30
+
+
+def test_a_node_of_an_item_no_longer_an_idea_is_left_alone(tools):
+    idea = new_idea(tools)
+    node = add_node(tools, idea)["node_id"]
+    call(tools, "tdah_update_item", id=idea, kind="thought")
+    assert error_of(tools, "tdah_rename_idea_node", node_id=node, label="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_remove_idea_node", node_id=node).code == "INVALID_ARGUMENTS"

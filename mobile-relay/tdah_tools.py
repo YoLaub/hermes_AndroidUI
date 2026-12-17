@@ -385,6 +385,23 @@ class AddIdeaNode(Args):
         return _idea_label(value)
 
 
+class RenameIdeaNode(Args):
+    """Rename one node of an idea's map: a short label in the person's own words. The map commits to nothing."""
+    node_id: str = Field(**ID)
+    label: str = Field(description="1 to 120 characters, short, in the person's own words.")
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value):
+        return _idea_label(value)
+
+
+class RemoveIdeaNode(Args):
+    """Remove one node of an idea's map, with its sub-nodes, in one change group the person can undo as a whole. The
+    5 branches are fixed: they are never removed nor renamed."""
+    node_id: str = Field(**ID)
+
+
 MISSION_WRITES = ("tdah_create_item", "tdah_update_item", "tdah_write_mission_document")
 
 
@@ -583,6 +600,8 @@ MODELS = {
     "tdah_propose_calendar_event": ProposeCalendarEvent,
     "tdah_get_idea_map": GetIdeaMap,
     "tdah_add_idea_node": AddIdeaNode,
+    "tdah_rename_idea_node": RenameIdeaNode,
+    "tdah_remove_idea_node": RemoveIdeaNode,
 }
 
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
@@ -654,6 +673,8 @@ class TdahTools:
             "tdah_propose_calendar_event": self._propose_calendar_event,
             "tdah_get_idea_map": self._get_idea_map,
             "tdah_add_idea_node": self._add_idea_node,
+            "tdah_rename_idea_node": self._rename_idea_node,
+            "tdah_remove_idea_node": self._remove_idea_node,
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
@@ -1164,6 +1185,26 @@ class TdahTools:
                   "position": max(siblings, default=-1) + 1}
         group = self.store.apply(self.actor, [Op.insert("idea_node", values)])
         return {"node_id": self.store.changes(group)[0]["entity_id"], "change_group_id": group}
+
+    def _idea_node(self, node_id: str) -> dict:
+        """A node of a map, whose item must still be an idea."""
+        node = self.store.get("idea_node", node_id)
+        if node is None:
+            raise LookupError(f"node {node_id} not found")
+        self._idea(node["item_id"])
+        return node
+
+    def _rename_idea_node(self, args: RenameIdeaNode) -> dict:
+        self._idea_node(args.node_id)
+        return {"change_group_id": self.store.apply(self.actor, [Op.update("idea_node", args.node_id,
+                                                                           {"label": args.label})])}
+
+    def _remove_idea_node(self, args: RemoveIdeaNode) -> dict:
+        """The sub-nodes go first, so an undo puts the node back before them."""
+        self._idea_node(args.node_id)
+        children = sorted(self.store.rows("idea_node", parent_id=args.node_id), key=lambda n: n["position"])
+        ops = [Op.delete("idea_node", child["id"]) for child in children] + [Op.delete("idea_node", args.node_id)]
+        return {"change_group_id": self.store.apply(self.actor, ops)}
 
     def _get_idea_map(self, args: GetIdeaMap) -> dict:
         return idea_map_view(self.store, self._idea(args.item_id))
