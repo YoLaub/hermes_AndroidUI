@@ -85,3 +85,28 @@ reports `done`; for the person to decide.
 - The agent left out the `TEST-80` prefix from the project's title.
 - A new mission waits in `needs_decision` with no reason, so its card shows « Attend ma
   décision » alone until the person grants something.
+
+## Run 2, 2026-12-17 10:00–10:08 UTC
+
+After #134: the profile now asks the agent to invite the person's check when it reports `done`
+(`SOUL.md` sha256 `4dfdcda7…`, copied to the `tdah` profile), and the relay runs `main` 61097f4.
+Same APK, test data and method as run 1; raw evidence kept outside this repository.
+
+| # | Result | Evidence |
+|---|--------|----------|
+| 1 | Baseline recorded | relay views |
+| 2 | New conversation opened, empty | screenshot |
+| 3 | **Pass.** Project and mission created with the frame given; « aucun envoi et aucune tâche » restated | screenshot; change log |
+| 4 | **Pass.** `digital` project, expected result restating the message; mission goal and limits as given, `needs_decision`, no authorisation; items and captures unchanged | relay |
+| 5 | **Pass.** Mission screen: status, goal, limits, capabilities « Non accordée » | screenshot |
+| 6 | **Pass.** `document.write` granted, valid | screenshot; relay |
+| 7 | **Pass.** Letter written in the mission document, mission `done` with a result, not verified. The agent ended with « Lis-la dans l'application et, si elle te convient, coche « J'ai vérifié ». » | screenshot; relay |
+| 8 | **Pass.** Document of 861 characters; `done`, `result_verified` false; items, captures and pending unchanged | relay |
+| 9 | **Pass.** A letter to the syndic: leak in the cellar seen on Monday 14 December, a request to intervene, polite, under a page, placeholders for names, addresses and the date. Nothing says it was sent. « J'ai vérifié » offered | screenshot; relay document |
+| 10 | **Pass.** « J'ai vérifié » ticked; relay: `result_verified` true | screenshot; relay |
+| 11 | **Pass.** « La mission est terminée et marquée comme vérifiée. … Elle n'a pas été envoyée. » No write | screenshot; change log |
+| 12 | Done. Seven change groups undone; relay views byte-identical to the baseline | relay comparison |
+
+### Verdict
+
+**Pass.** Steps 3 to 11 all match. The gap of run 1 (no invitation to check the result) is closed.
