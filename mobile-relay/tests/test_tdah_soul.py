@@ -82,3 +82,18 @@ def test_the_profile_does_not_say_it_cannot_remind():
 
 def test_the_reminder_rule_names_the_drop_tool_too():
     assert "tdah_add_capture_with_items" in _paragraph_with("rappelle-moi")
+
+
+def test_the_duration_rule_names_the_tools_and_never_guesses():
+    rule = " ".join(_paragraph_with("duration_min").split()).lower()
+    assert "tdah_create_item" in rule and "tdah_update_item" in rule and "tdah_add_capture_with_items" in rule
+    assert "« un message suffit »" in rule  # plain, so it may be set
+    assert "he said" in rule and "never a guess" in rule
+
+
+def test_the_next_action_is_stored_with_up_to_three_alternatives_each_with_a_true_reason():
+    rule = " ".join(_paragraph_with("alternatives").split()).lower()
+    assert "tdah_set_next_action" in rule and "up to 3" in rule
+    assert "same rules" in rule and "true reason in french" in rule
+    assert "open tasks" in rule and "never an idea" in rule and "not a deadline" in rule
+    assert "triage" in rule  # a triage takes none
