@@ -996,6 +996,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     else -> refreshReceipts(since, conversation)
                 }
                 refreshNow()
+                // The agent may have set a reminder's time (« rappelle-moi à 15 h »): check now, so its exact alarm is
+                // set at once rather than at the next 15-minute check (spec §8.1).
+                if (reached) ReminderWorker.runNow(getApplication())
             }
             val chat = _chat.value
             when (OutboxTriggers.afterTurn(reached, chat.error != null, chat.queued.isNotEmpty())) {
