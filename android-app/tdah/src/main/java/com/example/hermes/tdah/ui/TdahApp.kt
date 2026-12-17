@@ -114,6 +114,15 @@ private fun Tabs(vm: TdahViewModel) {
             vm.openRequestedMission()
         }
     }
+    val nowRequest by vm.nowRequest.collectAsStateWithLifecycle()
+    // A reminder (spec §8.1) opens Now.
+    LaunchedEffect(nowRequest) {
+        if (nowRequest) {
+            tab = Tab.Now
+            openProject = null
+            vm.nowShown()
+        }
+    }
     BackHandler(enabled = detail != null && openProject == null) { vm.closeDetail() }
     // Each visit reloads: the agent may have written since.
     LaunchedEffect(tab) {

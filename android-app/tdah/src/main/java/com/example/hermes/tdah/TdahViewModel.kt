@@ -520,6 +520,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         _missionRequest.value = id
     }
 
+    private val _nowRequest = MutableStateFlow(false)
+    /** A reminder was tapped (spec §8.1): the tabs switch to Now, then call [nowShown]. */
+    val nowRequest: StateFlow<Boolean> = _nowRequest
+
+    fun requestNow() {
+        _nowRequest.value = true
+    }
+
+    fun nowShown() {
+        _nowRequest.value = false
+        leaveDetail()
+        refreshNow()
+    }
+
     /** Opens the requested mission on its own, the screens opened before are left. */
     fun openRequestedMission() {
         val id = _missionRequest.value ?: return

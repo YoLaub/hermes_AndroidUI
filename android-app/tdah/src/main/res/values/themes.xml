@@ -6,6 +6,10 @@
         <item name="android:statusBarColor">@color/tdah_background</item>
         <item name="android:navigationBarColor">@color/tdah_background</item>
     </style>
+    <!-- A reminder's « Faire » / « Reporter »: no window of its own, the app opens only when the change fails. -->
+    <style name="Theme.Tdah.Invisible" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <color name="tdah_background">#1C2026</color>
     <color name="tdah_accent">#F2B968</color>
 </resources>
