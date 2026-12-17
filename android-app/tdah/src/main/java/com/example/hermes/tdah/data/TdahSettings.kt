@@ -93,6 +93,8 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
 
     suspend fun saveReminderSettings(enabled: Boolean, quietStart: Int, quietEnd: Int) {
         context.tdahStore.edit {
+            val wasOn = it[REMINDERS_ON] ?: true
+            it[REMINDER_MEMORY] = ReminderMemory.encode(ReminderMemory.decode(it[REMINDER_MEMORY]).afterSwitch(wasOn, enabled))
             it[REMINDERS_ON] = enabled
             it[QUIET_START] = quietStart
             it[QUIET_END] = quietEnd

@@ -27,4 +27,20 @@ class ReminderMemoryTest {
             "paused_on":null}"""
         assertEquals(ReminderMemory(today, listOf(ReminderMemory.Sent("i1", Trigger.Chosen))), ReminderMemory.decode(text))
     }
+
+    @Test
+    fun turningTheSwitchBackOnLiftsTodaysPause() {
+        val paused = ReminderMemory().withSent(today, Reminder("i1", "Appeler", Trigger.Chosen)).pause(today)
+        val lifted = paused.afterSwitch(wasOn = false, isOn = true)
+        assertEquals(false, lifted.pausedOn(today))
+        assertEquals(paused.sentOn(today), lifted.sentOn(today))
+    }
+
+    @Test
+    fun onlyTurningTheSwitchBackOnLiftsThePause() {
+        val paused = ReminderMemory().pause(today)
+        assertEquals(paused, paused.afterSwitch(wasOn = true, isOn = true))
+        assertEquals(paused, paused.afterSwitch(wasOn = true, isOn = false))
+        assertEquals(paused, paused.afterSwitch(wasOn = false, isOn = false))
+    }
 }

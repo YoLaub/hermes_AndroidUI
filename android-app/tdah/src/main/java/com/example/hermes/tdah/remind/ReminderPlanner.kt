@@ -63,6 +63,9 @@ data class ReminderMemory(val day: LocalDate? = null, val sent: List<Sent> = emp
 
     fun pausedOn(today: LocalDate): Boolean = pausedOn == today
 
+    /** Turning the « Rappels » switch back on lifts « Pas aujourd’hui », so a mistaken tap is not a lost day. */
+    fun afterSwitch(wasOn: Boolean, isOn: Boolean): ReminderMemory = if (!wasOn && isOn) copy(pausedOn = null) else this
+
     @Serializable
     private data class Stored(val day: String? = null, val sent: List<StoredSent> = emptyList(),
                               @SerialName("paused_on") val pausedOn: String? = null)
