@@ -319,7 +319,12 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                         _now.update { it.copy(toast = Toast(gesture.message, result.getOrNull()?.changeGroupId)) }
                         askNextAfter(gesture.state)
                     }
-                    GestureSend.Outcome.Changed -> _now.update { it.copy(changed = it.changed + gesture.title) }
+                    GestureSend.Outcome.Changed -> {
+                        val inState = runCatching { relay.items(state = gesture.state) }.getOrDefault(emptyList())
+                        // Its reply was lost: done, with no change group to undo from here (Agent's history has it).
+                        if (GestureSend.alreadyApplied(gesture, inState)) _now.update { it.copy(toast = Toast(gesture.message)) }
+                        else _now.update { it.copy(changed = it.changed + gesture.title) }
+                    }
                     GestureSend.Outcome.Refused ->
                         _now.update { it.copy(toast = Toast(refusal(error!!, "Pas enregistré"))) }
                 }

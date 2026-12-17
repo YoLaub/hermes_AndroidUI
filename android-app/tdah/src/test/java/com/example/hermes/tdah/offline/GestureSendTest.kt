@@ -59,4 +59,17 @@ class GestureSendTest {
         assertEquals("Hors ligne, Faire, Reporter et Abandonner sont gardés sur ce téléphone. Le reste revient avec le réseau.",
             GestureSend.OFFLINE)
     }
+
+    private fun gesture(state: String) =
+        QueuedGesture("g1", "i1", "Mutuelle", state, null, null, "2026-12-17T08:00:00+00:00", "m", 1)
+
+    @Test
+    fun aChangedItemAlreadyInTheGesturesStateWasDoneByThisGestureWhoseReplyWasLost() {
+        val done = listOf(Item("i1", "task", "Mutuelle", state = "done"))
+        assertTrue(GestureSend.alreadyApplied(gesture("done"), done))
+        assertFalse("another item", GestureSend.alreadyApplied(gesture("done"), listOf(Item("i2", "task", "x", state = "done"))))
+        assertFalse("another state", GestureSend.alreadyApplied(gesture("abandoned"), done))
+        assertFalse("not read", GestureSend.alreadyApplied(gesture("done"), emptyList()))
+        assertTrue(GestureSend.alreadyApplied(gesture("postponed"), listOf(Item("i1", "task", "m", state = "postponed"))))
+    }
 }

@@ -27,6 +27,14 @@ object GestureSend {
         else -> Outcome.Keep
     }
 
+    /**
+     * A 409 « changed » on a kept gesture: if the item, read again ([inState]: the items in the gesture's state), is
+     * already in that state, the relay wrote this very gesture and only its reply was lost. It is then done, not « Pas
+     * fait ». Unread, it is not assumed done.
+     */
+    fun alreadyApplied(gesture: QueuedGesture, inState: List<Item>): Boolean =
+        inState.any { it.id == gesture.itemId && it.state == gesture.state }
+
     /** A gesture tried online that did not reach the relay is kept rather than lost. A refusal is said, not kept. */
     fun keepOnFailure(state: String, error: Throwable): Boolean =
         state in keepable && error !is TdahApi.Refused && error !is TdahApi.TokenRejected
