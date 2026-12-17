@@ -1449,21 +1449,21 @@ BRANCHES = [("interest", "Intérêt"), ("benefits", "Bénéfices"), ("constraint
 
 
 def new_idea(tools, title="Jardinage"):
-    return new_item(tools, kind="idea", title=title)
+    return call(tools, "tdah_upsert_project", title=title, kind="idea")["id"]
 
 
-def add_node(tools, item_id, branch="unknowns", label="Faut-il des photos ?", **kw):
-    return call(tools, "tdah_add_idea_node", item_id=item_id, branch=branch, label=label, **kw)
+def add_node(tools, project_id, branch="unknowns", label="Faut-il des photos ?", **kw):
+    return call(tools, "tdah_add_idea_node", project_id=project_id, branch=branch, label=label, **kw)
 
 
-def idea_map(tools, item_id):
-    return call(tools, "tdah_get_idea_map", item_id=item_id)
+def idea_map(tools, project_id):
+    return call(tools, "tdah_get_idea_map", project_id=project_id)
 
 
 def test_an_empty_map_has_the_five_branches_in_order(tools):
     idea = new_idea(tools)
     assert idea_map(tools, idea) == {
-        "item_id": idea, "title": "Jardinage", "count": 0, "max": 30,
+        "project_id": idea, "title": "Jardinage", "count": 0, "max": 30,
         "branches": [{"branch": branch, "label": label, "nodes": []} for branch, label in BRANCHES]}
 
 
@@ -1486,35 +1486,35 @@ def test_a_node_goes_last_under_its_branch_or_parent_in_one_undoable_change(tool
     assert idea_map(tools, idea)["count"] == 2
 
 
-def test_only_an_idea_has_a_map(tools):
-    task = new_item(tools)
-    assert error_of(tools, "tdah_get_idea_map", item_id=task).code == "INVALID_ARGUMENTS"
-    assert error_of(tools, "tdah_add_idea_node", item_id=task, branch="interest", label="x").code == "INVALID_ARGUMENTS"
-    assert error_of(tools, "tdah_get_idea_map", item_id="nope").code == "TDAH_NOT_FOUND"
-    assert error_of(tools, "tdah_add_idea_node", item_id="nope", branch="interest", label="x").code == "TDAH_NOT_FOUND"
+def test_only_an_idea_project_has_a_map(tools):
+    task = call(tools, "tdah_upsert_project", title="Bureau", kind="real_world")["id"]
+    assert error_of(tools, "tdah_get_idea_map", project_id=task).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_add_idea_node", project_id=task, branch="interest", label="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_get_idea_map", project_id="nope").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_add_idea_node", project_id="nope", branch="interest", label="x").code == "TDAH_NOT_FOUND"
 
 
 @pytest.mark.parametrize("label", ["", "   ", "x" * 121, None, 5])
 def test_a_label_is_one_to_120_characters_once_trimmed(tools, label):
     idea = new_idea(tools)
-    assert error_of(tools, "tdah_add_idea_node", item_id=idea, branch="interest", label=label).code == \
+    assert error_of(tools, "tdah_add_idea_node", project_id=idea, branch="interest", label=label).code == \
         "INVALID_ARGUMENTS"
     assert add_node(tools, idea, label=" " + "x" * 120 + " ")["node_id"]
 
 
 def test_a_branch_is_one_of_the_five(tools):
     idea = new_idea(tools)
-    assert error_of(tools, "tdah_add_idea_node", item_id=idea, branch="other", label="x").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_add_idea_node", project_id=idea, branch="other", label="x").code == "INVALID_ARGUMENTS"
 
 
 def test_a_sub_node_stays_under_its_parents_branch_and_idea(tools):
     idea, other = new_idea(tools), new_idea(tools, "Vélo")
     parent = add_node(tools, idea)["node_id"]
-    assert error_of(tools, "tdah_add_idea_node", item_id=idea, branch="benefits", label="x",
+    assert error_of(tools, "tdah_add_idea_node", project_id=idea, branch="benefits", label="x",
                     parent_id=parent).code == "INVALID_ARGUMENTS"
-    assert error_of(tools, "tdah_add_idea_node", item_id=other, branch="unknowns", label="x",
+    assert error_of(tools, "tdah_add_idea_node", project_id=other, branch="unknowns", label="x",
                     parent_id=parent).code == "INVALID_ARGUMENTS"
-    assert error_of(tools, "tdah_add_idea_node", item_id=idea, branch="unknowns", label="x",
+    assert error_of(tools, "tdah_add_idea_node", project_id=idea, branch="unknowns", label="x",
                     parent_id="nope").code == "TDAH_NOT_FOUND"
 
 
@@ -1522,7 +1522,7 @@ def test_no_more_than_two_levels_under_a_branch(tools):
     idea = new_idea(tools)
     parent = add_node(tools, idea)["node_id"]
     child = add_node(tools, idea, parent_id=parent)["node_id"]
-    refused = error_of(tools, "tdah_add_idea_node", item_id=idea, branch="unknowns", label="x", parent_id=child)
+    refused = error_of(tools, "tdah_add_idea_node", project_id=idea, branch="unknowns", label="x", parent_id=child)
     assert refused.code == "INVALID_ARGUMENTS" and refused.payload["reason"] == "too_deep"
     assert idea_map(tools, idea)["count"] == 2
 
@@ -1531,7 +1531,7 @@ def test_the_thirty_first_node_is_refused_as_map_full(tools):
     idea = new_idea(tools)
     for i in range(30):
         add_node(tools, idea, label=f"Nœud {i}")
-    refused = error_of(tools, "tdah_add_idea_node", item_id=idea, branch="interest", label="Un de trop")
+    refused = error_of(tools, "tdah_add_idea_node", project_id=idea, branch="interest", label="Un de trop")
     assert refused.code == "INVALID_ARGUMENTS" and refused.payload["reason"] == "map_full"
     assert idea_map(tools, idea)["count"] == 30
 
@@ -1595,9 +1595,9 @@ def test_undoing_a_removal_that_would_overfill_the_map_is_refused(tools):
     assert idea_map(tools, idea)["count"] == 30
 
 
-def test_a_node_of_an_item_no_longer_an_idea_is_left_alone(tools):
+def test_a_node_of_a_project_no_longer_an_idea_is_left_alone(tools):
     idea = new_idea(tools)
     node = add_node(tools, idea)["node_id"]
-    call(tools, "tdah_update_item", id=idea, kind="thought")
+    call(tools, "tdah_upsert_project", id=idea, kind="digital")
     assert error_of(tools, "tdah_rename_idea_node", node_id=node, label="x").code == "INVALID_ARGUMENTS"
     assert error_of(tools, "tdah_remove_idea_node", node_id=node).code == "INVALID_ARGUMENTS"

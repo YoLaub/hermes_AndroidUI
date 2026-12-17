@@ -359,19 +359,20 @@ def _idea_label(value: str) -> str:
 
 
 class GetIdeaMap(Args):
-    """The mind map of an idea item: its 5 fixed branches (interest « Intérêt », benefits « Bénéfices », constraints
+    """The mind map of an idea project: its 5 fixed branches (interest « Intérêt », benefits « Bénéfices », constraints
     « Contraintes », unknowns « Inconnues », first_action « Première action »), each with its nodes and their
-    sub-nodes in order, and how many nodes it holds out of 30. Only an idea has a map."""
-    item_id: str = Field(**ID)
+    sub-nodes in order, and how many nodes it holds out of 30. Only a project of kind idea has a map; it stands apart
+    from the idea's sheet and never rewrites it."""
+    project_id: str = Field(**ID)
 
 
 class AddIdeaNode(Args):
     """Add one node to an idea's map, last under its branch, or under a node (parent_id) as a sub-node. One node per
     thought, under the right branch, with a short label in the person's own words. The map commits to nothing: never
-    create an item, a project or a step from it. At most 2 levels under a branch (node, then sub-node) and 30 nodes
+    create an item, a project or a step from it, and it never rewrites the idea's sheet. At most 2 levels under a branch (node, then sub-node) and 30 nodes
     per idea: past either, the addition is refused with INVALID_ARGUMENTS and reason too_deep or map_full; say so
     plainly to the person, never cut anything silently."""
-    item_id: str = Field(**ID, description="The idea item whose map this is.")
+    project_id: str = Field(**ID, description="The project of kind idea whose map this is.")
     branch: IdeaBranch = Field(description=(
         "interest, benefits, constraints, unknowns or first_action; under a parent, the parent's branch."))
     parent_id: Optional[str] = Field(None, **ID, description=(
@@ -1156,42 +1157,42 @@ class TdahTools:
 
     # ── Mind map of an idea (spec §12.5) ─────────────────────────────────────
 
-    def _idea(self, item_id: str) -> dict:
-        """The idea item whose map is asked for: unknown is TDAH_NOT_FOUND, another kind INVALID_ARGUMENTS."""
-        item = self.store.get("item", item_id)
-        if item is None:
-            raise LookupError(f"item {item_id} not found")
-        if item["kind"] != "idea":
-            raise TdahError("INVALID_ARGUMENTS", "only an idea has a map")
-        return item
+    def _idea(self, project_id: str) -> dict:
+        """The idea project whose map is asked for: unknown is TDAH_NOT_FOUND, another kind INVALID_ARGUMENTS."""
+        project = self.store.get("project", project_id)
+        if project is None:
+            raise LookupError(f"project {project_id} not found")
+        if project["kind"] != "idea":
+            raise TdahError("INVALID_ARGUMENTS", "only a project of kind idea has a map")
+        return project
 
     def _add_idea_node(self, args: AddIdeaNode) -> dict:
-        self._idea(args.item_id)
+        self._idea(args.project_id)
         if args.parent_id is not None:
             parent = self.store.get("idea_node", args.parent_id)
             if parent is None:
                 raise LookupError(f"node {args.parent_id} not found")
-            if parent["item_id"] != args.item_id:
+            if parent["project_id"] != args.project_id:
                 raise TdahError("INVALID_ARGUMENTS", "the parent node belongs to another idea")
             if parent["parent_id"] is not None:
                 _map_refused("too_deep", "no more than two levels under a branch: add it under the branch's node")
             if parent["branch"] != args.branch:
                 raise TdahError("INVALID_ARGUMENTS", f"a sub-node stays in its parent's branch, {parent['branch']}")
-        nodes = self.store.rows("idea_node", item_id=args.item_id)
+        nodes = self.store.rows("idea_node", project_id=args.project_id)
         if len(nodes) >= IDEA_MAP_MAX:
             _map_refused("map_full", f"the map is full ({IDEA_MAP_MAX} nodes): remove a node first")
         siblings = [n["position"] for n in nodes if (n["branch"], n["parent_id"]) == (args.branch, args.parent_id)]
-        values = {"item_id": args.item_id, "branch": args.branch, "parent_id": args.parent_id, "label": args.label,
+        values = {"project_id": args.project_id, "branch": args.branch, "parent_id": args.parent_id, "label": args.label,
                   "position": max(siblings, default=-1) + 1}
         group = self.store.apply(self.actor, [Op.insert("idea_node", values)])
         return {"node_id": self.store.changes(group)[0]["entity_id"], "change_group_id": group}
 
     def _idea_node(self, node_id: str) -> dict:
-        """A node of a map, whose item must still be an idea."""
+        """A node of a map, whose project must still be of kind idea."""
         node = self.store.get("idea_node", node_id)
         if node is None:
             raise LookupError(f"node {node_id} not found")
-        self._idea(node["item_id"])
+        self._idea(node["project_id"])
         return node
 
     def _rename_idea_node(self, args: RenameIdeaNode) -> dict:
@@ -1207,7 +1208,7 @@ class TdahTools:
         return {"change_group_id": self.store.apply(self.actor, ops)}
 
     def _get_idea_map(self, args: GetIdeaMap) -> dict:
-        return idea_map_view(self.store, self._idea(args.item_id))
+        return idea_map_view(self.store, self._idea(args.project_id))
 
     # ── Reads ────────────────────────────────────────────────────────────────
 
@@ -1317,12 +1318,12 @@ def _map_refused(reason: str, message: str) -> None:
 def idea_map_view(store: TdahStore, idea: dict) -> dict:
     """An idea's map as the agent and the app read it: the 5 branches in order, each with its nodes and their
     sub-nodes by position."""
-    nodes = sorted(store.rows("idea_node", item_id=idea["id"]), key=lambda n: (n["position"], n["created_at"], n["id"]))
+    nodes = sorted(store.rows("idea_node", project_id=idea["id"]), key=lambda n: (n["position"], n["created_at"], n["id"]))
 
     def under(branch: str, parent_id: Optional[str]) -> list:
         return [{"id": n["id"], "label": n["label"], "children": under(branch, n["id"])}
                 for n in nodes if n["branch"] == branch and n["parent_id"] == parent_id]
-    return {"item_id": idea["id"], "title": idea["title"], "count": len(nodes), "max": IDEA_MAP_MAX,
+    return {"project_id": idea["id"], "title": idea["title"], "count": len(nodes), "max": IDEA_MAP_MAX,
             "branches": [{"branch": branch, "label": label, "nodes": under(branch, None)}
                          for branch, label in IDEA_BRANCHES]}
 

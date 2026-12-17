@@ -655,17 +655,17 @@ def test_decided_proposals_go_with_the_change_log_purge(store, clock):
 
 # ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────────
 
-def _node(store, item_id, actor="agent", **kw):
-    values = {"item_id": item_id, "branch": "unknowns", "label": "Faut-il des photos ?", "position": 0, **kw}
+def _node(store, project_id, actor="agent", **kw):
+    values = {"project_id": project_id, "branch": "unknowns", "label": "Faut-il des photos ?", "position": 0, **kw}
     group = store.apply(actor, [Op.insert("idea_node", values)])
     return store.changes(group)[0]["entity_id"]
 
 
 def test_an_idea_node_is_a_logged_undoable_row(store):
-    idea = _item(store, kind="idea", title="Jardinage")
+    idea = _project(store, kind="idea", title="Jardinage")
     node_id = _node(store, idea)
     row = store.get("idea_node", node_id)
-    assert (row["item_id"], row["branch"], row["parent_id"], row["label"], row["position"]) == (
+    assert (row["project_id"], row["branch"], row["parent_id"], row["label"], row["position"]) == (
         idea, "unknowns", None, "Faut-il des photos ?", 0)
     assert row["created_at"] and row["updated_at"]
     [group] = store.change_groups(limit=1)
@@ -675,13 +675,13 @@ def test_an_idea_node_is_a_logged_undoable_row(store):
 
 @pytest.mark.parametrize("values", [{"branch": "other"}, {"label": ""}, {"label": "   "}, {"label": "x" * 121}])
 def test_the_schema_refuses_a_node_outside_the_rules(store, values):
-    idea = _item(store, kind="idea", title="Jardinage")
+    idea = _project(store, kind="idea", title="Jardinage")
     with pytest.raises(sqlite3.IntegrityError):
         _node(store, idea, **values)
 
 
-def test_a_node_points_to_a_real_item_and_parent(store):
-    idea = _item(store, kind="idea", title="Jardinage")
+def test_a_node_points_to_a_real_project_and_parent(store):
+    idea = _project(store, kind="idea", title="Jardinage")
     with pytest.raises(sqlite3.IntegrityError):
         _node(store, "nope")
     with pytest.raises(sqlite3.IntegrityError):
@@ -689,7 +689,7 @@ def test_a_node_points_to_a_real_item_and_parent(store):
 
 
 def test_undoing_a_node_with_a_child_added_since_is_refused(store):
-    idea = _item(store, kind="idea", title="Jardinage")
+    idea = _project(store, kind="idea", title="Jardinage")
     parent = _node(store, idea)
     added = store.change_groups(limit=1)[0]["change_group_id"]
     _node(store, idea, parent_id=parent)
@@ -699,7 +699,7 @@ def test_undoing_a_node_with_a_child_added_since_is_refused(store):
 
 
 def test_the_schema_holds_at_most_thirty_nodes_per_idea_even_on_undo(store):
-    idea, other = _item(store, kind="idea", title="Jardinage"), _item(store, kind="idea", title="Vélo")
+    idea, other = _project(store, kind="idea", title="Jardinage"), _project(store, kind="idea", title="Vélo")
     nodes = [_node(store, idea, position=i) for i in range(30)]
     _node(store, other)
     with pytest.raises(sqlite3.IntegrityError):
@@ -711,11 +711,11 @@ def test_the_schema_holds_at_most_thirty_nodes_per_idea_even_on_undo(store):
     assert store.count("idea_node") == 31
 
 
-def test_opening_a_file_made_before_maps_adds_the_table_and_keeps_its_items(tmp_path):
+def test_opening_a_file_made_before_maps_adds_the_table_and_keeps_its_projects(tmp_path):
     path = str(tmp_path / "tdah.db")
-    item_id = _item(TdahStore(path), kind="idea", title="Jardinage")
+    project_id = _project(TdahStore(path), kind="idea", title="Jardinage")
     with sqlite3.connect(path) as old:
         old.execute("DROP TABLE idea_node")
     reopened = TdahStore(path)
-    assert reopened.get("item", item_id)["title"] == "Jardinage"
-    assert reopened.get("idea_node", _node(reopened, item_id))["item_id"] == item_id
+    assert reopened.get("project", project_id)["title"] == "Jardinage"
+    assert reopened.get("idea_node", _node(reopened, project_id))["project_id"] == project_id
