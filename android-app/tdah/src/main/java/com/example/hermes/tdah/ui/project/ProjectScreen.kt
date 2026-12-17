@@ -2,6 +2,14 @@ package com.example.hermes.tdah.ui.project
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.project.IdeaSheet
+import com.example.hermes.tdah.project.MapState
+import com.example.hermes.tdah.ui.ToastBar
 import com.example.hermes.tdah.project.Plan
 import com.example.hermes.tdah.project.PlanStep
 import com.example.hermes.tdah.project.ProjectDetail
@@ -46,36 +56,74 @@ import com.example.hermes.tdah.ui.theme.TdahType
 
 /**
  * Screens 10 and 11 of spec §7: an idea's sheet or a real-world project's plan, read from the Overview's projects.
- * Read-only: the person changes them through the agent. Offline it keeps the last known data under the banner.
+ * Read-only: the person changes them through the agent. An idea also has its « Carte mentale » (spec §12.5), read from
+ * its own route and edited here. Offline it keeps the last known data under the banner.
  * [detail] null: the project is no longer held (ex. no snapshot), said plainly with the way back.
  */
 @Composable
-fun ProjectScreen(detail: ProjectDetail?, offline: Boolean, syncedAt: Long?, onBack: () -> Unit, onRetry: () -> Unit) {
+fun ProjectScreen(
+    detail: ProjectDetail?, offline: Boolean, syncedAt: Long?, onBack: () -> Unit, onRetry: () -> Unit,
+    map: MapState? = null, mapActions: MapActions? = null, onShowMap: () -> Unit = {},
+) {
     BackHandler(onBack = onBack)
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Row(
-                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onBack).padding(end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TdahColors.TextSecondary)
-                Text("Vue d’ensemble", style = TdahType.Secondary)
+    // An idea shows « Fiche » (#74, unchanged) or « Carte mentale » (#105); « Voir la rubrique » comes back to a field.
+    var onMap by rememberSaveable { mutableStateOf(false) }
+    var seeField by remember { mutableStateOf<Int?>(null) }
+    val list = rememberLazyListState()
+    val mapShown = onMap && detail is ProjectDetail.Idea && mapActions != null
+    val bannerShown = offline || (mapShown && map?.offline == true)
+    LaunchedEffect(seeField, onMap) {
+        val field = seeField ?: return@LaunchedEffect
+        if (onMap) return@LaunchedEffect
+        // Items before the fields: Back, the banner when shown, title, pill, note, switch.
+        list.animateScrollToItem((if (bannerShown) 6 else 5) + field)
+        seeField = null
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(), state = list,
+            // A toast floats at the bottom of the map: the content scrolls clear of it.
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp,
+                bottom = if (mapShown && map?.toast != null) 120.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Row(
+                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onBack).padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TdahColors.TextSecondary)
+                    Text("Vue d’ensemble", style = TdahType.Secondary)
+                }
+            }
+            if (bannerShown) item {
+                OfflineBanner(OfflineText.OVERVIEW_TITLE, OfflineText.OVERVIEW_BODY,
+                    if (mapShown) map?.syncedAt ?: syncedAt else syncedAt) {
+                    onRetry()
+                    if (mapShown) mapActions?.onRetry?.invoke()
+                }
+            }
+            when (detail) {
+                is ProjectDetail.Idea -> ideaItems(detail.sheet, mapActions?.let {
+                    // « Voir la rubrique » is this screen's own: back to « Fiche », scrolled to that field.
+                    val seeing = it.copy(onSeeField = { branch -> seeField = IdeaSheet.fieldOf(branch); onMap = false })
+                    MapView(mapShown, map, seeing, onFiche = { onMap = false }, onCarte = { onMap = true; onShowMap() })
+                })
+                is ProjectDetail.RealWorld -> planItems(detail.plan)
+                null -> item { Text("Ce projet n’est pas disponible pour l’instant.", style = TdahType.Secondary) }
             }
         }
-        if (offline) item {
-            OfflineBanner(OfflineText.OVERVIEW_TITLE, OfflineText.OVERVIEW_BODY, syncedAt, onRetry)
-        }
-        when (detail) {
-            is ProjectDetail.Idea -> ideaItems(detail.sheet)
-            is ProjectDetail.RealWorld -> planItems(detail.plan)
-            null -> item { Text("Ce projet n’est pas disponible pour l’instant.", style = TdahType.Secondary) }
+        if (mapShown) map?.toast?.let { toast ->
+            Box(Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
+                ToastBar(toast, onUndo = mapActions!!.onUndo, onDismiss = mapActions.onDismissToast)
+            }
         }
     }
 }
+
+/** The idea's two views (spec §12.5): which one shows, the map's state, and how to switch. */
+private class MapView(val shown: Boolean, val state: MapState?, val actions: MapActions,
+                      val onFiche: () -> Unit, val onCarte: () -> Unit)
 
 /** A tinted pill: icon + word, as the state chips of the concept board. */
 @Composable
@@ -101,10 +149,15 @@ private fun Note(text: String) {
     }
 }
 
-private fun LazyListScope.ideaItems(sheet: IdeaSheet) {
+private fun LazyListScope.ideaItems(sheet: IdeaSheet, view: MapView?) {
     item { Text(sheet.title, style = TdahType.Heading) }
     item { Pill("Idée", Icons.Outlined.Lightbulb, TdahColors.TextSecondary, TdahColors.MutedTint) }
     item { Note(sheet.promise) }
+    if (view != null) item { ViewSwitch(view.shown, view.onFiche, view.onCarte) }
+    if (view?.shown == true) {
+        item { IdeaMapBody(view.state, view.actions) }
+        return
+    }
     items(sheet.fields, key = { it.label }) { field ->
         Column(
             Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(16.dp))
