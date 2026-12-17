@@ -122,6 +122,19 @@ class MapLayoutTest {
     }
 
     @Test
+    fun aBoxHoldsThreeLinesOfItsLabelWhateverTheFontScale() {
+        listOf(1f, 1.3f, 2f).forEach { scale ->
+            val layout = MapLayout.of(full, available = 360f, fontScale = scale)
+            val lines = 3 * MapLayout.LINE * scale + MapLayout.PADDING
+            assertTrue("scale $scale", layout.pieces.filter { it.target !is MapTarget.Idea }.all { it.box.h >= lines })
+            val boxes = layout.pieces.map { it.box }
+            for (i in boxes.indices) for (j in i + 1 until boxes.size) assertFalse(boxes[i].overlaps(boxes[j]))
+            assertTrue(layout.pieces.all { it.box.bottom <= layout.height })
+        }
+        assertEquals(64f, MapLayout.of(full, available = 360f).pieces.last().box.h, 0.01f)
+    }
+
+    @Test
     fun anEmptyBranchStillTakesItsOwnRow() {
         val pieces = MapLayout.of(map(listOf(node("a")), emptyList(), listOf(node("b"))), available = 360f).pieces
         val boxes = pieces.map { it.box }

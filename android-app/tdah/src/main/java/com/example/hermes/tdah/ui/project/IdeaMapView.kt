@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -106,7 +107,8 @@ private fun MapDrawing(state: MapState, map: IdeaMap, actions: MapActions) {
         if (state.problem == Problem.TokenRejected)
             Text("Le relais refuse le jeton : la carte ne peut pas être modifiée.", style = TdahType.Body)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val layout = remember(map, maxWidth) { MapLayout.of(map, maxWidth.value) }
+            val fontScale = LocalDensity.current.fontScale
+            val layout = remember(map, maxWidth, fontScale) { MapLayout.of(map, maxWidth.value, fontScale) }
             Box(Modifier.horizontalScroll(rememberScrollState())) {
                 Box(Modifier.size(layout.width.dp, layout.height.dp)) {
                     Canvas(Modifier.size(layout.width.dp, layout.height.dp)) {

@@ -53,23 +53,29 @@ data class MapLayout(val pieces: List<MapPiece>, val edges: List<MapEdge>, val w
         const val MIN_COLUMN = 104f
         const val SPINE = 12f
         const val GAP = 14f
+        /** A box's least height; it grows so three lines of its label fit at the phone's font scale. */
         const val BOX = 64f
+        /** One line of a label at font scale 1 (14 sp text, 18 sp line height), and the box's own padding. */
+        const val LINE = 18f
+        const val PADDING = 10f
         const val ROW_GAP = 10f
         const val BRANCH_GAP = 18f
         const val IDEA = 72f
         const val IDEA_GAP = 28f
 
-        fun of(map: IdeaMap, available: Float): MapLayout {
+        /** [fontScale]: the phone's text size setting, so a label's three lines always fit and end with an ellipsis. */
+        fun of(map: IdeaMap, available: Float, fontScale: Float = 1f): MapLayout {
+            val box = maxOf(BOX, 3 * LINE * fontScale + PADDING)
             val column = maxOf(MIN_COLUMN, (available - SPINE - 2 * GAP) / 3)
             val x = List(3) { SPINE + it * (column + GAP) }
             val width = SPINE + 3 * column + 2 * GAP
             val ideaW = minOf(width - SPINE, 2 * column + GAP)
-            val idea = Box(SPINE + (width - SPINE - ideaW) / 2, 0f, ideaW, IDEA)
+            val idea = Box(SPINE + (width - SPINE - ideaW) / 2, 0f, ideaW, maxOf(IDEA, box))
             val pieces = mutableListOf(MapPiece(MapTarget.Idea, map.title, idea))
             val edges = mutableListOf<MapEdge>()
             val bus = idea.bottom + IDEA_GAP / 2
             var top = idea.bottom + IDEA_GAP
-            val pitch = BOX + ROW_GAP
+            val pitch = box + ROW_GAP
 
             fun link(parent: Box, child: Box) {
                 val elbow = parent.right + GAP / 2
@@ -80,7 +86,7 @@ data class MapLayout(val pieces: List<MapPiece>, val edges: List<MapEdge>, val w
                 var row = 0
                 fun place(level: Int, rows: Int): Box {
                     val y = top + (row + (rows - 1) / 2f) * pitch
-                    return Box(x[level], y, column, BOX)
+                    return Box(x[level], y, column, box)
                 }
                 val placedNodes = mutableListOf<Pair<MapPiece, List<MapPiece>>>()
                 branch.nodes.forEach { node ->
@@ -88,13 +94,13 @@ data class MapLayout(val pieces: List<MapPiece>, val edges: List<MapEdge>, val w
                     val nodeBox = place(1, maxOf(1, children.size))
                     val subs = children.mapIndexed { i, child ->
                         MapPiece(MapTarget.Node(child.id, child.label, branch.branch, node.id), child.label,
-                            Box(x[2], top + (row + i) * pitch, column, BOX))
+                            Box(x[2], top + (row + i) * pitch, column, box))
                     }
                     placedNodes += MapPiece(nodeTarget(node, branch.branch), node.label, nodeBox) to subs
                     row += maxOf(1, children.size)
                 }
                 val rows = maxOf(1, row)
-                val branchBox = Box(x[0], top + (rows - 1) / 2f * pitch, column, BOX)
+                val branchBox = Box(x[0], top + (rows - 1) / 2f * pitch, column, box)
                 pieces += MapPiece(MapTarget.Branch(branch.branch, branch.label), branch.label, branchBox)
                 val ideaX = idea.x + idea.w / 2
                 edges += MapEdge(listOf(ideaX to idea.bottom, ideaX to bus, SPINE / 2 to bus, SPINE / 2 to branchBox.midY,
