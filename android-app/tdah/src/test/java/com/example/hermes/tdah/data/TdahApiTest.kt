@@ -417,4 +417,17 @@ class TdahApiTest {
         assertEquals("Bearer tok", auth)
         assertEquals("", body)
     }
+
+    @Test
+    fun anItemReadsItsDurationAndWhenItLastChanged() = runTest {
+        relay.reply = 200 to """{"items":[{"id":"i1","kind":"task","title":"Mutuelle","duration_min":5,
+            "updated_at":"2026-12-17T08:00:00.000000+00:00"},{"id":"i2","kind":"task","title":"Plombier",
+            "duration_min":null},{"id":"i3","kind":"task","title":"Ancien relais"}]}"""
+        val (timed, unset, older) = api.items()
+        assertEquals(5, timed.durationMin)
+        assertEquals("2026-12-17T08:00:00.000000+00:00", timed.updatedAt)
+        assertNull(unset.durationMin)
+        assertNull("a relay without the key: no duration", older.durationMin)
+        assertNull(older.updatedAt)
+    }
 }

@@ -51,6 +51,9 @@ object NowText {
         }
     }
 
+    /** « 5 min » next to the date, only when the item's duration is set (spec §12.4). */
+    fun duration(item: Item): String? = item.durationMin?.let { "$it min" }
+
     /** A day in a list: "Aujourd’hui", "Demain", else "Jeudi 17", with the month when it is not this month. */
     fun day(iso: String, today: LocalDate): String {
         val date = parse(iso) ?: return iso

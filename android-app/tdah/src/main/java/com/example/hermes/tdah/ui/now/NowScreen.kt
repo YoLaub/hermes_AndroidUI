@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -214,6 +215,11 @@ private fun ActionCard(
                 Icon(if (item.dueUncertain) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Outlined.CalendarToday, null,
                     Modifier.size(18.dp), tint = TdahColors.TextSecondary)
                 Text(NowText.due(item, today), style = TdahType.Secondary)
+                NowText.duration(item)?.let { minutes ->
+                    Spacer(Modifier.size(8.dp))
+                    Icon(Icons.Outlined.Timer, null, Modifier.size(18.dp), tint = TdahColors.TextSecondary)
+                    Text(minutes, style = TdahType.Secondary)
+                }
             }
             Text(item.title, style = TdahType.Action)
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))

@@ -31,6 +31,10 @@ data class Item(
     @SerialName("postponed_until") val postponedUntil: String? = null,
     @SerialName("delegated_to") val delegatedTo: String? = null,
     @SerialName("group_id") val groupId: String? = null,
+    /** Whole minutes it takes (1 to 480), only when plain or said by the person (spec §12.4); null otherwise. */
+    @SerialName("duration_min") val durationMin: Int? = null,
+    /** When the relay last changed it, as read: a gesture kept offline carries it (spec §12.4). */
+    @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val dueUncertain: Boolean get() = dueUncertainFlag != 0
 }
