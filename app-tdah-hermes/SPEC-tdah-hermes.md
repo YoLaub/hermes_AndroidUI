@@ -85,6 +85,7 @@ Same conventions as Budget: ids, `created_at`, `updated_at`, ISO 8601 dates, eve
 - `capture_id` (nullable: an item can be created in chat), `kind` (`task` | `deadline` | `thought` | `idea`), `title`, `note`
 - `due_at` (nullable), `due_uncertain` (bool) and `due_hint` (the words as said, ex. "early next week"): CDC §3.1, when a date is ambiguous the uncertainty is shown and **no precise date is invented**
 - `project_id` (nullable), `group_id` (nullable). Grouping (Decided 2026-12-13): on the "group" gesture **the agent picks or creates the group** and leaves a receipt with Undo.
+- `remind_at` (nullable, decided 2026-12-17, #97): when the person asked to be reminded of this item, their local wall-clock time `YYYY-MM-DDTHH:MM` with no offset (the phone applies its own zone, as appointments do, §5.4); set by the agent at the person's request; see §8.1
 - `state` (`open` | `done` | `delegated` | `postponed` | `abandoned`), `state_reason` (text, **optional**, Decided 2026-12-13: the app offers one-tap quick reasons such as "not now" or "no longer useful"; the change is logged either way), `postponed_until` (nullable), `delegated_to` (text or mission id)
 - `source` (`user` | `agent`), `review_hint` (the agent's doubt, as in Budget)
 - `abandoned` is a state, never a deletion: the item stays visible in history.
@@ -249,6 +250,21 @@ Notes on the mock-ups:
 Decided 2026-12-13: **minimum at first**: only when a mission needs a decision or is blocked, through a periodic `WorkManager` check by the app (as Budget's review notice, no push server). Deadline reminders and anything else are added after trials, if they prove useful.
 
 Built #78: `MissionCheckWorker` runs every 6 hours with network (Budget's interval), reads `GET /api/tdah/projects` with the TDAH token and posts one notification per mission in `needs_decision` or `blocked`, nothing else, on the « Missions » channel. Wording after the `Notification` mock-up: « Une mission attend ta décision » or « Une mission est en pause », then « Projet : raison » (a missing authorisation reads « il manque l’autorisation « Lire ton calendrier » », capabilities in plain French) and « Voir la mission »; tapping opens that mission's screen (#76). No repeat: a mission is announced once per (status, reason), remembered on the phone (DataStore); one that leaves both statuses (or is gone) has its notice withdrawn and is forgotten, so its return is announced again. A rejected token ends the check quietly until a new one is pasted. One per mission rather than a summary, so each tap opens its own mission. No token, a relay error or refused notifications end the check quietly (a relay error other than a rejected token is retried by WorkManager), never with a notice about the failure; POST_NOTIFICATIONS is asked once the relay is set up (Android 13+), not on the connection screen.
+
+### 8.1 Reminders at the point of performance (Decided 2026-12-17, #97)
+
+Help must reach the person when the action happens, not only when the app is opened (Barkley). Decided by the person on 2026-12-17:
+
+- **Who schedules.** The phone, like `MissionCheckWorker`: the app reads the relay and schedules its own reminders. No push server; reminders already scheduled still fire offline.
+- **Three triggers**, in this priority order:
+  1. **Chosen time.** An item's `remind_at` (§4): the person asks the agent (« rappelle-moi à 15 h »), the agent sets it with `tdah_create_item` or `tdah_update_item`, logged and undoable like any item change. The app has no screen to set it in this version. Fires at that time (as exactly as Android allows), once.
+  2. **Deadline day.** An open item whose firm `due_at` (not `due_uncertain`) is today: one reminder at the end of the quiet hours.
+  3. **Forgotten next action.** The app has not been opened for **4 hours** and there is a next action on an item: one reminder, at most once a day.
+- **At most 3 reminders a day**, all triggers together, counted on the phone. When more are due, the higher trigger wins; what does not fit is not sent that day. An item is reminded at most once a day per trigger. Only open items are reminded; the relay is read again just before a reminder when the network is there, otherwise the last snapshot is used.
+- **Quiet hours**: none between 21 h and 9 h by default, settable in the app's settings (start and end). A reminder falling inside them waits for their end.
+- **One item per reminder**, on a « Rappels » channel (apart from « Missions »). Wording never guilt-tripping: the item's title, then one plain line per trigger (« Tu m’as demandé de te le rappeler. », « C’est le jour prévu. », « Ta prochaine action, quand tu veux. »), never « en retard » or « tu as oublié ».
+- **Actions** in the notification: « Faire » (the item becomes `done`), « Reporter » (`postponed` until tomorrow), both through `POST /items/:id/state` as the person and undoable in the app's history; « Pas aujourd’hui » stops every reminder until the next day. Without network, « Faire » and « Reporter » open the app instead of failing silently. Tapping the notification opens the app on Now.
+- **Off in one tap**: « Pas aujourd’hui » in each reminder, and a switch « Rappels » in the settings that stops them all (on by default).
 
 ## 9. Degraded mode (Decided)
 
