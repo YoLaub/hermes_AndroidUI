@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS item (
     source TEXT NOT NULL CHECK (source IN ('user', 'agent')),
     review_hint TEXT,
     remind_at TEXT,
+    duration_min INTEGER CHECK (duration_min IS NULL OR duration_min BETWEEN 1 AND 480),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK (due_uncertain = 0 OR due_at IS NULL)
@@ -248,6 +249,10 @@ class TdahStore:
             # Same for the person's chosen reminder time (issue #97).
             if "remind_at" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
                 conn.execute("ALTER TABLE item ADD COLUMN remind_at TEXT")
+            # Same for how long an item takes, when plain or said (issue #93).
+            if "duration_min" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN duration_min INTEGER"
+                             " CHECK (duration_min IS NULL OR duration_min BETWEEN 1 AND 480)")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }

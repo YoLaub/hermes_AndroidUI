@@ -99,6 +99,35 @@ def test_opening_a_file_made_before_reminders_adds_the_column_and_keeps_its_item
     assert reopened.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
 
 
+def test_an_item_has_no_duration_until_one_is_set(store):
+    item_id = _item(store)
+    assert store.get("item", item_id)["duration_min"] is None
+    store.apply("agent", [Op.update("item", item_id, {"duration_min": 5})])
+    assert store.get("item", item_id)["duration_min"] == 5
+
+
+@pytest.mark.parametrize("minutes", [0, -5, 481])
+def test_a_duration_is_whole_minutes_from_1_to_480(store, minutes):
+    item_id = _item(store)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.apply("agent", [Op.update("item", item_id, {"duration_min": minutes})])
+    assert store.get("item", item_id)["duration_min"] is None
+
+
+def test_opening_a_file_made_before_durations_adds_the_column_and_keeps_its_items(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    item_id = _item(TdahStore(path))
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE item DROP COLUMN duration_min")
+    reopened = TdahStore(path)
+    item = reopened.get("item", item_id)
+    assert item["title"] == "Appeler le garage" and item["duration_min"] is None
+    reopened.apply("agent", [Op.update("item", item_id, {"duration_min": 480})])
+    assert reopened.get("item", item_id)["duration_min"] == 480
+    with pytest.raises(sqlite3.IntegrityError):
+        reopened.apply("agent", [Op.update("item", item_id, {"duration_min": 481})])
+
+
 def test_a_pending_action_outcome_is_one_of_the_phones_reports(store):
     pending_id = _propose(store, _mission(store))
     with pytest.raises(sqlite3.IntegrityError), store._connect() as conn:
