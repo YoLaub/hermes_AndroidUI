@@ -349,9 +349,6 @@ IDEA_BRANCHES = (("interest", "Intérêt"), ("benefits", "Bénéfices"), ("const
                  ("unknowns", "Inconnues"), ("first_action", "Première action"))
 IdeaBranch = Literal["interest", "benefits", "constraints", "unknowns", "first_action"]
 IDEA_LABEL_MAX = 120
-_MAP_MISSION_ID = (
-    "Only when you act for a mission on an idea that belongs to it: its id. The relay then checks that the person "
-    "granted items.write to this mission, as for an item write; if not, nothing is written and the mission is blocked.")
 
 
 def _idea_label(value: str) -> str:
@@ -381,7 +378,6 @@ class AddIdeaNode(Args):
         "A node right under the branch, to add a sub-node under it; leave it out for a node right under the branch. "
         "A sub-node takes no sub-node (too_deep)."))
     label: str = Field(description="1 to 120 characters, short, in the person's own words.")
-    mission_id: Optional[str] = Field(None, **ID, description=_MAP_MISSION_ID)
 
     @field_validator("label")
     @classmethod
@@ -393,7 +389,6 @@ class RenameIdeaNode(Args):
     """Rename one node of an idea's map: a short label in the person's own words. The map commits to nothing."""
     node_id: str = Field(**ID)
     label: str = Field(description="1 to 120 characters, short, in the person's own words.")
-    mission_id: Optional[str] = Field(None, **ID, description=_MAP_MISSION_ID)
 
     @field_validator("label")
     @classmethod
@@ -405,7 +400,6 @@ class RemoveIdeaNode(Args):
     """Remove one node of an idea's map, with its sub-nodes, in one change group the person can undo as a whole. The
     5 branches are fixed: they are never removed nor renamed."""
     node_id: str = Field(**ID)
-    mission_id: Optional[str] = Field(None, **ID, description=_MAP_MISSION_ID)
 
 
 MISSION_WRITES = ("tdah_create_item", "tdah_update_item", "tdah_write_mission_document")
@@ -1172,7 +1166,6 @@ class TdahTools:
         return item
 
     def _add_idea_node(self, args: AddIdeaNode) -> dict:
-        guard = self._checked(args.mission_id, "items.write")
         self._idea(args.item_id)
         if args.parent_id is not None:
             parent = self.store.get("idea_node", args.parent_id)
@@ -1190,7 +1183,7 @@ class TdahTools:
         siblings = [n["position"] for n in nodes if (n["branch"], n["parent_id"]) == (args.branch, args.parent_id)]
         values = {"item_id": args.item_id, "branch": args.branch, "parent_id": args.parent_id, "label": args.label,
                   "position": max(siblings, default=-1) + 1}
-        group = self.store.apply(self.actor, [Op.insert("idea_node", values)], guard)
+        group = self.store.apply(self.actor, [Op.insert("idea_node", values)])
         return {"node_id": self.store.changes(group)[0]["entity_id"], "change_group_id": group}
 
     def _idea_node(self, node_id: str) -> dict:
@@ -1202,18 +1195,16 @@ class TdahTools:
         return node
 
     def _rename_idea_node(self, args: RenameIdeaNode) -> dict:
-        guard = self._checked(args.mission_id, "items.write")
         self._idea_node(args.node_id)
-        ops = [Op.update("idea_node", args.node_id, {"label": args.label})]
-        return {"change_group_id": self.store.apply(self.actor, ops, guard)}
+        return {"change_group_id": self.store.apply(self.actor, [Op.update("idea_node", args.node_id,
+                                                                           {"label": args.label})])}
 
     def _remove_idea_node(self, args: RemoveIdeaNode) -> dict:
         """The sub-nodes go first, so an undo puts the node back before them."""
-        guard = self._checked(args.mission_id, "items.write")
         self._idea_node(args.node_id)
         children = sorted(self.store.rows("idea_node", parent_id=args.node_id), key=lambda n: n["position"])
         ops = [Op.delete("idea_node", child["id"]) for child in children] + [Op.delete("idea_node", args.node_id)]
-        return {"change_group_id": self.store.apply(self.actor, ops, guard)}
+        return {"change_group_id": self.store.apply(self.actor, ops)}
 
     def _get_idea_map(self, args: GetIdeaMap) -> dict:
         return idea_map_view(self.store, self._idea(args.item_id))
