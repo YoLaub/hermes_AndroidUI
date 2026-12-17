@@ -43,4 +43,11 @@ class IdeaSheetTest {
     fun theNotExploredWordingIsShortAndDoesNotBlame() {
         assertEquals("Pas encore exploré.", IdeaSheet.NOT_EXPLORED)
     }
+
+    @Test
+    fun eachMapBranchPointsToItsFieldOfTheSheet() {
+        assertEquals(listOf(0, 1, 2, 3, 4),
+            listOf("interest", "benefits", "constraints", "unknowns", "first_action").map { IdeaSheet.fieldOf(it) })
+        assertEquals(null, IdeaSheet.fieldOf("other"))
+    }
 }
