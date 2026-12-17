@@ -430,6 +430,91 @@ def test_no_next_action_yet(tools):
     assert call(tools, "tdah_get_next_action") == {"next_action": None}
 
 
+# ── Next action alternatives (#93, spec §12.4) ───────────────────────────────
+
+def _alt(item_id, reason="Ensuite, la plus proche."):
+    return {"item_id": item_id, "reason": reason}
+
+
+def test_the_agent_stores_up_to_three_alternatives_with_their_reasons(tools):
+    first, *others = [new_item(tools, title=f"Tâche {n}") for n in range(4)]
+    receipt = call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+                   alternatives=[_alt(others[2], "Puis le dossier."), _alt(others[0]), _alt(others[1], "Simple.")])
+    assert len(tools.store.changes(receipt["change_group_id"])) == 1
+    current = call(tools, "tdah_get_next_action")["next_action"]
+    assert [(a["item"]["id"], a["reason"]) for a in current["alternatives"]] == [
+        (others[2], "Puis le dossier."), (others[0], "Ensuite, la plus proche."), (others[1], "Simple.")]
+    assert current["alternatives"][0]["item"]["title"] == "Tâche 3"
+
+
+def test_a_next_action_set_without_alternatives_has_none(tools):
+    first, second = new_item(tools), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.", alternatives=[_alt(second)])
+    call(tools, "tdah_set_next_action", item_id=second, reason="Seule tâche ouverte.")
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
+    call(tools, "tdah_set_next_action", kind="triage", reason="On trie ?", alternatives=[])
+    assert call(tools, "tdah_get_next_action")["next_action"]["alternatives"] == []
+
+
+def test_undoing_a_next_action_brings_its_alternatives_back(tools):
+    first, second = new_item(tools), new_item(tools)
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.", alternatives=[_alt(second)])
+    receipt = call(tools, "tdah_set_next_action", item_id=second, reason="Seule tâche ouverte.")
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    [alternative] = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert alternative["item"]["id"] == second
+
+
+def test_alternatives_read_back_are_only_the_ones_still_open_tasks(tools):
+    first, done, later = new_item(tools), new_item(tools, title="Faite"), new_item(tools, title="Plus tard")
+    call(tools, "tdah_set_next_action", item_id=first, reason="Échéance vendredi.",
+         alternatives=[_alt(done), _alt(later)])
+    groups_before = len(tools.store.change_groups())
+    call(tools, "tdah_update_item", id=done, state="done")
+    shown = call(tools, "tdah_get_next_action")["next_action"]["alternatives"]
+    assert [a["item"]["id"] for a in shown] == [later]
+    assert len(tools.store.change_groups()) == groups_before + 1  # reading wrote nothing
+    assert len(tools.store.next_action()["alternatives"]) == 2
+
+
+def test_alternatives_must_be_open_tasks_other_than_the_next_action_each_once(tools):
+    first, second = new_item(tools), new_item(tools)
+    idea = new_item(tools, kind="idea", title="Une idée")
+    deadline = new_item(tools, kind="deadline", title="Échéance")
+    closed = new_item(tools, title="Faite")
+    call(tools, "tdah_update_item", id=closed, state="done")
+    refused = [
+        [_alt("unknown-item")],
+        [_alt(idea)],
+        [_alt(deadline)],
+        [_alt(closed)],
+        [_alt(first)],
+        [_alt(second), _alt(second, "Encore.")],
+        [_alt(second, "")],
+        [_alt(second, "   ")],
+        [_alt(second), _alt(idea), _alt(deadline), _alt(closed)],
+        [{"item_id": second}],
+        [{"item_id": second, "reason": "x", "extra": 1}],
+        [second],
+    ]
+    for alternatives in refused:
+        error = error_of(tools, "tdah_set_next_action", item_id=first, reason="x", alternatives=alternatives)
+        assert error.code == "INVALID_ARGUMENTS", alternatives
+    assert tools.store.next_action() is None
+
+
+def test_more_than_three_alternatives_are_refused(tools):
+    first, *others = [new_item(tools, title=f"Tâche {n}") for n in range(5)]
+    error = error_of(tools, "tdah_set_next_action", item_id=first, reason="x", alternatives=[_alt(i) for i in others])
+    assert error.code == "INVALID_ARGUMENTS" and tools.store.next_action() is None
+
+
+def test_a_triage_has_no_alternatives(tools):
+    error = error_of(tools, "tdah_set_next_action", kind="triage", reason="On trie ?",
+                     alternatives=[_alt(new_item(tools))])
+    assert error.code == "INVALID_ARGUMENTS" and tools.store.next_action() is None
+
+
 # ── Undo ─────────────────────────────────────────────────────────────────────
 
 def test_a_receipt_can_be_undone_once(tools):

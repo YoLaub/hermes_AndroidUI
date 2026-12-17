@@ -197,12 +197,26 @@ class GroupItems(Args):
         return self
 
 
+class Alternative(Args):
+    """One open task that comes next by the same rules, with its own true reason."""
+    item_id: str = Field(**ID)
+    reason: str = Field(min_length=1, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def _real_reason(cls, value):
+        if not value.strip():
+            raise ValueError("give a real reason")
+        return value
+
+
 class SetNextAction(Args):
     """Set the one next action shown first in the app, with one short sentence of reason. kind item needs item_id;
     kind triage (sorting things out together, when there is too much) has no item_id."""
     kind: Literal["item", "triage"] = "item"
     item_id: Optional[str] = Field(None, **ID)
     reason: str = Field(min_length=1, max_length=300)
+    alternatives: list[Alternative] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="after")
     def _kind_rule(self):
@@ -210,6 +224,13 @@ class SetNextAction(Args):
             raise ValueError("kind item needs item_id")
         if self.kind == "triage" and self.item_id is not None:
             raise ValueError("kind triage has no item_id")
+        if self.kind == "triage" and self.alternatives:
+            raise ValueError("kind triage has no alternatives")
+        ids = [alternative.item_id for alternative in self.alternatives]
+        if len(set(ids)) != len(ids):
+            raise ValueError("each alternative is a different item")
+        if self.item_id in ids:
+            raise ValueError("an alternative is another item than the next action's")
         return self
 
 
@@ -719,7 +740,11 @@ class TdahTools:
 
     def _set_next_action(self, args: SetNextAction) -> dict:
         self._require("item", args.item_id)
-        group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason)
+        for alternative in args.alternatives:
+            if not _open_task(self.store.get("item", alternative.item_id)):
+                raise TdahError("INVALID_ARGUMENTS", f"alternative {alternative.item_id} is not an open task")
+        group = self.store.set_next_action(self.actor, kind=args.kind, item_id=args.item_id, reason=args.reason,
+                                           alternatives=[a.model_dump() for a in args.alternatives])
         changes = self.store.changes(group)
         return {"change_group_id": group, "rows": len(changes), "summary": "next action set",
                 "id": changes[0]["entity_id"]}
@@ -1076,7 +1101,23 @@ class TdahTools:
         if current is None:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
-        return {"next_action": {**current, "item": item}}
+        return {"next_action": {**current, "item": item, "alternatives": alternatives_view(self.store, current)}}
+
+
+def _open_task(item: Optional[dict]) -> bool:
+    """Whether an item may be an alternative to the next action: it exists and is an open task (never an idea)."""
+    return item is not None and item["kind"] == "task" and item["state"] == "open"
+
+
+def alternatives_view(store: TdahStore, next_action: dict) -> list:
+    """The stored alternatives as the app reads them, in order: each with its item row and reason, only those still
+    open tasks (filtered on read, nothing written)."""
+    shown = []
+    for alternative in next_action["alternatives"]:
+        item = store.get("item", alternative["item_id"])
+        if _open_task(item):
+            shown.append({"item": item, "reason": alternative["reason"]})
+    return shown
 
 
 def _not_verified(conn, mission_id: str) -> None:
