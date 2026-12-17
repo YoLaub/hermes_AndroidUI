@@ -107,6 +107,7 @@ import com.example.hermes.tdah.now.DayOption
 import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.OtherChoice
+import com.example.hermes.tdah.now.Overload
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
@@ -141,6 +142,8 @@ fun NowScreen(
     onSeeAll: () -> Unit = {},
     onSetDue: (Item, LocalDate) -> Unit = { _, _ -> },
     onChoose: (Item) -> Unit = {},
+    onTriageHold: (refused: Boolean) -> Unit = {},
+    onTriageResume: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -170,7 +173,10 @@ fun NowScreen(
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason, onSeeAll) {
+                        next != null && next.kind == "triage" -> state.triageHeld?.let { held ->
+                            HeldTriage(held, onTriageResume, onSeeAll)
+                        } ?: TriageAction(next, state.agentOffReason, onSeeAll, onPostpone = { onTriageHold(false) },
+                            onRefuse = { onTriageHold(true) }) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
                         next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
@@ -371,7 +377,8 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 }
 
 @Composable
-private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onPostpone: () -> Unit,
+                         onRefuse: () -> Unit, onTriage: () -> Unit) {
     val enabled = off == null
     NextLabel()
     Column(
@@ -384,14 +391,51 @@ private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, o
         Button(onClick = onTriage, enabled = enabled, shape = RoundedCornerShape(20.dp),
             colors = accentColors(),
             modifier = Modifier.fillMaxWidth().height(60.dp)) {
-            Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
+            Text("Trier 5 éléments", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
+        // Screen 9: kept on the phone only, no item changes, so both work offline too.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onPostpone, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(52.dp)) {
+                Icon(Icons.Outlined.Schedule, null, tint = TdahColors.Text)
+                Text("  Reporter", style = TdahType.BodyStrong)
+            }
+            OutlinedButton(onClick = onRefuse, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(52.dp)) {
+                Icon(Icons.Outlined.Close, null, tint = TdahColors.Text)
+                Text("  Refuser", style = TdahType.BodyStrong)
+            }
+        }
         // Mock-up « Voir les N éléments »: the relay gives no count of what weighs, so no number (T-03 decides it).
         TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
             Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
                 tint = TdahColors.Accent)
+        }
+    }
+}
+
+/** The overload card held by the person: what stands in its place, and a way back. */
+@Composable
+private fun HeldTriage(held: Overload.Held, onResume: () -> Unit, onSeeAll: () -> Unit) {
+    NextLabel()
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (held == Overload.Held.Postponed) Icons.Outlined.Schedule else Icons.Outlined.Close, null,
+                Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+            Text(Overload.line(held), style = TdahType.Body, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onResume, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Reprendre le tri", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            }
+            TextButton(onClick = onSeeAll, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            }
         }
     }
 }

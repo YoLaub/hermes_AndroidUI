@@ -34,6 +34,8 @@ import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.OtherChoice
+import com.example.hermes.tdah.now.Overload
+import com.example.hermes.tdah.now.TriageHold
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
@@ -82,7 +84,8 @@ data class Toast(val text: String, val changeGroupId: String? = null)
  */
 data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
                     val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
-                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
+                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false,
+                    val triageHeld: Overload.Held? = null)
 
 /**
  * [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot.
@@ -224,14 +227,16 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { (home, stillToDo) ->
                     val snapshot = Snapshot(NowData(home, stillToDo), System.currentTimeMillis())
                     _relayDown.value = false
-                    _now.update { it.loaded(snapshot.value, snapshot.savedAt) }
+                    val held = heldTriage(relay)
+                    _now.update { it.loaded(snapshot.value, snapshot.savedAt).copy(triageHeld = held) }
                     keep { snapshots.saveNow(snapshot) }
                 }
                 .onFailure { e ->
                     val problem = problemOf(e)
                     _relayDown.value = problem == Problem.Network
                     val cached = if (problem == Problem.Network) kept { snapshots.now() } else null
-                    _now.update { it.failed(problem, cached) }
+                    val held = heldTriage(relay = null)
+                    _now.update { it.failed(problem, cached).copy(triageHeld = held) }
                 }
         }
     }
@@ -263,6 +268,37 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()
         }
+    }
+
+    /**
+     * Whether the overload card is held by the person (spec §12.4). A refusal reads the captures still to triage when
+     * the relay answers; unread, it stands. A hold that is over is forgotten.
+     */
+    private suspend fun heldTriage(relay: TdahApi?): Overload.Held? {
+        val hold = Overload.decode(settings.triageHold()) ?: return null
+        val newest = if (hold.refused && relay != null) {
+            runCatching { Overload.newest(relay.captures(status = "new")) }.getOrDefault(hold.newestAtRefusal)
+        } else hold.newestAtRefusal
+        return Overload.held(hold, LocalDate.now(), newest).also { if (it == null) settings.saveTriageHold(null) }
+    }
+
+    /** « Reporter » on the overload card: hidden until tomorrow, on this phone only. */
+    fun postponeTriage() = holdTriage(Overload.Held.Postponed) { Overload.postpone(LocalDate.now()) }
+
+    /** « Refuser » on the overload card: hidden until a new capture arrives to triage, on this phone only. */
+    fun refuseTriage() = holdTriage(Overload.Held.Refused) {
+        Overload.refuse(api?.let { relay -> runCatching { Overload.newest(relay.captures(status = "new")) }.getOrNull() })
+    }
+
+    /** « Reprendre le tri »: the card shows again. */
+    fun resumeTriage() {
+        _now.update { it.copy(triageHeld = null) }
+        viewModelScope.launch { settings.saveTriageHold(null) }
+    }
+
+    private fun holdTriage(held: Overload.Held, hold: suspend () -> TriageHold) {
+        _now.update { it.copy(triageHeld = held, toast = Toast(Overload.toast(held))) }
+        viewModelScope.launch { settings.saveTriageHold(Overload.encode(hold())) }
     }
 
     /** « Préciser la date »: the day chosen becomes the item's firm date, as the person, undoable (spec §12.4). */

@@ -144,6 +144,8 @@ private fun Tabs(vm: TdahViewModel) {
             when (tab) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
                     onDelegate = vm::delegate, onGroup = vm::group, onSetDue = vm::setDue, onChoose = vm::chooseNext,
+                    onTriageHold = { refused -> if (refused) vm.refuseTriage() else vm.postponeTriage() },
+                    onTriageResume = vm::resumeTriage,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
                     onSeeAll = { tab = Tab.Overview })
