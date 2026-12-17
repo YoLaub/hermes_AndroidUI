@@ -268,6 +268,58 @@ def test_grouping_needs_exactly_one_of_name_or_group(tools):
     assert error_of(tools, "tdah_group_items", item_ids=[a], group_name="x", group_id="y").code == "INVALID_ARGUMENTS"
 
 
+# ── Reminders at a chosen time (#97, spec §8.1) ──────────────────────────────
+
+def test_an_item_is_created_with_the_reminder_the_person_asked_for(tools):
+    item_id = new_item(tools, remind_at="2026-12-17T15:00")
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["id"] == item_id and item["remind_at"] == "2026-12-17T15:00"
+    assert tools.store.get("item", new_item(tools, title="Sans rappel"))["remind_at"] is None
+
+
+def test_a_reminder_is_set_and_cleared_as_logged_undoable_changes(tools):
+    item_id = new_item(tools)
+    set_receipt = call(tools, "tdah_update_item", id=item_id, remind_at="2026-12-17T15:00")
+    [change] = tools.store.changes(set_receipt["change_group_id"])
+    assert change["before"]["remind_at"] is None and change["after"]["remind_at"] == "2026-12-17T15:00"
+    clear_receipt = call(tools, "tdah_update_item", id=item_id, remind_at=None)
+    assert tools.store.get("item", item_id)["remind_at"] is None
+    call(tools, "tdah_undo", change_group_id=clear_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
+    call(tools, "tdah_undo", change_group_id=set_receipt["change_group_id"])
+    assert tools.store.get("item", item_id)["remind_at"] is None
+
+
+def test_changing_another_field_keeps_the_reminder(tools):
+    item_id = new_item(tools, remind_at="2026-12-17T15:00")
+    call(tools, "tdah_update_item", id=item_id, title="Appeler le garage Dupont")
+    assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
+
+
+@pytest.mark.parametrize("remind_at", [
+    "", "2026-12-17", "2026-12-17T15:00:00", "2026-12-17T15:00+01:00", "2026-12-17T15:00Z", "2026-12-17 15:00",
+    "2026-02-30T10:00", "2026-12-17T25:00", "2026-12-17T15:60", "demain 15h", 1734447600,
+    "\u0662\u0660\u0662\u0666-12-17T15:00", "\uff12\uff10\uff12\uff16-12-17T15:00",
+])
+def test_a_reminder_is_a_real_local_wall_clock_time(tools, remind_at):
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", remind_at=remind_at).code == "INVALID_ARGUMENTS"
+    item_id = new_item(tools)
+    assert error_of(tools, "tdah_update_item", id=item_id, remind_at=remind_at).code == "INVALID_ARGUMENTS"
+    [item] = call(tools, "tdah_list_items")["items"]
+    assert item["remind_at"] is None and len(tools.store.change_groups()) == 1
+
+
+def test_a_reminder_for_a_missions_item_needs_items_write(tools):
+    mission_id = new_mission(tools)["id"]
+    item_id = new_item(tools)
+    refused = error_of(tools, "tdah_update_item", id=item_id, remind_at="2026-12-17T15:00", mission_id=mission_id)
+    assert refused.code == "TDAH_NOT_AUTHORISED" and refused.payload["capability"] == "items.write"
+    assert tools.store.get("item", item_id)["remind_at"] is None
+    grant(tools, mission_id, "items.write")
+    call(tools, "tdah_update_item", id=item_id, remind_at="2026-12-17T15:00", mission_id=mission_id)
+    assert tools.store.get("item", item_id)["remind_at"] == "2026-12-17T15:00"
+
+
 # ── Next action ──────────────────────────────────────────────────────────────
 
 def test_the_agent_sets_the_next_action_with_a_reason(tools):
