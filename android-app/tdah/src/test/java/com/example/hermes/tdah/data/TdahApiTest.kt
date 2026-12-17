@@ -430,4 +430,29 @@ class TdahApiTest {
         assertNull("a relay without the key: no duration", older.durationMin)
         assertNull(older.updatedAt)
     }
+
+    @Test
+    fun theNextActionReadsItsAlternativesEachWithItsReason() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"Le plus proche","chosen_by":"agent",
+            "item":{"id":"i1","kind":"task","title":"Mutuelle"},
+            "alternatives":[{"item":{"id":"i2","kind":"task","title":"Dentiste"},"reason":"Un seul appel"}]}}"""
+        val alternative = api.home().nextAction!!.alternatives.single()
+        assertEquals("Dentiste", alternative.item.title)
+        assertEquals("Un seul appel", alternative.reason)
+    }
+
+    @Test
+    fun aNextActionWithoutTheKeyHasNoAlternatives() = runTest {
+        relay.reply = 200 to """{"next_action":{"id":"n1","kind":"item","reason":"r","chosen_by":"agent"}}"""
+        assertEquals(emptyList<Alternative>(), api.home().nextAction!!.alternatives)
+    }
+
+    @Test
+    fun choosingAnAlternativeNamesItsItem() = runTest {
+        relay.reply = 200 to """{"change_group_id":"g7","rows":1}"""
+        assertEquals("g7", api.chooseNext("i2").changeGroupId)
+        val (call, _, body) = relay.seen.single()
+        assertEquals("POST /api/tdah/next-action/choose", call)
+        assertEquals("""{"item_id":"i2"}""", body)
+    }
 }

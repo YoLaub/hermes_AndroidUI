@@ -39,6 +39,10 @@ data class Item(
     val dueUncertain: Boolean get() = dueUncertainFlag != 0
 }
 
+/** An action that could come next instead, with the agent's stored reason (spec §12.4). */
+@Serializable
+data class Alternative(val item: Item, val reason: String)
+
 @Serializable
 data class NextAction(
     val id: String,
@@ -46,6 +50,8 @@ data class NextAction(
     val reason: String,
     @SerialName("chosen_by") val chosenBy: String,
     val item: Item? = null,
+    /** Up to 3, stored by the agent with the next action; none from an older relay. */
+    val alternatives: List<Alternative> = emptyList(),
 )
 
 /** GET /api/tdah/home: what the Now screen shows. */
@@ -308,6 +314,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
             .post(JsonObject(fields).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         return json.decodeFromString(WriteReceipt.serializer(), send(request))
     }
+
+    /** The person makes one of the stored alternatives the next action, with its stored reason (undoable). */
+    suspend fun chooseNext(itemId: String): WriteReceipt =
+        post("$relayUrl/api/tdah/next-action/choose", JsonObject(mapOf("item_id" to JsonPrimitive(itemId))))
 
     suspend fun changes(since: String): List<Change> {
         val url = "$relayUrl/api/tdah/changes".toHttpUrl().newBuilder().addQueryParameter("since", since).build()
