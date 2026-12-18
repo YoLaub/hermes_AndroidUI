@@ -116,6 +116,13 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         context.tdahStore.edit { it[APP_OPENED_AT] = millis }
     }
 
+    /** The Overview's last view chosen (OverviewView's text, spec §12.6); null: never chosen. */
+    suspend fun overviewView(): String? = context.tdahStore.data.first()[OVERVIEW_VIEW]
+
+    suspend fun saveOverviewView(encoded: String) {
+        context.tdahStore.edit { it[OVERVIEW_VIEW] = encoded }
+    }
+
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String?): Boolean {
@@ -150,5 +157,6 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         private val QUIET_END = intPreferencesKey("reminders_quiet_end")
         private val REMINDER_MEMORY = stringPreferencesKey("reminder_memory")
         private val APP_OPENED_AT = longPreferencesKey("app_opened_at")
+        private val OVERVIEW_VIEW = stringPreferencesKey("overview_view")
     }
 }
