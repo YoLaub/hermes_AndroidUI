@@ -42,6 +42,8 @@ data class Item(
     @SerialName("duration_min") val durationMin: Int? = null,
     /** When the relay last changed it, as read: a gesture kept offline carries it (spec §12.4). */
     @SerialName("updated_at") val updatedAt: String? = null,
+    /** When the person asked to be reminded (spec §4, §8.1): local wall-clock YYYY-MM-DDTHH:MM, or none. */
+    @SerialName("remind_at") val remindAt: String? = null,
 ) {
     val dueUncertain: Boolean get() = dueUncertainFlag != 0
 }

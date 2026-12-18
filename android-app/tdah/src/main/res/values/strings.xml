@@ -4,4 +4,9 @@
     <string name="missions_channel">Missions</string>
     <string name="missions_channel_description">Quand une mission attend ta décision ou est en pause.</string>
     <string name="missions_notification_action">Voir la mission</string>
+    <string name="reminders_channel">Rappels</string>
+    <string name="reminders_channel_description">Un rappel au moment d’agir : l’heure que tu as choisie, le jour prévu, ta prochaine action.</string>
+    <string name="reminder_action_done">Faire</string>
+    <string name="reminder_action_postpone">Reporter</string>
+    <string name="reminder_action_pause">Pas aujourd’hui</string>
 </resources>
