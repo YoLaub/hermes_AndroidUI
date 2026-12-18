@@ -12,8 +12,12 @@ sealed interface MapShape {
     val dashed: Boolean
     val spoken: String
 
-    /** A group of the list: its [section] (as [Section.state]), its name and its count, never the items' titles. */
-    data class Zone(val section: String, override val name: String, override val line: String) : MapShape {
+    /**
+     * A group of the list: its [section] (as [Section.state]), its name and its [count] said in [line], never the
+     * items' titles.
+     */
+    data class Zone(val section: String, override val name: String, override val line: String, val count: Int) :
+        MapShape {
         override val key get() = section
         override val dashed get() = section == "abandoned"
         override val spoken get() = "$name, $line"
@@ -58,7 +62,7 @@ object OverviewMap {
     /** [sections]: the list's ([Sections.of]); [projects]: null when the list shows none (not read). */
     fun shapes(sections: List<Section>, projects: List<Project>?, offline: Boolean): List<MapShape> {
         val zones = names.mapNotNull { (state, name) ->
-            sections.firstOrNull { it.state == state }?.let { MapShape.Zone(state, name, count(state, it.rows.size)) }
+            sections.firstOrNull { it.state == state }?.let { MapShape.Zone(state, name, count(state, it.rows.size), it.rows.size) }
         }
         val (late, early) = zones.partition { it.section in afterProjects }
         return early + projects.orEmpty().map { project(it, offline) } + late
