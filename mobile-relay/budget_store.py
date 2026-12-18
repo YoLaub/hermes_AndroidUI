@@ -7,12 +7,15 @@ under one change_group_id, so the whole group can be undone. change_log is kept 
 import hashlib
 import json
 import os
+import re
 import secrets
-import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
+
+# One driver for the budget file, encrypted or not: SQLCipher reads and writes plain SQLite files when no key is given.
+import sqlcipher3 as sqlite3
 
 BUDGET_DB_PATH = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
 
@@ -181,8 +184,18 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
+IntegrityError = sqlite3.IntegrityError
+DatabaseError = sqlite3.DatabaseError
+_HEX_KEY = re.compile(r"[0-9a-f]{64}")
+
+
 class BudgetStore:
-    def __init__(self, path: str = BUDGET_DB_PATH, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+    def __init__(self, path: str = BUDGET_DB_PATH, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 *, key: Optional[str] = None):
+        """[key]: 64 hex characters (a raw 256-bit SQLCipher key); None keeps the file plain."""
+        if key is not None and not _HEX_KEY.fullmatch(key):
+            raise ValueError("the budget key must be 64 lowercase hex characters")
+        self._key = key
         self.path = path
         self._clock = clock
         directory = os.path.dirname(path)
@@ -204,6 +217,8 @@ class BudgetStore:
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
+        if self._key is not None:
+            conn.execute(f"PRAGMA key = \"x'{self._key}'\"")  # validated hex only, never user input
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn

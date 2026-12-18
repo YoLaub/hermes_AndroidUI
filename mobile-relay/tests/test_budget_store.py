@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from budget_store import BudgetStore, Op, UndoRefused
+from budget_store import BudgetStore, IntegrityError, Op, UndoRefused
 
 
 @pytest.fixture
@@ -40,17 +40,17 @@ def test_the_file_is_separate_from_the_relay_database(tmp_path):
 
 
 def test_amounts_must_be_integer_cents(store):
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         _account(store, opening_balance=12.5)
 
 
 def test_account_type_is_checking_or_savings(store):
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         _account(store, type="credit")
 
 
 def test_category_color_is_one_of_the_six_design_colors(store):
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         _category(store, color="#FF0000")
 
 
@@ -61,13 +61,13 @@ def test_transaction_defaults_and_enums(store):
         "source": "hermes", "status": "to_review", "review_hint": "Santé ou Beauté ?"})])
     row = store.get("transactions", store.changes(group)[0]["entity_id"])
     assert row["kind"] == "normal" and row["category_id"] is None and row["status"] == "to_review"
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         store.apply("hermes", [Op.insert("transactions", {
             "account_id": acc, "date": "2026-11-03", "amount": -1, "label": "x", "source": "bank"})])
 
 
 def test_a_transaction_must_reference_an_existing_account(store):
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         store.apply("hermes", [Op.insert("transactions", {
             "account_id": "missing", "date": "2026-11-03", "amount": -1, "label": "x", "source": "hermes"})])
 
@@ -106,7 +106,7 @@ def test_update_moves_updated_at_and_keeps_created_at(store):
 
 def test_a_failing_op_rolls_back_the_whole_group(store):
     acc = _account(store)
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         store.apply("hermes", [
             Op.insert("category", {"name": "Santé", "color": "#2F5FA7"}),
             Op.insert("transactions", {"account_id": acc, "date": "2026-11-03", "amount": 1.5, "label": "x",

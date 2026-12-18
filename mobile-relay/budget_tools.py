@@ -6,13 +6,13 @@ BUDGET_VALIDATION_REQUIRED with the impact; `budget_confirm` then runs that froz
 yes in the chat. Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the three BUDGET_* codes of the spec only.
 """
 import os
-import sqlite3
 from collections import Counter
 from datetime import date as Date
 from typing import Callable, Literal, Optional
 
 import budget_views
-from budget_store import CATEGORY_COLORS, BudgetStore, Op, UndoRefused
+from budget_crypto import open_store
+from budget_store import CATEGORY_COLORS, BudgetStore, IntegrityError, Op, UndoRefused
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 BUDGET_PROFILE = "mario"
@@ -372,7 +372,7 @@ class BudgetTools:
             raise BudgetError("BUDGET_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
             raise BudgetError("BUDGET_UNDO_REFUSED", str(error)) from None
-        except sqlite3.IntegrityError as error:
+        except IntegrityError as error:
             raise BudgetError("INVALID_ARGUMENTS", f"rejected by the budget schema: {error}") from None
 
     # ── Helpers ──────────────────────────────────────────────────────────────
@@ -632,11 +632,14 @@ _instances: dict[tuple, BudgetTools] = {}
 
 
 def tools_for(actor: str) -> BudgetTools:
-    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), one instance per path and actor."""
+    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), one instance per path and actor.
+
+    The file is encrypted with the key in BUDGET_DB_KEY_FILE when that file exists (SPEC-bank-sync §4)."""
     path = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
     key = (path, actor)
     if key not in _instances:
-        store = next((t.store for (p, _), t in _instances.items() if p == path), None) or BudgetStore(path)
+        store = next((t.store for (p, _), t in _instances.items() if p == path), None) or open_store(
+            path, os.environ.get("BUDGET_DB_KEY_FILE", "/data/secrets/budget.key"))
         _instances[key] = BudgetTools(store, actor=actor)
     return _instances[key]
 
