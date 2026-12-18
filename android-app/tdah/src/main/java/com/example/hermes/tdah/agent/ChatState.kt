@@ -177,7 +177,7 @@ data class ChatState(
     }
 
     companion object {
-        const val NOT_SENT = "Pas envoyé : l’agent est injoignable. Ton message est revenu dans le champ."
+        const val NOT_SENT = "l’agent est injoignable, ton message n’est pas parti. Il est revenu dans le champ."
 
         /** The message handed back goes first; anything typed since stays after it. */
         fun refilled(draft: String, unsent: String): String = if (draft.isBlank()) unsent else "$unsent\n\n$draft"
