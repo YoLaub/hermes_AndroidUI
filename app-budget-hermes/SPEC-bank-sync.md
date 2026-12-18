@@ -1,6 +1,6 @@
 # Bank sync — framing (draft, 2026-12-18)
 
-Status: **framing**, not yet agreed as a contract. Once agreed, the relay routes and error codes move into
+Status: **framing**; provider and banks agreed 2026-12-18, relay surface and error codes not yet. Once agreed, the relay routes and error codes move into
 `SPEC-budget-hermes.md` (§5, §6) and this file keeps only the rationale.
 
 ## 1. Goal
@@ -12,8 +12,8 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
 
 | Topic | Decision |
 |---|---|
-| Provider | Enable Banking, "restricted production" mode: free for a private individual reading accounts they linked themselves, no commercial use ([terms](https://enablebanking.com/terms)). GoCardless Bank Account Data is closed to new signups since July 2025; Powens and Bridge are B2B contracts. |
-| Banks, first | Crédit Mutuel de Bretagne (Arkéa, listed by Enable Banking) and BoursoBank (**coverage not confirmed**: first thing to check, with `GET /aspsps?country=FR`). |
+| Provider | Enable Banking (chosen 2026-12-18 over Bridge, whose production access is a sales contract aimed at businesses), "restricted production" mode: free for a private individual reading accounts they linked themselves, no commercial use ([terms](https://enablebanking.com/terms)). GoCardless Bank Account Data is closed to new signups since July 2025; Powens and Bridge are B2B contracts. |
+| Banks, first | Crédit Mutuel de Bretagne and BoursoBank, both listed by Enable Banking (BoursoBank checked by the owner, 2026-12-18). |
 | Account | Joint account: one of the two holders gives the consent at the bank. Both own it, so it stays within "own accounts". |
 | What arrives | Every fetched transaction enters the budget with status `to_review`. Mario proposes categories, the household validates. Mario prepares, never executes. |
 | Frequency | Twice a day (07:00 and 19:00 Europe/Paris), under the PSD2 limit of about 4 unattended reads per day per account. |
@@ -63,15 +63,14 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
 
 ## 6. Open points
 
-1. BoursoBank coverage on Enable Banking (blocking for that bank only).
-2. Encryption at rest of `budget.db` (see §4).
-3. New error codes (see §5).
-4. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
+1. Encryption at rest of `budget.db` (see §4).
+2. New error codes (see §5).
+3. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
 
 ## 7. Order of work
 
 1. Create the Enable Banking application (owner, in their control panel), download the key, install it on the VPS
-   (with OK), list the FR banks to confirm CMB and BoursoBank.
+   (with OK), read the exact ASPSP names of CMB and BoursoBank from `GET /aspsps?country=FR`.
 2. Relay: Enable Banking client (JWT signing, auth, sessions, transactions) tested against recorded answers.
 3. Relay: `external_id` + dedup import, then the fetch job, then the link routes and callback.
 4. App: Settings → link / unlink / status; expiry notice in the background check.
