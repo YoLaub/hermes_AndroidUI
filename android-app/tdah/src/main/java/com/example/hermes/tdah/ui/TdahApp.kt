@@ -109,6 +109,7 @@ private fun Tabs(vm: TdahViewModel) {
     val detail by vm.detail.collectAsStateWithLifecycle()
     val ideaMap by vm.ideaMap.collectAsStateWithLifecycle()
     val missionRequest by vm.missionRequest.collectAsStateWithLifecycle()
+    val overviewViews by vm.overviewViews.collectAsStateWithLifecycle()
     // A mission notice (spec §8) opens that mission's screen, under the Overview tab as from its list.
     LaunchedEffect(missionRequest) {
         if (missionRequest != null) {
@@ -131,7 +132,7 @@ private fun Tabs(vm: TdahViewModel) {
     LaunchedEffect(tab) {
         when (tab) {
             Tab.Now -> vm.refreshNow()
-            Tab.Overview -> vm.refreshOverview()
+            Tab.Overview -> { vm.overviewVisited(); vm.refreshOverview() }
             Tab.Agent -> Unit
         }
     }
@@ -187,7 +188,9 @@ private fun Tabs(vm: TdahViewModel) {
                         if (ProjectDetail.of(overview.projects, id) != null) openProject = id
                         else vm.openDetail(Opened.Project(id))
                     },
-                    onOpenMission = { vm.openDetail(Opened.Mission(it)) })
+                    onOpenMission = { vm.openDetail(Opened.Mission(it)) },
+                    view = overviewViews.shown, onChooseView = vm::chooseOverviewView,
+                    onShowList = vm::showOverviewList)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
                     waiting = waiting.map { it.text }, onCapture = { capturing = true })
