@@ -2,7 +2,7 @@
 name: bilan-quinzaine
 title: Bilan de quinzaine, publié dans l'application Budget
 description: "À ouvrir pour le bilan du foyer du 10 et du 25 de chaque mois (tâche cron), ou quand on demande où en sont les comptes : relevés manquants, rapprochement des soldes, lignes à revoir, prélèvements absents, changés ou inconnus, écarts par catégorie, échéances des 15 jours, points en suspens. Le bilan se publie avec budget_publish_review et s'affiche dans l'onglet Bilan."
-version: 2.0.0
+version: 2.1.0
 metadata:
   hermes:
     tags: [Budget, Bilan, Rapprochement, Foyer]
@@ -43,13 +43,19 @@ récurrence. Chaque correction que je ferais en conversation devient une ligne d
 
 ## Déroulé
 
-1. **Comptes** (`budget_list_accounts`).
-2. **Relevés.** Pour chaque compte, les opérations de la période
+1. **Comptes** (`budget_list_accounts`) et **banques reliées** (`budget_bank_status`). Un
+   compte relié reçoit ses opérations tout seul (`source_ref` = `bank:<banque>`) : il n'a
+   pas besoin de relevé. Un accord `expired`, qui finit dans les 15 jours, ou une dernière
+   mise à jour de plus de 2 jours : « À faire » (relier la banque à nouveau dans
+   l'application), et le bilan est `provisional` pour ce compte.
+2. **Relevés** (comptes non reliés). Pour chaque compte, les opérations de la période
    (`budget_query_transactions` avec `account_id`, et `month` pour chaque mois touché) et
    leur `source_ref`. Si un relevé couvrant la fin de la période manque, le bilan est
    `provisional`, et l'envoi du relevé va dans « À faire ».
-3. **Rapprochement** (bilan du 10). Solde de début du relevé + opérations = solde de fin
-   lu sur le relevé. Je refais le calcul moi-même. Un écart de 5 € s'explique aussi
+3. **Rapprochement** (bilan du 10). Compte relié : `balance_gap` de `budget_bank_status`
+   doit valoir 0 ; sinon je cherche la cause (doublon, ligne saisie à la main) et je la
+   mets dans « À surveiller ». Compte non relié : solde de début du relevé + opérations =
+   solde de fin lu sur le relevé. Je refais le calcul moi-même. Un écart de 5 € s'explique aussi
    sérieusement qu'un écart de 500 €. Je ne force jamais un solde. Si l'outil rend 200
    lignes, je redécoupe avant de conclure.
 4. **Lignes à revoir** : celles en `to_review`. L'application affiche déjà leur nombre
