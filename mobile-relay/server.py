@@ -10,9 +10,11 @@ import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 import aether_chat
+import bank_service
 import budget_routes
 import budget_tools
 import memory_validations
@@ -102,6 +104,26 @@ async def _purge_loop(interval: float) -> None:
             log_event("purge_failed", logging.WARNING, error=type(exc).__name__)
 
 
+def _bank_fetch_once() -> Optional[dict]:
+    """One bank fetch over the active links (SPEC-bank-sync §3), or None when the bank sync is not configured."""
+    sync = bank_service.bank_sync()
+    if sync is None:
+        return None
+    result = sync.fetch_all()
+    log_event("bank_fetched", **result)
+    return result
+
+
+async def _bank_loop() -> None:
+    while True:
+        now = datetime.now(timezone.utc)
+        await asyncio.sleep((bank_service.next_fetch(now) - now).total_seconds())
+        try:
+            await asyncio.to_thread(_bank_fetch_once)
+        except Exception as exc:  # try again at the next fetch time
+            log_event("bank_fetch_failed", logging.WARNING, error=type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -132,11 +154,13 @@ async def lifespan(app: FastAPI):
         )
     interval = max(0.05, float(os.environ.get("MOBILE_RELAY_PURGE_INTERVAL_SECONDS", 3600)))
     purge_task = asyncio.create_task(_purge_loop(interval))
+    bank_task = asyncio.create_task(_bank_loop())
     logger.info("Mobile Relay service initialized successfully.")
     try:
         yield
     finally:
         purge_task.cancel()
+        bank_task.cancel()
         if app.state.aether_chat is not None:
             await app.state.aether_chat.close()
 

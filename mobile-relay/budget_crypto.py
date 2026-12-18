@@ -14,8 +14,8 @@ from budget_store import _HEX_KEY, BudgetStore
 _PLAIN_HEADER = b"SQLite format 3\x00"
 
 
-def load_key(path: str) -> Optional[str]:
-    """The key in [path], or None when there is no such file. Refuses a malformed key or a file others can read."""
+def read_owner_only(path: str) -> Optional[str]:
+    """The text of the secret file [path] (stripped), or None when it does not exist. Refuses a file others can read."""
     try:
         mode = os.stat(path).st_mode
     except FileNotFoundError:
@@ -23,7 +23,14 @@ def load_key(path: str) -> Optional[str]:
     if mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ValueError(f"{path} must be readable by its owner only (chmod 600)")
     with open(path, encoding="ascii", errors="replace") as file:
-        key = file.read().strip()
+        return file.read().strip()
+
+
+def load_key(path: str) -> Optional[str]:
+    """The key in [path], or None when there is no such file. Refuses a malformed key or a file others can read."""
+    key = read_owner_only(path)
+    if key is None:
+        return None
     if not _HEX_KEY.fullmatch(key):
         raise ValueError(f"{path} must hold 64 lowercase hex characters")
     return key
