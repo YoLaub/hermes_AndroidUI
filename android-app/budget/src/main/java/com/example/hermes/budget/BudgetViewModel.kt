@@ -129,6 +129,15 @@ data class TransactionsState(
     }
 }
 
+/** The Banques screen (SPEC-bank-sync): linked accounts, the banks the relay can link, the last problem. */
+data class BanksState(
+    val links: List<com.example.hermes.budget.overview.BankLink> = emptyList(),
+    val banks: List<String> = emptyList(),
+    val loading: Boolean = false,
+    val busy: Boolean = false,
+    val message: String? = null,
+)
+
 /** The categories screen: the list from the relay, a merge waiting for validation, the last problem. */
 data class CategoriesState(
     val categories: List<com.example.hermes.budget.overview.Category> = emptyList(),
@@ -343,6 +352,46 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
+        }
+    }
+
+    private val _banks = MutableStateFlow(BanksState())
+    val banks: StateFlow<BanksState> = _banks
+
+    fun loadBanks() {
+        val relay = api ?: run {
+            _banks.update { it.copy(message = "Ajoute le jeton budget dans la connexion.") }
+            return
+        }
+        _banks.update { it.copy(loading = true, message = null) }
+        viewModelScope.launch {
+            val links = runCatching { relay.bankLinks() }
+            val names = runCatching { relay.banks() }
+            _banks.update {
+                it.copy(loading = false, links = links.getOrDefault(it.links), banks = names.getOrDefault(it.banks),
+                    message = (links.exceptionOrNull() ?: names.exceptionOrNull())?.let { e -> refusal(e, "Chargement impossible") })
+            }
+        }
+    }
+
+    /** Asks the relay for the bank's page, then [open]s it in the browser; the bank sends the holder back to the relay. */
+    fun linkBank(bank: String, open: (String) -> Unit) {
+        val relay = api ?: return
+        _banks.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { relay.startBankLink(bank) }
+            _banks.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Liaison impossible") }) }
+            result.getOrNull()?.let(open)
+        }
+    }
+
+    fun unlinkBank(id: String) {
+        val relay = api ?: return
+        _banks.update { it.copy(busy = true, message = null) }
+        viewModelScope.launch {
+            val result = runCatching { relay.unlinkBank(id) }
+            _banks.update { it.copy(busy = false, message = result.exceptionOrNull()?.let { e -> refusal(e, "Impossible de délier") }) }
+            loadBanks()
         }
     }
 
@@ -627,6 +676,8 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         is BudgetApi.Refused -> when (error.code) {
             "BUDGET_UNDO_REFUSED" -> "$prefix : une modification plus récente en dépend, ou c'est déjà annulé."
             "BUDGET_NOT_FOUND" -> "$prefix : ce qu'elle visait n'existe plus, ou la demande a expiré ou déjà été traitée."
+            "BANK_UNAVAILABLE" -> "$prefix : la banque ne répond pas, ou la liaison bancaire n'est pas encore active sur le relais."
+            "BANK_LINK_EXPIRED" -> "$prefix : l'accord donné à la banque a expiré, relie-la à nouveau."
             else -> "$prefix (${error.code})."
         }
         is BudgetApi.TokenRejected -> "$prefix : le relais refuse le jeton budget."

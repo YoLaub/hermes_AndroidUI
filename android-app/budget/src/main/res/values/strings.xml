@@ -129,4 +129,15 @@
     <string name="upcoming_no_recurring">Aucune opération récurrente. Dis à Mario lesquelles reviennent chaque mois.</string>
     <string name="upcoming_goal">Objectif en cours</string>
     <string name="upcoming_goal_due">Échéance le %1$s</string>
+    <string name="banks_open">Banques reliées</string>
+    <string name="banks_title">Banques</string>
+    <string name="banks_none">Aucune banque reliée. Les opérations arrivent alors par les relevés envoyés à Mario.</string>
+    <string name="banks_link_title">Relier une banque</string>
+    <string name="banks_link_help">La page de ta banque s\'ouvre : l\'un de vous deux valide dans l\'appli de la banque, pour 6 mois. Les opérations arrivent ensuite deux fois par jour, à vérifier.</string>
+    <string name="banks_search">Nom de la banque</string>
+    <string name="banks_link">Relier</string>
+    <string name="banks_relink">Relier à nouveau</string>
+    <string name="banks_unlink">Délier</string>
+    <string name="banks_unlink_confirm">Confirmer : délier</string>
+    <string name="banks_cancel">Annuler</string>
 </resources>
