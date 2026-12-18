@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,7 +55,9 @@ import com.example.hermes.tdah.OverviewState
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.offline.PendingCapture
+import com.example.hermes.tdah.overview.ListEntry
 import com.example.hermes.tdah.overview.MissionRow
+import com.example.hermes.tdah.overview.OverviewList
 import com.example.hermes.tdah.overview.ProjectRow
 import com.example.hermes.tdah.overview.Projects
 import com.example.hermes.tdah.overview.Section
@@ -109,10 +110,11 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
         Sections.of(state.items, today, state.offline, state.groups, waiting)
     }
     val projects = remember(state.projects, state.offline) { Projects.of(state.projects, state.offline) }
-    // As the mock-up: the waiting drops and the near deadlines, then the projects, then the items by state.
-    val (head, rest) = sections.partition { it.state == Sections.WAITING || it.state == Sections.DEADLINES }
     val read = !state.loading && state.problem == null
     var opened by rememberSaveable { mutableStateOf(false) }
+    val empty = sections.isEmpty() && state.projects?.isEmpty() == true
+    val entries = OverviewList.of(sections, projects, Projects.note(state.projects), read = read,
+        banner = state.offline, status = state.loading || state.problem != null || empty, opened = opened)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -120,67 +122,59 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Text("Vue d’ensemble", style = TdahType.PageTitle) }
-            if (state.offline) item {
-                OfflineBanner(OfflineText.OVERVIEW_TITLE, OfflineText.OVERVIEW_BODY, state.syncedAt, onRetry)
-            }
-            when {
-                state.loading -> item { CircularProgressIndicator(color = TdahColors.Accent) }
-                state.problem != null -> item {
-                    Column {
-                        Text(if (state.problem == Problem.Network) "Le relais ne répond pas. Rien n’est perdu."
-                            else "Il manque un jeton valide pour lire tes éléments.", style = TdahType.Body)
-                        Row {
-                            if (state.problem == Problem.Network) TextButton(onClick = onRetry) { Text("Réessayer") }
-                            TextButton(onClick = onSettings) { Text("Connexion") }
-                        }
-                    }
-                }
-                sections.isEmpty() && state.projects?.isEmpty() == true -> item {
-                    Text("Rien pour l’instant. Ce que tu déposes apparaîtra ici, trié par l’agent.", style = TdahType.Secondary)
-                }
-            }
-            sectionItems(head, opened) { opened = !opened }
-            if (read) {
-                item(key = "h-projects") {
-                    Text("Projets", Modifier.padding(top = 14.dp),
+            items(entries, key = { it.key }) { entry ->
+                when (entry) {
+                    ListEntry.Banner ->
+                        OfflineBanner(OfflineText.OVERVIEW_TITLE, OfflineText.OVERVIEW_BODY, state.syncedAt, onRetry)
+                    ListEntry.Status -> Status(state, empty, onRetry, onSettings)
+                    is ListEntry.Header -> Header(entry.section, Modifier.padding(top = 14.dp), open = entry.open,
+                        onToggle = if (entry.toggles) ({ opened = !opened }) else null)
+                    is ListEntry.Line -> SectionRow(entry.row)
+                    ListEntry.ProjectsHeader -> Text("Projets", Modifier.padding(top = 14.dp),
                         style = TdahType.PageTitle.copy(fontSize = 20.sp, lineHeight = 28.sp))
+                    is ListEntry.ProjectsNote -> Text(entry.text, style = TdahType.Secondary)
+                    is ListEntry.ProjectCard -> ProjectCard(entry.project, onOpenProject, onOpenMission)
                 }
-                Projects.note(state.projects)?.let { line ->
-                    item(key = "projects-note") { Text(line, style = TdahType.Secondary) }
-                }
-                items(projects, key = { "p-${it.id}" }) { ProjectCard(it, onOpenProject, onOpenMission) }
             }
-            sectionItems(rest, opened) { opened = !opened }
         }
         // The waiting drops have their own section here (« En attente d’envoi »): no chip in the overlay.
         BottomOverlay(toast, waiting = 0, tail, onUndo, onDismissToast, onCapture)
     }
 }
 
-/** Each section: its header, then its rows unless it is collapsed and not [opened]. */
-private fun LazyListScope.sectionItems(sections: List<Section>, opened: Boolean, onToggle: () -> Unit) {
-    sections.forEach { section ->
-        val hidden = section.collapsed && !opened
-        item(key = "h-${section.state}") {
-            Header(section, Modifier.padding(top = 14.dp), open = !hidden,
-                onToggle = if (section.collapsed) onToggle else null)
+/** Loading, a problem (with what to do), or nothing yet. */
+@Composable
+internal fun Status(state: OverviewState, empty: Boolean, onRetry: () -> Unit, onSettings: () -> Unit) {
+    when {
+        state.loading -> CircularProgressIndicator(color = TdahColors.Accent)
+        state.problem != null -> Column {
+            Text(if (state.problem == Problem.Network) "Le relais ne répond pas. Rien n’est perdu."
+                else "Il manque un jeton valide pour lire tes éléments.", style = TdahType.Body)
+            Row {
+                if (state.problem == Problem.Network) TextButton(onClick = onRetry) { Text("Réessayer") }
+                TextButton(onClick = onSettings) { Text("Connexion") }
+            }
         }
-        if (!hidden) items(section.rows, key = { "${section.state}-${it.id}" }) { row ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 60.dp).background(TdahColors.Card, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.title, style = TdahType.Body)
-                    row.detail?.let { Text(it, style = TdahType.Secondary) }
-                }
-                row.day?.let { day ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.CalendarToday, null, Modifier.size(18.dp), tint = TdahColors.TextSecondary)
-                        Text(day, style = TdahType.Secondary, maxLines = 1)
-                    }
-                }
+        empty -> Text("Rien pour l’instant. Ce que tu déposes apparaîtra ici, trié par l’agent.", style = TdahType.Secondary)
+    }
+}
+
+/** A row of a section: its title, its detail, and for a near deadline its day on the right. */
+@Composable
+private fun SectionRow(row: com.example.hermes.tdah.overview.Row) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).background(TdahColors.Card, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(row.title, style = TdahType.Body)
+            row.detail?.let { Text(it, style = TdahType.Secondary) }
+        }
+        row.day?.let { day ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.CalendarToday, null, Modifier.size(18.dp), tint = TdahColors.TextSecondary)
+                Text(day, style = TdahType.Secondary, maxLines = 1)
             }
         }
     }
