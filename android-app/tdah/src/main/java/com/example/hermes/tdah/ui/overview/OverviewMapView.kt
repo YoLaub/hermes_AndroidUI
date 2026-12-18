@@ -132,7 +132,9 @@ private fun Spot(spot: MapSpot, zoom: MapZoom, onTap: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             zone?.let { Icon(it.icon, null, Modifier.size((20 * t).dp), tint = it.color) }
-            Text(shape.name, style = TdahType.Label.copy(fontSize = (15 * t).sp, lineHeight = (18 * t).sp),
+            // Measured last (weight): the count keeps its room and the name ends with an ellipsis if it must.
+            Text(shape.name, Modifier.weight(1f, fill = false),
+                style = TdahType.Label.copy(fontSize = (15 * t).sp, lineHeight = (18 * t).sp),
                 textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (zoom.showsCounts) shape.line?.let {
                 Text(it, style = TdahType.Secondary.copy(fontSize = (14 * t).sp, lineHeight = (17 * t).sp),

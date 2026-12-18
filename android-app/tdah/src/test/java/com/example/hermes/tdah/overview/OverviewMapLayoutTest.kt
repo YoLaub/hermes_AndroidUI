@@ -70,4 +70,30 @@ class OverviewMapLayoutTest {
         assertTrue(layout.spots.isEmpty())
         assertEquals(0f, layout.height)
     }
+
+    @Test
+    fun atAnyFontScaleARoundHoldsALineOfItsNameAndItsWholeCount() {
+        listOf(1f, 1.3f, 2f).forEach { scale ->
+            val layout = OverviewMapLayout.of(many, scale)
+            val needed = OverviewMapLayout.content(scale)
+            layout.spots.forEach { assertTrue("$scale ${it.shape.key}", it.diameter >= needed) }
+            layout.spots.forEachIndexed { i, a ->
+                layout.spots.drop(i + 1).forEach { b -> assertFalse("$scale", a.box.overlaps(b.box)) }
+            }
+            layout.spots.forEach { assertTrue(it.box.x >= 0f && it.box.right <= layout.width) }
+        }
+    }
+
+    @Test
+    fun atFontScaleOneTheSizesStayTheMockUps() {
+        val sizes = OverviewMapLayout.of(listOf(zone("a", 2), zone("b", 5), project("p")), 1f).spots.map { it.diameter }
+        assertEquals(listOf(112f, 136f, OverviewMapLayout.PROJECT), sizes)
+    }
+
+    @Test
+    fun aLargerFontMakesBiggerRounds() {
+        val small = OverviewMapLayout.of(listOf(zone("a", 2)), 1f).spots.single().diameter
+        val large = OverviewMapLayout.of(listOf(zone("a", 2)), 2f).spots.single().diameter
+        assertTrue(large > small)
+    }
 }

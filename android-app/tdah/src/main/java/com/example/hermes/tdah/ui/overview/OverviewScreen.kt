@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.BubbleChart
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import com.example.hermes.tdah.overview.MapTap
 import com.example.hermes.tdah.overview.OverviewMap
 import com.example.hermes.tdah.overview.OverviewMapLayout
@@ -178,7 +179,8 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                     val shapes = remember(sections, state.projects, read, state.offline) {
                         OverviewMap.shapes(sections, if (read) state.projects else null, state.offline)
                     }
-                    val layout = remember(shapes) { OverviewMapLayout.of(shapes) }
+                    val fontScale = LocalDensity.current.fontScale
+                    val layout = remember(shapes, fontScale) { OverviewMapLayout.of(shapes, fontScale) }
                     MapCanvas(layout, zoom, bottom = tail.tail, onTap = { shape ->
                         when (val tap = OverviewMap.tap(shape)) {
                             is MapTap.Section -> {
