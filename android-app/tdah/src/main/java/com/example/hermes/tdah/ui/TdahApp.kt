@@ -193,7 +193,8 @@ private fun Tabs(vm: TdahViewModel) {
                     onShowList = vm::showOverviewList)
                 Tab.Agent -> AgentScreen(chat, vm::send, vm::stop, vm::answer, vm::approve, vm::newConversation,
                     vm::editConnection, vm::undoReceipt, vm::unqueue, banner = OfflineText.chatBanner(relayDown, agentDown), onRetry = vm::retry,
-                    waiting = waiting.map { it.text }, onCapture = { capturing = true })
+                    waiting = waiting.map { it.text }, onCapture = { capturing = true },
+                    onUnsentTaken = vm::unsentTaken)
             }
         }
     }

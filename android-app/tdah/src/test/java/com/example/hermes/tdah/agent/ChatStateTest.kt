@@ -212,6 +212,23 @@ class ChatStateTest {
     }
 
     @Test
+    fun aMessageThatCouldNotReachTheAgentGoesBackToTheField() {
+        val before = ChatState(lines = listOf(Line(Role.User, "Bonjour"), Line(Role.Agent, "Salut")))
+        val unsent = before.send("Fais-en la carte").notSent("Fais-en la carte")
+        assertEquals(before.lines, unsent.lines)
+        assertEquals("Fais-en la carte", unsent.unsent)
+        assertEquals(ChatState.NOT_SENT, unsent.error)
+        assertFalse(unsent.streaming)
+        assertNull(unsent.unsentTaken().unsent)
+    }
+
+    @Test
+    fun theUnsentMessageNeverOverwritesWhatIsAlreadyTyped() {
+        assertEquals("Fais-en la carte", ChatState.refilled("", "Fais-en la carte"))
+        assertEquals("Fais-en la carte\n\net aussi", ChatState.refilled("et aussi", "Fais-en la carte"))
+    }
+
+    @Test
     fun withdrawingLeavesOtherLinesAlone() {
         val answered = ChatState().send("un").on(HermesSseEvent.Token("Ajouté.")).on(HermesSseEvent.StreamEnd(null))
         assertEquals(answered.lines, answered.withdrawn("autre").lines)

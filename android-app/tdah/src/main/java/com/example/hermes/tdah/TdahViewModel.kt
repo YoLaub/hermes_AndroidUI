@@ -1006,6 +1006,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 if (capture != null && !reached) {
                     _chat.update { it.withdrawn(text) }
                     if (!unreachable) _chat.update { it.copy(error = "Dépôt pas encore envoyé : ${e.message ?: "erreur"}") }
+                } else if (unreachable && !reached) {
+                    // Seen on the Pixel: the message stayed shown as sent, and « Réessayer » never sent it.
+                    _chat.update { it.notSent(text) }
                 } else {
                     _chat.update { it.on(HermesSseEvent.Error(e.message ?: "Erreur réseau")) }
                 }
@@ -1057,6 +1060,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A turn asked from Now did not reach the agent: its toast must not say otherwise (see [NowToasts.afterUnsent]). */
     private fun clearPendingToast() = _now.update { it.copy(toast = NowToasts.afterUnsent(it.toast)) }
+
+    /** The field took back a message that could not leave (see [ChatState.notSent]). */
+    fun unsentTaken() = _chat.update { it.unsentTaken() }
 
     fun undoReceipt(changeGroupId: String) {
         val relay = api ?: return
