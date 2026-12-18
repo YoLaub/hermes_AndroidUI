@@ -46,6 +46,7 @@ import com.example.hermes.tdah.ui.mission.DetailScreen
 import com.example.hermes.tdah.ui.now.CaptureSheet
 import com.example.hermes.tdah.ui.now.NowScreen
 import com.example.hermes.tdah.ui.overview.OverviewScreen
+import com.example.hermes.tdah.ui.project.MapActions
 import com.example.hermes.tdah.ui.project.ProjectScreen
 import com.example.hermes.tdah.ui.setup.SetupScreen
 import com.example.hermes.tdah.ui.theme.TdahColors
@@ -65,7 +66,10 @@ fun TdahApp(vm: TdahViewModel) {
         AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = TdahColors.Accent)
         }
-        is AppState.Setup -> SetupScreen(state.form, state.saving, state.failure, vm::save)
+        is AppState.Setup -> {
+            val reminders by vm.reminders.collectAsStateWithLifecycle()
+            SetupScreen(state.form, state.saving, state.failure, vm::save, reminders, vm::setReminders)
+        }
         is AppState.Ready -> {
             AskNotifications(relaySetUp = state.connection.tdahToken != null)
             Tabs(vm)
@@ -103,6 +107,7 @@ private fun Tabs(vm: TdahViewModel) {
     val waiting by vm.waitingCaptures.collectAsStateWithLifecycle()
     val waitingGestures by vm.waitingGestures.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
+    val ideaMap by vm.ideaMap.collectAsStateWithLifecycle()
     val missionRequest by vm.missionRequest.collectAsStateWithLifecycle()
     // A mission notice (spec §8) opens that mission's screen, under the Overview tab as from its list.
     LaunchedEffect(missionRequest) {
@@ -110,6 +115,15 @@ private fun Tabs(vm: TdahViewModel) {
             tab = Tab.Overview
             openProject = null
             vm.openRequestedMission()
+        }
+    }
+    val nowRequest by vm.nowRequest.collectAsStateWithLifecycle()
+    // A reminder (spec §8.1) opens Now.
+    LaunchedEffect(nowRequest) {
+        if (nowRequest) {
+            tab = Tab.Now
+            openProject = null
+            vm.nowShown()
         }
     }
     BackHandler(enabled = detail != null && openProject == null) { vm.closeDetail() }
@@ -152,7 +166,11 @@ private fun Tabs(vm: TdahViewModel) {
                     onSeeAll = { tab = Tab.Overview })
                 Tab.Overview -> openProject?.let { id ->
                     ProjectScreen(ProjectDetail.of(overview.projects, id), overview.offline, overview.syncedAt,
-                        onBack = { openProject = null }, onRetry = vm::refreshOverview)
+                        onBack = { openProject = null; vm.closeMap() }, onRetry = vm::refreshOverview,
+                        map = ideaMap, onShowMap = { vm.openMap(id) },
+                        mapActions = MapActions(onAdd = vm::addMapNode, onRename = vm::renameMapNode,
+                            onRemove = vm::removeMapNode, onRetry = { vm.openMap(id) },
+                            onUndo = vm::undoMapToast, onDismissToast = vm::dismissMapToast))
                 } ?: detail?.let { opened ->
                     DetailScreen(opened, DetailActions(onBack = vm::closeDetail, onRetry = vm::loadDetail,
                         onOpenMission = { vm.openDetail(Opened.Mission(it)) }, onGrant = vm::grant, onRevoke = vm::revoke,

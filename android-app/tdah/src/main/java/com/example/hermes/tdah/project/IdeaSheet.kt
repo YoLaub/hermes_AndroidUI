@@ -14,6 +14,12 @@ data class IdeaSheet(val title: String, val fields: List<IdeaField>, val promise
         const val NOT_EXPLORED = "Pas encore exploré."
         const val PROMISE = "Explorer n’engage à rien"
 
+        /** The mind map's branches (spec §12.5), in the order of the sheet's fields. */
+        private val BRANCHES = listOf("interest", "benefits", "constraints", "unknowns", "first_action")
+
+        /** The index in [fields] of the map's [branch] (« Voir la rubrique »), null for an unknown one. */
+        fun fieldOf(branch: String): Int? = BRANCHES.indexOf(branch).takeIf { it >= 0 }
+
         fun of(project: Project): IdeaSheet = IdeaSheet(project.title, listOf(
             "Intérêt" to project.interest,
             "Bénéfices" to project.benefits,

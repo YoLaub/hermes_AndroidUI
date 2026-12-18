@@ -32,6 +32,9 @@ import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
 import com.example.hermes.tdah.now.DueDays
+import com.example.hermes.tdah.project.MapEdit
+import com.example.hermes.tdah.project.MapState
+import com.example.hermes.tdah.project.MapTarget
 import com.example.hermes.tdah.now.NextActionAsk
 import com.example.hermes.tdah.now.OtherChoice
 import com.example.hermes.tdah.now.Overload
@@ -39,7 +42,9 @@ import com.example.hermes.tdah.now.TriageHold
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
+import com.example.hermes.tdah.notice.ReminderWorker
 import com.example.hermes.tdah.offline.AfterTurn
+import com.example.hermes.tdah.remind.ReminderChoice
 import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.CaptureTurn
 import com.example.hermes.tdah.offline.GestureOutbox
@@ -137,6 +142,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val _detail = MutableStateFlow<DetailState?>(null)
     /** The project or mission opened from the Overview (screen 4 of spec §7); null: the Overview itself. */
     val detail: StateFlow<DetailState?> = _detail
+    private val _ideaMap = MutableStateFlow<MapState?>(null)
+    /** The « Carte mentale » of the idea opened from the Overview (spec §12.5); null: not shown. */
+    val ideaMap: StateFlow<MapState?> = _ideaMap
     /** The screens opened before the current detail, so Back goes to the one before, then to the Overview. */
     private val detailBack = ArrayDeque<Opened>()
     private val _relayDown = MutableStateFlow(false)
@@ -152,7 +160,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     /** The network back while the app is open: retries, so the waiting captures leave on their own (spec §9). */
     private val networkBack = NetworkBack(app) { viewModelScope.launch { onNetworkBack() } }
 
+    private val _reminders = MutableStateFlow(ReminderChoice())
+    /** The « Rappels » switch and quiet hours (spec §8.1), as stored. */
+    val reminders: StateFlow<ReminderChoice> = _reminders
+
     init {
+        viewModelScope.launch {
+            val stored = settings.reminderSettings()
+            _reminders.value = ReminderChoice(stored.enabled, stored.quiet.start.hour, stored.quiet.end.hour)
+        }
         auth.onSessionCookieUpdated = { cookie -> viewModelScope.launch { settings.saveSessionCookie(cookie) } }
         viewModelScope.launch {
             val connection = settings.connection()
@@ -202,6 +218,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
             _chat.value = ChatState()
             startedUp = true
             open(connection, candidate)
+        }
+    }
+
+    /** Saved at once (no « Se connecter » needed), then one check, so the change and its alarm apply now. */
+    fun setReminders(choice: ReminderChoice) {
+        _reminders.value = choice
+        viewModelScope.launch {
+            settings.saveReminderSettings(choice.enabled, choice.quietStart, choice.quietEnd)
+            ReminderWorker.runNow(getApplication())
         }
     }
 
@@ -514,6 +539,20 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         _missionRequest.value = id
     }
 
+    private val _nowRequest = MutableStateFlow(false)
+    /** A reminder was tapped (spec §8.1): the tabs switch to Now, then call [nowShown]. */
+    val nowRequest: StateFlow<Boolean> = _nowRequest
+
+    fun requestNow() {
+        _nowRequest.value = true
+    }
+
+    fun nowShown() {
+        _nowRequest.value = false
+        leaveDetail()
+        refreshNow()
+    }
+
     /** Opens the requested mission on its own, the screens opened before are left. */
     fun openRequestedMission() {
         val id = _missionRequest.value ?: return
@@ -526,6 +565,7 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun leaveDetail() {
         detailBack.clear()
         _detail.value = null
+        closeMap()
     }
 
     fun loadDetail() {
@@ -690,6 +730,100 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissDetailToast() = _detail.update { it?.copy(toast = null) }
+
+    // ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────
+
+    /** « Carte mentale » on the idea [projectId]: its map read from the relay (what was shown stays while it loads). */
+    fun openMap(projectId: String) {
+        if (_ideaMap.value?.projectId != projectId) _ideaMap.value = MapState(projectId)
+        loadMap()
+    }
+
+    fun closeMap() {
+        _ideaMap.value = null
+    }
+
+    fun loadMap() {
+        val projectId = _ideaMap.value?.projectId ?: return
+        val relay = api ?: run { _ideaMap.update { it?.failed(Problem.NoToken, null) }; return }
+        // Numbered, so a read that left before a write's answer never unlocks the edits (see MapState.lockedBefore).
+        val next = _ideaMap.value?.startRead()?.let { it.copy(loading = it.map == null, problem = null, refusal = null) }
+            ?: return
+        _ideaMap.value = next
+        val read = next.reads
+        viewModelScope.launch {
+            runCatching { relay.ideaMap(projectId) }
+                .onSuccess { map ->
+                    val snapshot = Snapshot(map, System.currentTimeMillis())
+                    _relayDown.value = false
+                    _ideaMap.update { if (it?.projectId == projectId) it.loaded(map, snapshot.savedAt, read) else it }
+                    keep { snapshots.saveMap(projectId, snapshot) }
+                }
+                .onFailure { e ->
+                    if (e is TdahApi.Refused) {
+                        val text = MissionToasts.refusal(e, "Lecture impossible").text
+                        _ideaMap.update { if (it?.projectId == projectId) it.refused(text, read) else it }
+                        return@onFailure
+                    }
+                    val problem = problemOf(e)
+                    _relayDown.value = problem == Problem.Network
+                    val kept = if (problem == Problem.Network) kept { snapshots.map(projectId) } else null
+                    _ideaMap.update { if (it?.projectId == projectId) it.failed(problem, kept, read) else it }
+                }
+        }
+    }
+
+    /** « Ajouter dessous » on a branch, or on a node ([parent]), with the label already checked by [MapEdit.label]. */
+    fun addMapNode(branch: String, parent: String?, label: String) {
+        val text = MapEdit.label(label) ?: return
+        mapWrite("Pas ajouté") { relay, projectId ->
+            MapEdit.added(text, relay.addIdeaNode(projectId, branch, parent, text).changeGroupId)
+        }
+    }
+
+    fun renameMapNode(node: MapTarget.Node, label: String) {
+        val text = MapEdit.label(label) ?: return
+        mapWrite("Pas renommé") { relay, _ -> MapEdit.renamed(text, relay.renameIdeaNode(node.id, text).changeGroupId) }
+    }
+
+    fun removeMapNode(node: MapTarget.Node) =
+        mapWrite("Pas retiré") { relay, _ -> MapEdit.removed(node, relay.removeIdeaNode(node.id).changeGroupId) }
+
+    /** One edit of the person: the relay's answer as the toast (map_full, too_deep in plain words), then the map read again. */
+    private fun mapWrite(prefix: String, write: suspend (TdahApi, String) -> Toast) {
+        val relay = api ?: return
+        val state = _ideaMap.value ?: return
+        if (!state.canWrite) return
+        val from = state.projectId
+        _ideaMap.update { it?.writing() }
+        viewModelScope.launch {
+            val toast = try {
+                write(relay, from)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "event=map_write_failed reason=${e.javaClass.simpleName}")
+                MapEdit.refusal(e, prefix)
+            }
+            _ideaMap.update { it?.written(from, toast) }
+            loadMap()
+        }
+    }
+
+    fun undoMapToast() {
+        val relay = api ?: return
+        val state = _ideaMap.value ?: return
+        val (next, group) = state.startUndo()
+        _ideaMap.value = next
+        if (group == null) return
+        viewModelScope.launch {
+            val failure = runCatching { relay.undo(group) }.exceptionOrNull()
+                ?.let { e -> if (e is kotlinx.coroutines.CancellationException) throw e else MissionToasts.refusal(e, "Annulation impossible") }
+            _ideaMap.update { it?.undone(state.projectId, failure) }
+            loadMap()
+        }
+    }
+
+    fun dismissMapToast() = _ideaMap.update { it?.copy(toast = null) }
 
     // ── Agent ────────────────────────────────────────────────────────────────
 
@@ -862,6 +996,9 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                     else -> refreshReceipts(since, conversation)
                 }
                 refreshNow()
+                // The agent may have set a reminder's time (« rappelle-moi à 15 h »): check now, so its exact alarm is
+                // set at once rather than at the next 15-minute check (spec §8.1).
+                if (reached) ReminderWorker.runNow(getApplication())
             }
             val chat = _chat.value
             when (OutboxTriggers.afterTurn(reached, chat.error != null, chat.queued.isNotEmpty())) {
