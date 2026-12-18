@@ -87,8 +87,12 @@ fun AgentScreen(
     onRetry: () -> Unit = {},
     waiting: List<String> = emptyList(),
     onCapture: () -> Unit = {},
+    onUnsentTaken: () -> Unit = {},
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(state.unsent) {
+        state.unsent?.let { draft = ChatState.refilled(draft, it); onUnsentTaken() }
+    }
     val list = rememberLazyListState()
     val lastText = state.lines.lastOrNull()?.let { it.text.length + it.tools.size + it.receipts.size } ?: 0
     LaunchedEffect(state.lines.size, lastText, state.pending, state.queued.size) {

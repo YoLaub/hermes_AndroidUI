@@ -46,6 +46,8 @@ data class ChatState(
     val conversation: Int = 0,
     /** Change groups of earlier conversations: each turn reads « since start − 2 min », which can reach back into them. */
     val earlier: Set<String> = emptySet(),
+    /** A message that could not reach the agent, handed back to the field once (then [unsentTaken]). */
+    val unsent: String? = null,
 ) {
     fun send(text: String): ChatState = copy(lines = lines + Line(Role.User, text) + Line(Role.Agent, ""),
         streaming = true, pending = null, error = null)
@@ -81,6 +83,14 @@ data class ChatState(
     private fun shownReceipts(): Set<String> = lines.flatMap { line -> line.receipts.map { it.change.changeGroupId } }.toSet()
 
     /** A capture sent from the outbox did not reach the agent: its line and the empty reply go; it waits elsewhere. */
+    /**
+     * The agent could not be reached, so the message never left: it leaves the conversation (no answer will come)
+     * and goes back to the field, said plainly. Nothing is sent later without the person.
+     */
+    fun notSent(text: String): ChatState = withdrawn(text).copy(unsent = text, error = NOT_SENT)
+
+    fun unsentTaken(): ChatState = copy(unsent = null)
+
     fun withdrawn(text: String): ChatState {
         var kept = lines
         val last = kept.lastOrNull()
@@ -167,6 +177,11 @@ data class ChatState(
     }
 
     companion object {
+        const val NOT_SENT = "Pas envoyé : l’agent est injoignable. Ton message est revenu dans le champ."
+
+        /** The message handed back goes first; anything typed since stays after it. */
+        fun refilled(draft: String, unsent: String): String = if (draft.isBlank()) unsent else "$unsent\n\n$draft"
+
         fun fromHistory(messages: List<ChatMessage>): ChatState = ChatState(
             lines = messages.mapNotNull { message ->
                 val role = when (message.role) {
