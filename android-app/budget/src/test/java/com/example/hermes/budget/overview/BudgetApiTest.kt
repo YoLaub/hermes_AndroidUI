@@ -215,4 +215,48 @@ class BudgetApiTest {
         assertEquals("2026-12-15", review.upcoming.single().date)
         assertEquals(emptyList<ReviewItem>(), review.pending)
     }
+
+    @Test
+    fun bankLinksAreListedWithoutSecrets() = runTest {
+        val relay = FakeRelay(200, """{"links":[{"id":"l1","aspsp":"BoursoBank","account_id":"a1",
+            "valid_until":"2027-06-16T09:00:00+00:00","status":"active","last_fetch_at":"2026-12-18T18:00:00+00:00",
+            "last_error":null,"balance_gap":-750}]}""")
+        val link = BudgetApi("https://relay.test", "tok", relay).bankLinks().single()
+        assertEquals("https://relay.test/api/budget/bank/links", relay.url)
+        assertEquals("BoursoBank", link.aspsp)
+        assertEquals("2027-06-16", link.validUntil.take(10))
+        assertEquals(false, link.expired)
+        assertEquals(-750L, link.balanceGap)
+    }
+
+    @Test
+    fun banksAreTheFrenchOnesTheRelayKnows() = runTest {
+        val relay = FakeRelay(200, """{"banks":[{"name":"BoursoBank","max_days":180}]}""")
+        assertEquals(listOf("BoursoBank"), BudgetApi("https://relay.test", "tok", relay).banks())
+        assertEquals("https://relay.test/api/budget/bank/banks", relay.url)
+    }
+
+    @Test
+    fun startingALinkGivesTheBankPage() = runTest {
+        val relay = FakeRelay(200, """{"auth_url":"https://auth.enablebanking.com/ais/start?sessionid=x"}""")
+        val url = BudgetApi("https://relay.test", "tok", relay).startBankLink("BoursoBank")
+        assertEquals("https://auth.enablebanking.com/ais/start?sessionid=x", url)
+        assertEquals("POST", relay.method)
+        assertEquals("""{"aspsp":"BoursoBank"}""", relay.sent)
+    }
+
+    @Test
+    fun unlinkDeletesTheLink() = runTest {
+        val relay = FakeRelay(200, """{"ok":true}""")
+        BudgetApi("https://relay.test", "tok", relay).unlinkBank("l1")
+        assertEquals("DELETE", relay.method)
+        assertEquals("https://relay.test/api/budget/bank/links/l1", relay.url)
+    }
+
+    @Test
+    fun anUnconfiguredBankIsRefusedWithItsCode() = runTest {
+        val relay = FakeRelay(503, """{"error_code":"BANK_UNAVAILABLE","message":"not configured"}""")
+        val error = runCatching { BudgetApi("https://relay.test", "tok", relay).banks() }.exceptionOrNull()
+        assertEquals("BANK_UNAVAILABLE", (error as BudgetApi.Refused).code)
+    }
 }
