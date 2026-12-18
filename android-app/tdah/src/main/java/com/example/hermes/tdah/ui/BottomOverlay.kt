@@ -78,7 +78,7 @@ fun BoxScope.BottomOverlay(
  * Without a change to undo (a refusal, a pending request) it is dismissed with OK.
  */
 @Composable
-private fun ToastBar(toast: Toast, onUndo: () -> Unit, onDismiss: () -> Unit) {
+internal fun ToastBar(toast: Toast, onUndo: () -> Unit, onDismiss: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(18.dp)).background(TdahColors.Surface, RoundedCornerShape(18.dp))
             .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),

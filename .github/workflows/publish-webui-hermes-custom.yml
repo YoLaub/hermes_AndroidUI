@@ -1,9 +1,10 @@
 name: Publish custom Hermes WebUI
 
+# Images are built from main only (Actions minutes): run it by hand to build another branch.
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - "webui-backend/**"
       - ".github/workflows/publish-webui-hermes-custom.yml"
@@ -50,8 +51,6 @@ jobs:
           TAGS="${{ env.IMAGE_NAME }}:${SHA}"
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             TAGS="${TAGS},${{ env.IMAGE_NAME }}:latest,${{ env.IMAGE_NAME }}:main"
-          elif [ "${{ github.ref }}" = "refs/heads/dev" ]; then
-            TAGS="${TAGS},${{ env.IMAGE_NAME }}:dev"
           fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 

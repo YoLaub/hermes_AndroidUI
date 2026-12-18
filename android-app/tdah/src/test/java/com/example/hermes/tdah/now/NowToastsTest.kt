@@ -74,4 +74,12 @@ class NowToastsTest {
         assertEquals(Toast("Fait", "g1"), NowToasts.afterUnsent(Toast("Fait", "g1")))
         assertEquals(null, NowToasts.afterUnsent(null))
     }
+
+    @Test
+    fun offlineAToastOffersNoUndoItCouldNotSend() {
+        val toast = Toast("Prochaine action : Appeler", "g1")
+        assertEquals(Toast("Prochaine action : Appeler"), NowToasts.shown(toast, offline = true))
+        assertEquals(toast, NowToasts.shown(toast, offline = false))
+        assertNull(NowToasts.shown(null, offline = true))
+    }
 }

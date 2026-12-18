@@ -96,3 +96,67 @@ def test_an_unreachable_tdah_file_does_not_stop_the_relay(tmp_path, monkeypatch,
     with caplog.at_level(logging.WARNING), TestClient(server.app) as client:
         assert client.get("/health").status_code == 200
     assert any("event=tdah_purge_failed" in r.getMessage() for r in caplog.records)
+
+
+def test_a_mission_write_without_authorisation_is_refused_through_mcp(client):
+    def tool(name, **arguments):
+        return rpc(client, "tools/call", {"name": name, "arguments": arguments})
+    project = json.loads(tool("tdah_upsert_project", title="Lettre", kind="digital")["content"][0]["text"])
+    mission = json.loads(tool("tdah_create_mission", project_id=project["id"], goal="Rédiger")["content"][0]["text"])
+    refused = tool("tdah_create_item", kind="task", title="Relire", mission_id=mission["id"])
+    text = refused["content"][0]["text"]
+    assert refused["isError"] and text.startswith("TDAH_NOT_AUTHORISED:") and "items.write" in text
+    items = json.loads(tool("tdah_list_items")["content"][0]["text"])["items"]
+    assert items == []
+
+
+def call_tool(client, name, arguments, token="tdah-test"):
+    return rpc(client, "tools/call", {"name": name, "arguments": arguments}, token=token)
+
+
+def test_a_proposal_beyond_the_limits_answers_validation_required_with_its_confirmation_id(client):
+    project = json.loads(call_tool(client, "tdah_upsert_project", {"title": "Lettre", "kind": "digital"})
+                         ["content"][0]["text"])["id"]
+    mission = json.loads(call_tool(client, "tdah_create_mission", {"project_id": project, "goal": "Rédiger"})
+                         ["content"][0]["text"])["id"]
+    tdah_tools.default_tools().store.apply("user", [tdah_tools.Op.insert("authorisation", {
+        "mission_id": mission, "capability": "items.write", "granted_at": "2026-12-17T09:00:00+00:00"})])
+    result = call_tool(client, "tdah_propose_action", {
+        "mission_id": mission, "tool": "tdah_create_item", "arguments": {"kind": "task", "title": "Envoyer"},
+        "reason": "Envoyer dépasse mes limites"})
+    assert result["isError"]
+    code, _, body = result["content"][0]["text"].partition(": ")
+    payload = json.loads(body)
+    assert code == "TDAH_VALIDATION_REQUIRED" and payload["confirmation_id"]
+    assert payload["question"] == "Envoyer dépasse mes limites"
+    items = json.loads(call_tool(client, "tdah_list_items", {})["content"][0]["text"])["items"]
+    assert items == []
+
+
+def test_the_agent_cannot_confirm_over_mcp(client):
+    assert not {"app_confirm", "tdah_confirm"} & names(rpc(client, "tools/list"))
+    for name in ("app_confirm", "tdah_confirm"):
+        result = call_tool(client, name, {"confirmation_id": "x"})
+        assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
+                                                                                   "PROFILE_DENIED")
+
+
+def test_the_agent_edits_an_idea_map_but_not_through_the_persons_actions(client):
+    listed = names(rpc(client, "tools/list"))
+    assert {"tdah_get_idea_map", "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node"} <= listed
+    assert not any(name.startswith("app_") for name in listed)
+    idea = json.loads(call_tool(client, "tdah_upsert_project", {"title": "Jardinage", "kind": "idea"})
+                      ["content"][0]["text"])["id"]
+    for name in ("app_add_idea_node", "app_get_idea_map"):
+        result = call_tool(client, name, {"project_id": idea, "branch": "interest", "label": "x"})
+        assert result["isError"] and result["content"][0]["text"].split(":")[0] in ("INVALID_ARGUMENTS",
+                                                                                   "PROFILE_DENIED")
+    parent = json.loads(call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns",
+                                                                 "label": "Quel budget ?"})["content"][0]["text"])
+    child = json.loads(call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns",
+                                                                "label": "50 €", "parent_id": parent["node_id"]})
+                       ["content"][0]["text"])
+    deep = call_tool(client, "tdah_add_idea_node", {"project_id": idea, "branch": "unknowns", "label": "x",
+                                                    "parent_id": child["node_id"]})
+    code, _, body = deep["content"][0]["text"].partition(": ")
+    assert deep["isError"] and code == "INVALID_ARGUMENTS" and json.loads(body)["reason"] == "too_deep"

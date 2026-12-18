@@ -4,7 +4,6 @@ import com.example.hermes.tdah.NowState
 import com.example.hermes.tdah.OverviewState
 import com.example.hermes.tdah.Problem
 import com.example.hermes.tdah.agent.TdahClient
-import com.example.hermes.tdah.data.Item
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -65,12 +64,12 @@ object Unreachable {
     }
 }
 
-fun OverviewState.loaded(items: List<Item>, at: Long): OverviewState =
-    copy(loading = false, items = items, problem = null, syncedAt = at, offline = false)
+fun OverviewState.loaded(data: OverviewData, at: Long): OverviewState =
+    copy(loading = false, items = data.items, projects = data.projects, problem = null, syncedAt = at, offline = false)
 
-fun OverviewState.failed(problem: Problem, cached: Snapshot<List<Item>>?): OverviewState {
+fun OverviewState.failed(problem: Problem, cached: Snapshot<OverviewData>?): OverviewState {
     if (problem != Problem.Network) return copy(loading = false, problem = problem, offline = false)
-    val shown = syncedAt?.let { Snapshot(items, it) } ?: cached
+    val shown = syncedAt?.let { Snapshot(OverviewData(items, projects), it) } ?: cached
         ?: return copy(loading = false, problem = problem, offline = false)
     return loaded(shown.value, shown.savedAt).copy(offline = true)
 }

@@ -6,6 +6,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Dictation in the capture sheet: transcribed by SpeechRecognizer, the audio is never written anywhere. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Android 13+: the mission notices of the background check (spec §8). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Appointments the person validated on a mission (spec §5.4): CalendarWriter checks both before writing. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- A reminder at the time the person chose (spec §8.1): exact only once allowed (Android 12+ « Alarmes et
+         rappels »); without it, the 15-minute check sends it. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Android 11+ package visibility: lets SpeechRecognizer find the phone's recognition service. -->
     <queries>
@@ -33,6 +41,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- A reminder's « Faire » / « Reporter » (spec §8.1): no window; opens the app when the change cannot be made. -->
+        <activity
+            android:name=".notice.ReminderActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Tdah.Invisible" />
+        <receiver android:name=".notice.ReminderAlarmReceiver" android:exported="false" />
+        <receiver android:name=".notice.ReminderPauseReceiver" android:exported="false" />
         <!-- Photo drops: the camera app writes the picture through this provider (cache only, deleted once sent). -->
         <provider
             android:name="androidx.core.content.FileProvider"

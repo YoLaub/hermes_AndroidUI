@@ -42,6 +42,9 @@ object NowToasts {
     }
 
     /** A receipt undone from the Agent tab: the Now toast of the same change goes, so its Annuler is not offered twice. */
+    /** Offline the undo could not be sent: the toast stays, with OK instead of a false « Annuler ». */
+    fun shown(toast: Toast?, offline: Boolean): Toast? = if (offline) toast?.copy(changeGroupId = null) else toast
+
     fun afterReceiptUndone(toast: Toast?, changeGroupId: String): Toast? =
         if (toast?.changeGroupId == changeGroupId) null else toast
 

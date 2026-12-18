@@ -47,10 +47,17 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,14 +101,23 @@ import com.example.hermes.tdah.capture.Dictation
 import com.example.hermes.tdah.capture.DictationText
 import com.example.hermes.tdah.capture.PhotoDrop
 import com.example.hermes.tdah.capture.VoiceRecognizer
+import com.example.hermes.tdah.data.Alternative
 import com.example.hermes.tdah.data.Item
 import com.example.hermes.tdah.data.NextAction
+import com.example.hermes.tdah.now.DayOption
+import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
+import com.example.hermes.tdah.now.OtherChoice
+import com.example.hermes.tdah.now.Overload
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.agentOffReason
 import com.example.hermes.tdah.offline.banner
 import com.example.hermes.tdah.offline.canTriage
+import com.example.hermes.tdah.offline.canKeep
+import com.example.hermes.tdah.now.NowToasts
+import com.example.hermes.tdah.offline.GestureSend
+import com.example.hermes.tdah.offline.QueuedGesture
 import com.example.hermes.tdah.offline.OfflineText
 import com.example.hermes.tdah.ui.BottomOverlay
 import com.example.hermes.tdah.ui.OfflineBanner
@@ -129,6 +145,12 @@ fun NowScreen(
     onSettings: () -> Unit,
     waiting: Int = 0,
     onSeeAll: () -> Unit = {},
+    onSetDue: (Item, LocalDate) -> Unit = { _, _ -> },
+    onChoose: (Item) -> Unit = {},
+    onTriageHold: (refused: Boolean) -> Unit = {},
+    onTriageResume: () -> Unit = {},
+    queued: List<QueuedGesture> = emptyList(),
+    onDismissChanged: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -147,6 +169,7 @@ fun NowScreen(
                 Text(NowText.today(today), style = TdahType.Secondary)
             }
             state.banner?.let { OfflineBanner(it.title, it.body, it.syncedAt, onRetry) }
+            if (state.changed.isNotEmpty()) ChangedCard(state.changed, onDismissChanged)
             val home = state.home
             when {
                 state.loading -> CircularProgressIndicator(color = TdahColors.Accent)
@@ -158,16 +181,27 @@ fun NowScreen(
                     val next = home.nextAction
                     val item = next?.item
                     when {
-                        next != null && next.kind == "triage" -> TriageAction(next, state.agentOffReason, onSeeAll) {
+                        next != null && next.kind == "triage" -> state.triageHeld?.let { held ->
+                            HeldTriage(held, onTriageResume, onSeeAll)
+                        } ?: TriageAction(next, state.agentOffReason, onSeeAll, onPostpone = { onTriageHold(false) },
+                            onRefuse = { onTriageHold(true) }) {
                             onAskAgent("On trie ensemble ce qui attend ?")
                         }
-                        next != null && item != null -> ActionCard(next, item, today, canTriage = state.canTriage,
+                        next != null && item != null -> ActionCard(next, item, today,
+                            canTriage = state.canTriage && queued.none { it.itemId == item.id },
+                            canKeep = state.canKeep(item, queued.any { it.itemId == item.id }),
+                            waiting = queued.firstOrNull { it.itemId == item.id },
                             askOff = state.agentOffReason, offline = state.offline,
                             onDone = { onDone(item) }, onPostpone = { sheet = Sheet.Postpone(item) },
                             onAbandon = { sheet = Sheet.Abandon(item) },
                             onDelegate = { sheet = Sheet.Delegate(item) },
-                            onGroup = { onGroup(item) },
-                            onOther = { onAskAgent("Propose-moi une autre prochaine action.") })
+                            onGroup = { onGroup(item) }, onPrecise = { sheet = Sheet.Precise(item) },
+                            onOther = {
+                                when (val other = OtherChoice.of(next)) {
+                                    is OtherChoice.Sheet -> sheet = Sheet.Other(other.alternatives)
+                                    OtherChoice.AskAgent -> onAskAgent(OtherChoice.ASK)
+                                }
+                            })
                         state.stillToDo -> NotChosen(state.agentOffReason) { onAskAgent(NextActionAsk.REQUEST) }
                         home.toTriage == 0 -> Empty(emptyHeight)
                     }
@@ -175,7 +209,7 @@ fun NowScreen(
             }
             Spacer(Modifier.height(tail.tail))
         }
-        BottomOverlay(state.toast, waiting, tail, onUndo, onDismissToast, onCapture)
+        BottomOverlay(NowToasts.shown(state.toast, state.offline), waiting, tail, onUndo, onDismissToast, onCapture)
     }
     when (val open = sheet) {
         is Sheet.Postpone -> PostponeSheet(onDismiss = { sheet = null }) { choice, reason ->
@@ -187,6 +221,12 @@ fun NowScreen(
         is Sheet.Delegate -> DelegateSheet(onDismiss = { sheet = null }) { to, reason ->
             onDelegate(open.item, to, reason); sheet = null
         }
+        is Sheet.Other -> OtherSheet(open.alternatives, onDismiss = { sheet = null }) { item ->
+            onChoose(item); sheet = null
+        }
+        is Sheet.Precise -> PreciseSheet(DueDays.options(open.item.dueHint, today), today, onDismiss = { sheet = null }) { day ->
+            onSetDue(open.item, day); sheet = null
+        }
         null -> Unit
     }
 }
@@ -195,13 +235,16 @@ private sealed interface Sheet {
     data class Postpone(val item: Item) : Sheet
     data class Abandon(val item: Item) : Sheet
     data class Delegate(val item: Item) : Sheet
+    data class Precise(val item: Item) : Sheet
+    data class Other(val alternatives: List<Alternative>) : Sheet
 }
 
 @Composable
 private fun ActionCard(
-    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, askOff: String?, offline: Boolean,
+    next: NextAction, item: Item, today: LocalDate, canTriage: Boolean, canKeep: Boolean, waiting: QueuedGesture?,
+    askOff: String?, offline: Boolean,
     onDone: () -> Unit, onPostpone: () -> Unit, onAbandon: () -> Unit, onGroup: () -> Unit, onOther: () -> Unit,
-    onDelegate: () -> Unit,
+    onDelegate: () -> Unit, onPrecise: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NextLabel()
@@ -214,39 +257,60 @@ private fun ActionCard(
                 Icon(if (item.dueUncertain) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Outlined.CalendarToday, null,
                     Modifier.size(18.dp), tint = TdahColors.TextSecondary)
                 Text(NowText.due(item, today), style = TdahType.Secondary)
+                NowText.duration(item)?.let { minutes ->
+                    Spacer(Modifier.size(8.dp))
+                    Icon(Icons.Outlined.Timer, null, Modifier.size(18.dp), tint = TdahColors.TextSecondary)
+                    Text(minutes, style = TdahType.Secondary)
+                }
             }
             Text(item.title, style = TdahType.Action)
             Box(Modifier.fillMaxWidth().height(1.dp).background(TdahColors.Rule))
             Text(next.reason, style = TdahType.Body.copy(color = TdahColors.TextSecondary))
             if (item.dueUncertain && !item.dueHint.isNullOrBlank()) YourWords(item.dueHint)
+            // Spec §12.4: a gesture kept on the phone is said as waiting, never as done.
+            waiting?.let {
+                WaitingChip()
+                Text(GestureSend.waiting(it.state), style = TdahType.Secondary)
+            }
             Button(
-                onClick = onDone, enabled = canTriage, shape = RoundedCornerShape(20.dp),
+                onClick = onDone, enabled = canKeep, shape = RoundedCornerShape(20.dp),
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(60.dp),
             ) {
                 Icon(Icons.Outlined.Check, null)
                 Text("  Faire", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
             }
+            // Screen 8: an uncertain date can be made firm by the person, never by the app on its own.
+            if (item.dueUncertain) OutlinedButton(
+                onClick = onPrecise, enabled = canTriage, shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (canTriage) 1f else 0.5f),
+            ) {
+                Icon(Icons.Outlined.EditCalendar, null, tint = TdahColors.Text)
+                Text("  Préciser la date", style = TdahType.BodyStrong)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gesture("Déléguer", Icons.Outlined.Send, canTriage, onDelegate, Modifier.weight(1f))
-            Gesture("Reporter", Icons.Outlined.Schedule, canTriage, onPostpone, Modifier.weight(1f))
+            Gesture("Reporter", Icons.Outlined.Schedule, canKeep, onPostpone, Modifier.weight(1f))
         }
         // Four gestures in a 2×2 grid, in the mock-up's order, so every label fits on one line.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Regrouper asks the agent: off with it, like "En choisir une autre".
             Gesture("Regrouper", Icons.Outlined.Workspaces, askOff == null, onGroup, Modifier.weight(1f))
-            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canTriage, onAbandon, Modifier.weight(1f))
+            Gesture("Abandonner", Icons.Outlined.RemoveCircleOutline, canKeep, onAbandon, Modifier.weight(1f))
         }
-        if (offline) OfflineReason()
+        if (offline) OfflineReason(GestureSend.OFFLINE)
+        // Stored alternatives only need the relay; without them the agent is asked (spec §12.4).
+        val otherOn = if (next.alternatives.isNotEmpty()) canTriage else askOff == null
         OutlinedButton(
-            onClick = onOther, enabled = askOff == null, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
-            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (askOff == null) 1f else 0.5f),
+            onClick = onOther, enabled = otherOn, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, TdahColors.Outline),
+            modifier = Modifier.fillMaxWidth().height(52.dp).alpha(if (otherOn) 1f else 0.5f),
         ) {
             Icon(Icons.Outlined.SwapHoriz, null, tint = TdahColors.Text)
             Text("  En choisir une autre", style = TdahType.Label.copy(fontSize = TdahType.Body.fontSize))
         }
-        if (askOff != null && !offline) OfflineReason(askOff)
+        if (askOff != null && !offline && !otherOn) OfflineReason(askOff)
     }
 }
 
@@ -330,7 +394,8 @@ private fun TriageCard(count: Int, off: String?, onTriage: () -> Unit) {
 }
 
 @Composable
-private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onTriage: () -> Unit) {
+private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, onPostpone: () -> Unit,
+                         onRefuse: () -> Unit, onTriage: () -> Unit) {
     val enabled = off == null
     NextLabel()
     Column(
@@ -346,11 +411,62 @@ private fun TriageAction(next: NextAction, off: String?, onSeeAll: () -> Unit, o
             Text("Trier ensemble", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent))
         }
         off?.let { OfflineReason(it) }
+        // Screen 9: kept on the phone only, no item changes, so both work offline too.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onPostpone, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(52.dp)) {
+                Icon(Icons.Outlined.Schedule, null, tint = TdahColors.Text)
+                Text("  Reporter", style = TdahType.BodyStrong)
+            }
+            OutlinedButton(onClick = onRefuse, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, TdahColors.Outline),
+                modifier = Modifier.weight(1f).height(52.dp)) {
+                Icon(Icons.Outlined.Close, null, tint = TdahColors.Text)
+                Text("  Refuser", style = TdahType.BodyStrong)
+            }
+        }
         // Mock-up « Voir les N éléments »: the relay gives no count of what weighs, so no number (T-03 decides it).
         TextButton(onClick = onSeeAll, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) {
             Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(start = 6.dp).size(20.dp),
                 tint = TdahColors.Accent)
+        }
+    }
+}
+
+/** Spec §12.4: a kept gesture the relay did not apply, because its item changed since it was read. */
+@Composable
+private fun ChangedCard(titles: List<String>, onDismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+            Text(GestureSend.CHANGED, style = TdahType.BodyStrong, modifier = Modifier.weight(1f))
+        }
+        titles.forEach { Text(it, style = TdahType.Secondary) }
+        TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK") }
+    }
+}
+
+/** The overload card held by the person: what stands in its place, and a way back. */
+@Composable
+private fun HeldTriage(held: Overload.Held, onResume: () -> Unit, onSeeAll: () -> Unit) {
+    NextLabel()
+    Column(
+        Modifier.fillMaxWidth().background(TdahColors.Card, RoundedCornerShape(18.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (held == Overload.Held.Postponed) Icons.Outlined.Schedule else Icons.Outlined.Close, null,
+                Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+            Text(Overload.line(held), style = TdahType.Body, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onResume, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Reprendre le tri", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            }
+            TextButton(onClick = onSeeAll, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Voir tous les éléments", style = TdahType.BodyStrong.copy(color = TdahColors.Accent))
+            }
         }
     }
 }
@@ -478,6 +594,83 @@ private fun DelegateSheet(onDismiss: () -> Unit, onConfirm: (String, String?) ->
                 colors = accentColors(),
                 modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Déléguer", style = TdahType.BodyStrong.copy(color = TdahColors.OnAccent)) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Finalement non") }
+        }
+    }
+}
+
+/** Mock-up « Maintenant », « En choisir une autre »: the alternatives the agent keeps, each with its reason. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OtherSheet(alternatives: List<Alternative>, onDismiss: () -> Unit, onPick: (Item) -> Unit) {
+    TdahSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("En choisir une autre", style = TdahType.Heading)
+            Text("L’agent les garde au chaud, rien ne se perd.", style = TdahType.Secondary)
+            alternatives.forEach { alternative ->
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+                        .clickable { onPick(alternative.item) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(alternative.item.title, style = TdahType.BodyStrong)
+                    Text(alternative.reason, style = TdahType.Secondary)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Screen 8, « Préciser la date »: today, tomorrow, the days of the person's own words, any other day from a picker, or
+ * leave the date open (nothing written).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreciseSheet(options: List<DayOption>, today: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    TdahSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Préciser la date", style = TdahType.Heading)
+            Text("Choisis un jour. Rien n’est fixé sans toi.", style = TdahType.Secondary)
+            options.forEach { option ->
+                DayRow(option.label, option.sub) { onPick(option.day) }
+            }
+            DayRow("Un autre jour", null) { picking = true }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Laisser la date ouverte")
+            }
+        }
+    }
+    if (picking) {
+        val picker = rememberDatePickerState(selectableDates = remember(today) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = DueDays.pickable(utcTimeMillis, today)
+            }
+        })
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = { picker.selectedDateMillis?.let { onPick(DueDays.picked(it)) }; picking = false },
+                    enabled = picker.selectedDateMillis != null, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choisir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { picking = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Finalement non") }
+            },
+        ) { DatePicker(picker) }
+    }
+}
+
+@Composable
+private fun DayRow(label: String, sub: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TdahColors.Surface, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Outlined.CalendarToday, null, Modifier.size(20.dp), tint = TdahColors.TextSecondary)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = TdahType.BodyStrong)
+            sub?.let { Text(it, style = TdahType.Secondary) }
         }
     }
 }
