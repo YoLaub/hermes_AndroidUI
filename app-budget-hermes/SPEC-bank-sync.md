@@ -58,14 +58,14 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
   HTML answer "c'est relié, retourne dans l'app"); `GET /api/budget/bank/links`; `DELETE /api/budget/bank/links/{id}`.
 - Mario: read-only tool `budget_bank_status` (links, last fetch, expiry, last error) so he can tell when the data is
   stale. He cannot link, unlink or trigger a fetch.
-- Error codes: the spec allows no new code without agreement. Likely needed: `BANK_LINK_EXPIRED`,
-  `BANK_UNAVAILABLE` — **to decide**.
+- Error codes: `BANK_LINK_EXPIRED` and `BANK_UNAVAILABLE`, agreed 2026-12-18 and listed in
+  `SPEC-budget-hermes.md` (§ Codes d'erreur des outils budget).
 
 ## 6. Open points
 
-1. Encryption at rest of `budget.db` (see §4).
-2. New error codes (see §5).
-3. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
+1. Encryption at rest of `budget.db` (see §4): agreed 2026-12-18 to do it before the real bank is linked; method
+   to decide.
+2. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
 
 ## 7. Order of work
 

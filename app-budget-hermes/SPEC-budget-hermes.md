@@ -107,13 +107,15 @@ Sur le relais, chaque outil porte le préfixe `budget_` (ex. `budget_add_transac
 
 ### Codes d'erreur des outils budget
 
-Les outils budget réutilisent `INVALID_ARGUMENTS` (arguments mal formés) et `PROFILE_DENIED` (profil autre que `mario`) de `MOBILE_CONTROL_SPEC.md`, et n'ajoutent que ces trois codes, propres au budget (le protocole `mobile-control/1` n'est pas modifié) :
+Les outils budget réutilisent `INVALID_ARGUMENTS` (arguments mal formés) et `PROFILE_DENIED` (profil autre que `mario`) de `MOBILE_CONTROL_SPEC.md`, et n'ajoutent que ces cinq codes, propres au budget (le protocole `mobile-control/1` n'est pas modifié) :
 
 | Code | Quand |
 |---|---|
 | `BUDGET_NOT_FOUND` | L'opération, la catégorie, le compte ou l'objet visé n'existe pas |
 | `BUDGET_VALIDATION_REQUIRED` | Suppression, fusion ou lot de plus de 10 lignes : rien n'est écrit, la réponse porte l'impact (nombre d'opérations, période, montant) à faire valider dans le chat |
 | `BUDGET_UNDO_REFUSED` | Groupe inconnu, déjà annulé, purgé (90 jours), ou une modification plus récente en dépend |
+| `BANK_LINK_EXPIRED` | Synchronisation bancaire (`SPEC-bank-sync.md`) : l'accord donné à la banque est expiré, révoqué ou fermé ; il faut relier la banque à nouveau. Décidé le 2026-12-18 |
+| `BANK_UNAVAILABLE` | Synchronisation bancaire : la banque ou Enable Banking ne répond pas ou refuse pour une autre raison (délai, limite de lectures, erreur de leur côté) ; réessayer plus tard. Décidé le 2026-12-18 |
 
 ### Contexte injecté à chaque classification
 
