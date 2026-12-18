@@ -47,8 +47,10 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
 - **Session ids** are bearer secrets for reading the accounts: stored in `budget.db`, never logged, never sent to
   the app or to Mario (the app sees bank name, account label, `valid_until`, last fetch).
 - **Read only.** Account information only; payment initiation is out of scope.
-- **Data at rest is still clear text** (budget.db, plain disk). Automatic fetching makes `budget.db` a complete
-  history of the joint account, so encryption at rest should be decided before or with this work.
+- **budget.db is encrypted at rest** (SQLCipher, decided 2026-12-18): the 64-hex key lives in
+  `/data/secrets/budget.key`, mode 600, next to the Enable Banking key. Chosen by the owner over OpenBao: simpler, but
+  the key sits on the same disk, so it protects a copy of `budget.db` taken alone (backup, stray file), not a reader of
+  the whole volume. The WebUI attachments (PDF statements) stay clear text.
 
 ## 5. Relay surface (proposal)
 
@@ -63,9 +65,7 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
 
 ## 6. Open points
 
-1. Encryption at rest of `budget.db` (see §4): agreed 2026-12-18 to do it before the real bank is linked; method
-   to decide.
-2. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
+1. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
 
 ## 7. Order of work
 
