@@ -52,16 +52,23 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
   the key sits on the same disk, so it protects a copy of `budget.db` taken alone (backup, stray file), not a reader of
   the whole volume. The WebUI attachments (PDF statements) stay clear text.
 
-## 5. Relay surface (proposal)
+## 5. Relay surface (built 2026-12-18)
 
-- Table `bank_link (id, aspsp, account_id → account, bank_account_uid, session_id, valid_until, last_fetch_at,
-  last_error)`; column `transactions.external_id` + unique index `(account_id, external_id)`.
-- `POST /api/budget/bank/links` `{aspsp}` → `{auth_url}`; `GET /api/budget/bank/callback` (bank redirect, plain
-  HTML answer "c'est relié, retourne dans l'app"); `GET /api/budget/bank/links`; `DELETE /api/budget/bank/links/{id}`.
-- Mario: read-only tool `budget_bank_status` (links, last fetch, expiry, last error) so he can tell when the data is
-  stale. He cannot link, unlink or trigger a fetch.
-- Error codes: `BANK_LINK_EXPIRED` and `BANK_UNAVAILABLE`, agreed 2026-12-18 and listed in
-  `SPEC-budget-hermes.md` (§ Codes d'erreur des outils budget).
+- Tables `bank_link (id, aspsp, country, identification_hash UNIQUE, account_uid, account_id → account, session_id,
+  valid_until, status active|expired, last_fetch_at, last_error, balance_gap)` and `bank_link_request (state, aspsp,
+  country, created_at)`, outside change_log; column `transactions.external_id`, unique per account when set.
+- Secrets: `BANK_SECRETS_DIR` (default `/data/secrets`) holds `enablebanking.app_id` and `enablebanking.pem`,
+  owner-only; `BANK_REDIRECT_URL` defaults to the public callback. Without the files the bank routes answer 503.
+- Routes, budget token: `GET /api/budget/bank/banks` → `{banks: [{name, max_days}]}` (France);
+  `POST /api/budget/bank/links` `{aspsp}` → `{auth_url}`; `GET /api/budget/bank/links` → `{links: [{id, aspsp,
+  account_id, valid_until, status, last_fetch_at, last_error, balance_gap}]}`; `DELETE /api/budget/bank/links/{id}`.
+- `GET /api/budget/bank/callback?state&code|error` (no token; the 32-byte state is single-use, 30 min) answers a small
+  HTML page and links each bank account: a known `identification_hash` keeps its budget account, a new one creates
+  "<bank> · <account name>" and takes the bank balance as its opening point after the first 90 days are imported.
+- Fetch: 07:00 and 19:00 Europe/Paris, from 5 days before the last bank line. Errors: `BANK_LINK_EXPIRED` 409 (link
+  marked `expired`, no more fetches until relinked), `BANK_UNAVAILABLE` 502 (503 when not configured),
+  `INVALID_ARGUMENTS` 400 (unknown bank, bad body), `BUDGET_NOT_FOUND` 404 (unknown link).
+- Mario: read-only tool `budget_bank_status` — not built yet.
 
 ## 6. Open points
 
