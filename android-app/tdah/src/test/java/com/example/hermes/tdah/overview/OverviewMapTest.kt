@@ -77,8 +77,11 @@ class OverviewMapTest {
             project("n", kind = "real_world"),
             project("z", kind = "idea", state = "abandoned"),
             project("t", state = "done"),
+            project("u", kind = "someday"),
+            project("v", kind = "someday", state = "abandoned"),
         ), offline = false).filterIsInstance<MapShape.ProjectShape>()
-        assertEquals(listOf("2 étapes sur 5", "Idée", null, "Pas encore d’étape", "Idée · abandonné", "Terminé"),
+        assertEquals(listOf("2 étapes sur 5", "Idée", null, "Pas encore d’étape", "Idée · abandonné", "Terminé", "Projet",
+            "Projet · abandonné"),
             shapes.map { it.line })
         assertEquals("Projet r", shapes.first().name)
         assertEquals("r", shapes.first().id)

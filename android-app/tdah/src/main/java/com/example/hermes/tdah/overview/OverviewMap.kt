@@ -86,7 +86,8 @@ object OverviewMap {
         val kind = when (project.kind) {
             "idea" -> "Idée"
             "real_world" -> Projects.steps(project.stepsDone, project.stepsTotal)
-            else -> null
+            "digital" -> null
+            else -> "Projet"
         }
         val line = listOfNotNull(kind, ended[project.state]).joinToString(" · ").ifEmpty { null }
             ?.replaceFirstChar { it.uppercase() }
