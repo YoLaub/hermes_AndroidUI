@@ -134,6 +134,28 @@ CREATE TABLE IF NOT EXISTS review (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_review_created ON review (created_at);
+CREATE TABLE IF NOT EXISTS bank_link (
+    id TEXT PRIMARY KEY,
+    aspsp TEXT NOT NULL,
+    country TEXT NOT NULL,
+    identification_hash TEXT NOT NULL UNIQUE,
+    account_uid TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES account(id),
+    session_id TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired')),
+    last_fetch_at TEXT,
+    last_error TEXT,
+    balance_gap INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bank_link_request (
+    state TEXT PRIMARY KEY,
+    aspsp TEXT NOT NULL,
+    country TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -406,6 +428,55 @@ class BudgetStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM review WHERE id = ?", (review_id,)).fetchone()
         return self._decode_review(row) if row else None
+
+    # ── Bank links (SPEC-bank-sync): outside change_log, like reviews; session ids never leave the relay ─────
+
+    def add_bank_request(self, state: str, aspsp: str, country: str) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT INTO bank_link_request (state, aspsp, country, created_at) VALUES (?, ?, ?, ?)",
+                         (state, aspsp, country, self._now()))
+
+    def take_bank_request(self, state: str) -> Optional[dict]:
+        """The pending link request for [state], removed so it works once."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link_request WHERE state = ?", (state,)).fetchone()
+            conn.execute("DELETE FROM bank_link_request WHERE state = ?", (state,))
+        return dict(row) if row else None
+
+    def bank_links(self) -> list:
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM bank_link ORDER BY created_at, rowid")]
+
+    def bank_link_by_hash(self, identification_hash: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link WHERE identification_hash = ?",
+                               (identification_hash,)).fetchone()
+        return dict(row) if row else None
+
+    def save_bank_link(self, **fields) -> str:
+        """Inserts a link, or refreshes the one with the same identification_hash (a relink); returns its id."""
+        now = self._now()
+        existing = self.bank_link_by_hash(fields["identification_hash"])
+        if existing:
+            self.update_bank_link(existing["id"], **fields, status="active", last_error=None)
+            return existing["id"]
+        link_id = uuid.uuid4().hex
+        row = {**fields, "id": link_id, "created_at": now, "updated_at": now}
+        with self._connect() as conn:
+            self._insert_row(conn, "bank_link", row)
+        return link_id
+
+    def update_bank_link(self, link_id: str, **fields) -> None:
+        assignments = {**fields, "updated_at": self._now()}
+        with self._connect() as conn:
+            conn.execute(f"UPDATE bank_link SET {', '.join(f'{c} = ?' for c in assignments)} WHERE id = ?",
+                         (*assignments.values(), link_id))
+
+    def delete_bank_link(self, link_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link WHERE id = ?", (link_id,)).fetchone()
+            conn.execute("DELETE FROM bank_link WHERE id = ?", (link_id,))
+        return dict(row) if row else None
 
     @staticmethod
     def _decode_review(row: sqlite3.Row) -> dict:
