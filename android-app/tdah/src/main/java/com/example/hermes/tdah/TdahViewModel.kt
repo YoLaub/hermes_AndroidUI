@@ -31,13 +31,21 @@ import com.example.hermes.tdah.mission.CalendarAsk
 import com.example.hermes.tdah.mission.DetailState
 import com.example.hermes.tdah.mission.MissionToasts
 import com.example.hermes.tdah.mission.Opened
+import com.example.hermes.tdah.now.DueDays
 import com.example.hermes.tdah.now.NextActionAsk
+import com.example.hermes.tdah.now.OtherChoice
+import com.example.hermes.tdah.now.Overload
+import com.example.hermes.tdah.now.TriageHold
 import com.example.hermes.tdah.now.NowText
 import com.example.hermes.tdah.now.NowToasts
 import com.example.hermes.tdah.now.Postpone
 import com.example.hermes.tdah.offline.AfterTurn
 import com.example.hermes.tdah.offline.CaptureOutbox
 import com.example.hermes.tdah.offline.CaptureTurn
+import com.example.hermes.tdah.offline.GestureOutbox
+import com.example.hermes.tdah.offline.GestureSend
+import com.example.hermes.tdah.offline.GestureStore
+import com.example.hermes.tdah.offline.QueuedGesture
 import com.example.hermes.tdah.offline.NetworkBack
 import com.example.hermes.tdah.offline.NowData
 import com.example.hermes.tdah.offline.OutboxStore
@@ -80,7 +88,8 @@ data class Toast(val text: String, val changeGroupId: String? = null)
  */
 data class NowState(val loading: Boolean = true, val home: Home? = null, val problem: Problem? = null,
                     val toast: Toast? = null, val busy: Boolean = false, val stillToDo: Boolean = false,
-                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false)
+                    val syncedAt: Long? = null, val offline: Boolean = false, val agentDown: Boolean = false,
+                    val triageHeld: Overload.Held? = null, val changed: List<String> = emptyList())
 
 /**
  * [groups]: group id -> name, to show each grouped item's group; kept in memory only, not in the offline snapshot.
@@ -98,6 +107,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     private val snapshots = SnapshotStore(app.filesDir)
     /** Captures not yet accepted by the agent, kept on the phone until sent (spec §9). */
     private val outbox = CaptureOutbox(OutboxStore(app.filesDir))
+    /** Faire, Reporter, Abandonner made while the relay was down, kept on the phone until sent (spec §12.4). */
+    private val gestureOutbox = GestureOutbox(GestureStore(app.filesDir))
     private val captureTurn = CaptureTurn(outbox) { Log.w(TAG, "event=outbox_not_saved reason=${it.javaClass.simpleName}") }
     private val auth = AuthInterceptor()
     private var client: TdahClient? = null
@@ -136,6 +147,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     val agentDown: StateFlow<Boolean> = _agentDown
     /** Captures kept on the phone, shown "En attente d’envoi" until the agent takes them. */
     val waitingCaptures: StateFlow<List<PendingCapture>> = outbox.waiting
+    /** Gestures kept on the phone, shown as waiting on their card until the relay answers. */
+    val waitingGestures: StateFlow<List<QueuedGesture>> = gestureOutbox.waiting
     /** The network back while the app is open: retries, so the waiting captures leave on their own (spec §9). */
     private val networkBack = NetworkBack(app) { viewModelScope.launch { onNetworkBack() } }
 
@@ -222,14 +235,17 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { (home, stillToDo) ->
                     val snapshot = Snapshot(NowData(home, stillToDo), System.currentTimeMillis())
                     _relayDown.value = false
-                    _now.update { it.loaded(snapshot.value, snapshot.savedAt) }
+                    val held = heldTriage(relay)
+                    _now.update { it.loaded(snapshot.value, snapshot.savedAt).copy(triageHeld = held) }
                     keep { snapshots.saveNow(snapshot) }
+                    if (gestureOutbox.waiting.value.isNotEmpty()) flushGestures()
                 }
                 .onFailure { e ->
                     val problem = problemOf(e)
                     _relayDown.value = problem == Problem.Network
                     val cached = if (problem == Problem.Network) kept { snapshots.now() } else null
-                    _now.update { it.failed(problem, cached) }
+                    val held = heldTriage(relay = null)
+                    _now.update { it.failed(problem, cached).copy(triageHeld = held) }
                 }
         }
     }
@@ -237,7 +253,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     fun done(item: Item) = triage(item, "done", null, null, "Marquée comme faite")
 
     fun postpone(item: Item, choice: Postpone, reason: String?) =
-        triage(item, "postponed", reason, choice.date(LocalDate.now()), "Reportée : ${choice.label.lowercase()}")
+        triage(item, "postponed", reason, choice.date(LocalDate.now()), "Reportée : ${choice.label.lowercase()}",
+            postpone = choice)
 
     fun abandon(item: Item, reason: String?) =
         triage(item, "abandoned", reason, null, "Abandonnée, visible dans l’historique")
@@ -246,17 +263,154 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
         triage(item, "delegated", reason, null, NowText.delegated(to), delegatedTo = to)
 
     private fun triage(item: Item, state: String, reason: String?, until: String?, message: String,
-                       delegatedTo: String? = null) {
+                       delegatedTo: String? = null, postpone: Postpone? = null) {
         val relay = api ?: return
         _now.update { it.copy(busy = true) }
         viewModelScope.launch {
+            // Spec §12.4: offline, Faire, Reporter and Abandonner are kept on the phone, never shown as done.
+            if (_now.value.offline) {
+                if (!keepGesture(item, state, reason, until, message, postpone)) {
+                    _now.update { it.copy(toast = Toast("Pas enregistré : le relais ne répond pas.")) }
+                }
+                _now.update { it.copy(busy = false) }
+                return@launch
+            }
             runCatching { relay.setState(item.id, state, reason, until, delegatedTo) }
                 .onSuccess { receipt ->
                     _now.update { it.copy(busy = false, toast = Toast(message, receipt.changeGroupId)) }
-                    // Issue #56: the stored reason must stay true, so the agent chooses again (the person stays on Now).
-                    if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) {
-                        send(NextActionAsk.REQUEST)
+                    askNextAfter(state)
+                }
+                .onFailure { e ->
+                    val kept = GestureSend.keepOnFailure(state, e) && keepGesture(item, state, reason, until, message, postpone)
+                    _now.update { it.copy(busy = false, toast = if (kept) it.toast else Toast(refusal(e, "Pas enregistré"))) }
+                }
+            refreshNow()
+        }
+    }
+
+    /** Issue #56: the stored reason must stay true, so the agent chooses again (the person stays on Now). */
+    private fun askNextAfter(state: String) {
+        if (NextActionAsk.afterGesture(state, _now.value.agentOffReason != null, _chat.value)) send(NextActionAsk.REQUEST)
+    }
+
+    private suspend fun keepGesture(item: Item, state: String, reason: String?, until: String?, message: String,
+                                    postpone: Postpone?): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching { gestureOutbox.add(item, state, reason, until, message, postpone) }
+                .onFailure { Log.w(TAG, "event=gesture_not_saved reason=${it.javaClass.simpleName}") }.getOrNull() != null
+        }
+
+    /**
+     * Sends the kept gestures, oldest first, each with the item as read (spec §12.4). Written: its toast with Annuler.
+     * Changed since: dropped, and Now says « Pas fait ». Refused: dropped, said as any refusal. Not reached: it waits.
+     */
+    private fun flushGestures() {
+        val relay = api ?: return
+        viewModelScope.launch {
+            var answered = false
+            while (true) {
+                val gesture = gestureOutbox.claim() ?: break
+                // A postpone is dated on the day it leaves; a fixed day already past is not sent.
+                val until = GestureSend.until(gesture, LocalDate.now())
+                if (until is GestureSend.Until.Passed) {
+                    _now.update { it.copy(toast = Toast(GestureSend.PASSED)) }
+                    answered = true
+                    withContext(Dispatchers.IO) { runCatching { gestureOutbox.answered(gesture.id) } }
+                    continue
+                }
+                val result = runCatching {
+                    relay.setState(gesture.itemId, gesture.state, gesture.reason, (until as GestureSend.Until.On).day,
+                        expectedUpdatedAt = gesture.expectedUpdatedAt)
+                }
+                val error = result.exceptionOrNull()
+                when (GestureSend.outcome(error)) {
+                    GestureSend.Outcome.Keep -> { gestureOutbox.failed(gesture.id); break }
+                    GestureSend.Outcome.Sent -> {
+                        _now.update { it.copy(toast = Toast(gesture.message, result.getOrNull()?.changeGroupId)) }
+                        askNextAfter(gesture.state)
                     }
+                    GestureSend.Outcome.Changed -> {
+                        val inState = runCatching { relay.items(state = gesture.state) }.getOrDefault(emptyList())
+                        // Its reply was lost: done, but its change group is unknown here, so no Annuler.
+                        if (GestureSend.alreadyApplied(gesture, inState)) _now.update { it.copy(toast = Toast(gesture.message)) }
+                        else _now.update { it.copy(changed = it.changed + gesture.title) }
+                    }
+                    GestureSend.Outcome.Refused ->
+                        _now.update { it.copy(toast = Toast(refusal(error!!, "Pas enregistré"))) }
+                }
+                answered = true
+                withContext(Dispatchers.IO) {
+                    runCatching { gestureOutbox.answered(gesture.id) }
+                        .onFailure { Log.w(TAG, "event=gesture_not_saved reason=${it.javaClass.simpleName}") }
+                }
+            }
+            if (answered) refreshNow()
+        }
+    }
+
+    /** OK on « Pas fait : cette action a changé entre-temps. » */
+    fun dismissChanged() = _now.update { it.copy(changed = emptyList()) }
+
+    /**
+     * Whether the overload card is held by the person (spec §12.4). A refusal reads the captures still to triage when
+     * the relay answers; a refusal made without them gets its mark from this read. Unread, it stands. A hold that is
+     * over is forgotten.
+     */
+    private suspend fun heldTriage(relay: TdahApi?): Overload.Held? {
+        val stored = Overload.decode(settings.triageHold()) ?: return null
+        val read = if (stored.refused && relay != null) {
+            runCatching { Overload.newest(relay.captures(status = "new")) }
+        } else null
+        val hold = read?.getOrNull().let { newest ->
+            if (read?.isSuccess == true) Overload.settle(stored, newest) else stored
+        }
+        if (hold != stored) settings.saveTriageHold(Overload.encode(hold))
+        val newest = if (read?.isSuccess == true) read.getOrNull() else hold.newestAtRefusal
+        return Overload.held(hold, LocalDate.now(), newest).also { if (it == null) settings.saveTriageHold(null) }
+    }
+
+    /** « Reporter » on the overload card: hidden until tomorrow, on this phone only. */
+    fun postponeTriage() = holdTriage(Overload.Held.Postponed) { Overload.postpone(LocalDate.now()) }
+
+    /** « Refuser » on the overload card: hidden until a new capture arrives to triage, on this phone only. */
+    fun refuseTriage() = holdTriage(Overload.Held.Refused) {
+        val read = api?.let { relay -> runCatching { Overload.newest(relay.captures(status = "new")) } }
+        if (read?.isSuccess == true) Overload.refuse(read.getOrNull()) else Overload.refuseUnread()
+    }
+
+    /** « Reprendre le tri »: the card shows again. */
+    fun resumeTriage() {
+        _now.update { it.copy(triageHeld = null) }
+        viewModelScope.launch { settings.saveTriageHold(null) }
+    }
+
+    private fun holdTriage(held: Overload.Held, hold: suspend () -> TriageHold) {
+        _now.update { it.copy(triageHeld = held, toast = Toast(Overload.toast(held))) }
+        viewModelScope.launch { settings.saveTriageHold(Overload.encode(hold())) }
+    }
+
+    /** « Préciser la date »: the day chosen becomes the item's firm date, as the person, undoable (spec §12.4). */
+    fun setDue(item: Item, day: LocalDate) {
+        val relay = api ?: return
+        _now.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { relay.setDue(item.id, day.toString()) }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(DueDays.chosen(day, LocalDate.now()), receipt.changeGroupId)) }
+                }
+                .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
+            refreshNow()
+        }
+    }
+
+    /** « En choisir une autre »: a stored alternative becomes the next action, as the person, undoable (spec §12.4). */
+    fun chooseNext(item: Item) {
+        val relay = api ?: return
+        _now.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { relay.chooseNext(item.id) }
+                .onSuccess { receipt ->
+                    _now.update { it.copy(busy = false, toast = Toast(OtherChoice.chosen(item), receipt.changeGroupId)) }
                 }
                 .onFailure { e -> _now.update { it.copy(busy = false, toast = Toast(refusal(e, "Pas enregistré"))) } }
             refreshNow()
@@ -301,7 +455,8 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onNetworkBack() {
         val ready = _app.value is AppState.Ready
-        if (OutboxTriggers.onNetworkBack(ready, outbox.waiting.value.size, _relayDown.value, _agentDown.value)) retry()
+        val waiting = outbox.waiting.value.size + gestureOutbox.waiting.value.size
+        if (OutboxTriggers.onNetworkBack(ready, waiting, _relayDown.value, _agentDown.value)) retry()
     }
 
     // ── Overview ─────────────────────────────────────────────────────────────

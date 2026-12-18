@@ -175,6 +175,22 @@ CREATE TABLE IF NOT EXISTS pending_action (
     outcome TEXT CHECK (outcome IS NULL OR outcome IN ('created', 'failed', 'unknown', 'cancelled'))
 );
 CREATE INDEX IF NOT EXISTS idx_pending_action_mission ON pending_action (mission_id);
+CREATE TABLE IF NOT EXISTS idea_node (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    branch TEXT NOT NULL CHECK (branch IN ('interest', 'benefits', 'constraints', 'unknowns', 'first_action')),
+    parent_id TEXT REFERENCES idea_node(id),
+    label TEXT NOT NULL CHECK (length(trim(label)) > 0 AND length(label) <= 120),
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_idea_node_project ON idea_node (project_id, position);
+CREATE TRIGGER IF NOT EXISTS idea_node_map_full BEFORE INSERT ON idea_node
+WHEN (SELECT COUNT(*) FROM idea_node WHERE project_id = NEW.project_id) >= 30
+BEGIN
+    SELECT RAISE(ABORT, 'map_full: at most 30 nodes per idea project');
+END;
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -184,7 +200,8 @@ CREATE TABLE IF NOT EXISTS app_token (
 """
 
 ENTITIES = ("capture", "item_group", "item", "next_action", "project", "project_step", "mission", "authorisation",
-            "mission_document")
+            "mission_document", "idea_node")
+IDEA_MAP_MAX = 30  # free nodes per idea project (spec §12.5); the schema's idea_node_map_full trigger holds it, even on undo
 _NEVER_DELETED = ("capture", "item", "project", "mission", "authorisation", "mission_document")
 PERSON = "user"
 _MANAGED_COLUMNS = {"id", "created_at", "updated_at"}

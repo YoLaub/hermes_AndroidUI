@@ -24,6 +24,7 @@ from tdah_store import (
     CALENDAR_UNKNOWN_REASON,
     CONFIRMED_REASON,
     EXPIRED_REASON,
+    IDEA_MAP_MAX,
     PERSON,
     Op,
     TdahStore,
@@ -343,6 +344,65 @@ class WriteMissionDocument(Args):
         return value
 
 
+# The 5 fixed branches of an idea's map, in order, with the labels the person reads (spec §12.5).
+IDEA_BRANCHES = (("interest", "Intérêt"), ("benefits", "Bénéfices"), ("constraints", "Contraintes"),
+                 ("unknowns", "Inconnues"), ("first_action", "Première action"))
+IdeaBranch = Literal["interest", "benefits", "constraints", "unknowns", "first_action"]
+IDEA_LABEL_MAX = 120
+
+
+def _idea_label(value: str) -> str:
+    label = value.strip()
+    if not 1 <= len(label) <= IDEA_LABEL_MAX:
+        raise ValueError(f"a label is 1 to {IDEA_LABEL_MAX} characters once trimmed")
+    return label
+
+
+class GetIdeaMap(Args):
+    """The mind map of an idea project: its 5 fixed branches (interest « Intérêt », benefits « Bénéfices », constraints
+    « Contraintes », unknowns « Inconnues », first_action « Première action »), each with its nodes and their
+    sub-nodes in order, and how many nodes it holds out of 30. Only a project of kind idea has a map; it stands apart
+    from the idea's sheet and never rewrites it."""
+    project_id: str = Field(**ID)
+
+
+class AddIdeaNode(Args):
+    """Add one node to an idea's map, last under its branch, or under a node (parent_id) as a sub-node. One node per
+    thought, under the right branch, with a short label in the person's own words. The map commits to nothing: never
+    create an item, a project or a step from it, and it never rewrites the idea's sheet. At most 2 levels under a branch (node, then sub-node) and 30 nodes
+    per idea: past either, the addition is refused with INVALID_ARGUMENTS and reason too_deep or map_full; say so
+    plainly to the person, never cut anything silently."""
+    project_id: str = Field(**ID, description="The project of kind idea whose map this is.")
+    branch: IdeaBranch = Field(description=(
+        "interest, benefits, constraints, unknowns or first_action; under a parent, the parent's branch."))
+    parent_id: Optional[str] = Field(None, **ID, description=(
+        "A node right under the branch, to add a sub-node under it; leave it out for a node right under the branch. "
+        "A sub-node takes no sub-node (too_deep)."))
+    label: str = Field(description="1 to 120 characters, short, in the person's own words.")
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value):
+        return _idea_label(value)
+
+
+class RenameIdeaNode(Args):
+    """Rename one node of an idea's map: a short label in the person's own words. The map commits to nothing."""
+    node_id: str = Field(**ID)
+    label: str = Field(description="1 to 120 characters, short, in the person's own words.")
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value):
+        return _idea_label(value)
+
+
+class RemoveIdeaNode(Args):
+    """Remove one node of an idea's map, with its sub-nodes, in one change group the person can undo as a whole. The
+    5 branches are fixed: they are never removed nor renamed."""
+    node_id: str = Field(**ID)
+
+
 MISSION_WRITES = ("tdah_create_item", "tdah_update_item", "tdah_write_mission_document")
 
 
@@ -539,6 +599,10 @@ MODELS = {
     "tdah_write_mission_document": WriteMissionDocument,
     "tdah_propose_action": ProposeAction,
     "tdah_propose_calendar_event": ProposeCalendarEvent,
+    "tdah_get_idea_map": GetIdeaMap,
+    "tdah_add_idea_node": AddIdeaNode,
+    "tdah_rename_idea_node": RenameIdeaNode,
+    "tdah_remove_idea_node": RemoveIdeaNode,
 }
 
 # The app's own actions (SPEC-tdah-hermes §6): never MCP tools, run only as the person through `run_app`.
@@ -552,6 +616,11 @@ APP_MODELS = {
     "app_calendar_cancelled": CalendarCancelled,
     "app_set_due": SetDue,
     "app_choose_alternative": ChooseAlternative,
+    # The person edits the same map with the same rules (spec §12.5).
+    "app_get_idea_map": GetIdeaMap,
+    "app_add_idea_node": AddIdeaNode,
+    "app_rename_idea_node": RenameIdeaNode,
+    "app_remove_idea_node": RemoveIdeaNode,
 }
 
 
@@ -608,6 +677,10 @@ class TdahTools:
             "tdah_write_mission_document": self._write_mission_document,
             "tdah_propose_action": self._propose_action,
             "tdah_propose_calendar_event": self._propose_calendar_event,
+            "tdah_get_idea_map": self._get_idea_map,
+            "tdah_add_idea_node": self._add_idea_node,
+            "tdah_rename_idea_node": self._rename_idea_node,
+            "tdah_remove_idea_node": self._remove_idea_node,
         }
         self._app_handlers: dict[str, Callable] = {
             "app_get_project": self._get_project,
@@ -619,6 +692,10 @@ class TdahTools:
             "app_calendar_cancelled": self._calendar_cancelled,
             "app_set_due": self._set_due,
             "app_choose_alternative": self._choose_alternative,
+            "app_get_idea_map": self._get_idea_map,
+            "app_add_idea_node": self._add_idea_node,
+            "app_rename_idea_node": self._rename_idea_node,
+            "app_remove_idea_node": self._remove_idea_node,
         }
 
     def call(self, profile: Optional[str], name: str, arguments: dict) -> dict:
@@ -1087,6 +1164,61 @@ class TdahTools:
                 self.photos.delete(change["after"]["file_ref"])
         return {"change_group_id": args.change_group_id, "undone": True}
 
+    # ── Mind map of an idea (spec §12.5) ─────────────────────────────────────
+
+    def _idea(self, project_id: str) -> dict:
+        """The idea project whose map is asked for: unknown is TDAH_NOT_FOUND, another kind INVALID_ARGUMENTS."""
+        project = self.store.get("project", project_id)
+        if project is None:
+            raise LookupError(f"project {project_id} not found")
+        if project["kind"] != "idea":
+            raise TdahError("INVALID_ARGUMENTS", "only a project of kind idea has a map")
+        return project
+
+    def _add_idea_node(self, args: AddIdeaNode) -> dict:
+        self._idea(args.project_id)
+        if args.parent_id is not None:
+            parent = self.store.get("idea_node", args.parent_id)
+            if parent is None:
+                raise LookupError(f"node {args.parent_id} not found")
+            if parent["project_id"] != args.project_id:
+                raise TdahError("INVALID_ARGUMENTS", "the parent node belongs to another idea")
+            if parent["parent_id"] is not None:
+                _map_refused("too_deep", "no more than two levels under a branch: add it under the branch's node")
+            if parent["branch"] != args.branch:
+                raise TdahError("INVALID_ARGUMENTS", f"a sub-node stays in its parent's branch, {parent['branch']}")
+        nodes = self.store.rows("idea_node", project_id=args.project_id)
+        if len(nodes) >= IDEA_MAP_MAX:
+            _map_refused("map_full", f"the map is full ({IDEA_MAP_MAX} nodes): remove a node first")
+        siblings = [n["position"] for n in nodes if (n["branch"], n["parent_id"]) == (args.branch, args.parent_id)]
+        values = {"project_id": args.project_id, "branch": args.branch, "parent_id": args.parent_id, "label": args.label,
+                  "position": max(siblings, default=-1) + 1}
+        group = self.store.apply(self.actor, [Op.insert("idea_node", values)])
+        return {"node_id": self.store.changes(group)[0]["entity_id"], "change_group_id": group}
+
+    def _idea_node(self, node_id: str) -> dict:
+        """A node of a map, whose project must still be of kind idea."""
+        node = self.store.get("idea_node", node_id)
+        if node is None:
+            raise LookupError(f"node {node_id} not found")
+        self._idea(node["project_id"])
+        return node
+
+    def _rename_idea_node(self, args: RenameIdeaNode) -> dict:
+        self._idea_node(args.node_id)
+        return {"change_group_id": self.store.apply(self.actor, [Op.update("idea_node", args.node_id,
+                                                                           {"label": args.label})])}
+
+    def _remove_idea_node(self, args: RemoveIdeaNode) -> dict:
+        """The sub-nodes go first, so an undo puts the node back before them."""
+        self._idea_node(args.node_id)
+        children = sorted(self.store.rows("idea_node", parent_id=args.node_id), key=lambda n: n["position"])
+        ops = [Op.delete("idea_node", child["id"]) for child in children] + [Op.delete("idea_node", args.node_id)]
+        return {"change_group_id": self.store.apply(self.actor, ops)}
+
+    def _get_idea_map(self, args: GetIdeaMap) -> dict:
+        return idea_map_view(self.store, self._idea(args.project_id))
+
     # ── Reads ────────────────────────────────────────────────────────────────
 
     def _list_captures(self, args: ListCaptures) -> dict:
@@ -1185,6 +1317,24 @@ def alternatives_view(store: TdahStore, next_action: dict) -> list:
         if _may_come_next(item):
             shown.append({"item": item, "reason": alternative["reason"]})
     return shown
+
+
+def _map_refused(reason: str, message: str) -> None:
+    """A map write refused by its size rules, with the reason the app turns into its plain sentence."""
+    raise TdahError("INVALID_ARGUMENTS", message, {"message": message, "reason": reason})
+
+
+def idea_map_view(store: TdahStore, idea: dict) -> dict:
+    """An idea's map as the agent and the app read it: the 5 branches in order, each with its nodes and their
+    sub-nodes by position."""
+    nodes = sorted(store.rows("idea_node", project_id=idea["id"]), key=lambda n: (n["position"], n["created_at"], n["id"]))
+
+    def under(branch: str, parent_id: Optional[str]) -> list:
+        return [{"id": n["id"], "label": n["label"], "children": under(branch, n["id"])}
+                for n in nodes if n["branch"] == branch and n["parent_id"] == parent_id]
+    return {"project_id": idea["id"], "title": idea["title"], "count": len(nodes), "max": IDEA_MAP_MAX,
+            "branches": [{"branch": branch, "label": label, "nodes": under(branch, None)}
+                         for branch, label in IDEA_BRANCHES]}
 
 
 def _not_verified(conn, mission_id: str) -> None:

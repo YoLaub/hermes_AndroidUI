@@ -651,3 +651,71 @@ def test_decided_proposals_go_with_the_change_log_purge(store, clock):
     clock.now += timedelta(minutes=2)
     store.purge_change_log()
     assert [p["id"] for p in store.pending_actions(open_only=False)] == [expired]
+
+
+# ── Mind map of an idea (spec §12.5, #105) ───────────────────────────────────
+
+def _node(store, project_id, actor="agent", **kw):
+    values = {"project_id": project_id, "branch": "unknowns", "label": "Faut-il des photos ?", "position": 0, **kw}
+    group = store.apply(actor, [Op.insert("idea_node", values)])
+    return store.changes(group)[0]["entity_id"]
+
+
+def test_an_idea_node_is_a_logged_undoable_row(store):
+    idea = _project(store, kind="idea", title="Jardinage")
+    node_id = _node(store, idea)
+    row = store.get("idea_node", node_id)
+    assert (row["project_id"], row["branch"], row["parent_id"], row["label"], row["position"]) == (
+        idea, "unknowns", None, "Faut-il des photos ?", 0)
+    assert row["created_at"] and row["updated_at"]
+    [group] = store.change_groups(limit=1)
+    store.undo(group["change_group_id"], "user")
+    assert store.get("idea_node", node_id) is None
+
+
+@pytest.mark.parametrize("values", [{"branch": "other"}, {"label": ""}, {"label": "   "}, {"label": "x" * 121}])
+def test_the_schema_refuses_a_node_outside_the_rules(store, values):
+    idea = _project(store, kind="idea", title="Jardinage")
+    with pytest.raises(sqlite3.IntegrityError):
+        _node(store, idea, **values)
+
+
+def test_a_node_points_to_a_real_project_and_parent(store):
+    idea = _project(store, kind="idea", title="Jardinage")
+    with pytest.raises(sqlite3.IntegrityError):
+        _node(store, "nope")
+    with pytest.raises(sqlite3.IntegrityError):
+        _node(store, idea, parent_id="nope")
+
+
+def test_undoing_a_node_with_a_child_added_since_is_refused(store):
+    idea = _project(store, kind="idea", title="Jardinage")
+    parent = _node(store, idea)
+    added = store.change_groups(limit=1)[0]["change_group_id"]
+    _node(store, idea, parent_id=parent)
+    with pytest.raises(UndoRefused):
+        store.undo(added, "user")
+    assert store.get("idea_node", parent)
+
+
+def test_the_schema_holds_at_most_thirty_nodes_per_idea_even_on_undo(store):
+    idea, other = _project(store, kind="idea", title="Jardinage"), _project(store, kind="idea", title="Vélo")
+    nodes = [_node(store, idea, position=i) for i in range(30)]
+    _node(store, other)
+    with pytest.raises(sqlite3.IntegrityError):
+        _node(store, idea, position=30)
+    removed = store.apply("user", [Op.delete("idea_node", nodes[0])])
+    _node(store, idea, position=30)
+    with pytest.raises(UndoRefused):
+        store.undo(removed, "user")
+    assert store.count("idea_node") == 31
+
+
+def test_opening_a_file_made_before_maps_adds_the_table_and_keeps_its_projects(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    project_id = _project(TdahStore(path), kind="idea", title="Jardinage")
+    with sqlite3.connect(path) as old:
+        old.execute("DROP TABLE idea_node")
+    reopened = TdahStore(path)
+    assert reopened.get("project", project_id)["title"] == "Jardinage"
+    assert reopened.get("idea_node", _node(reopened, project_id))["project_id"] == project_id

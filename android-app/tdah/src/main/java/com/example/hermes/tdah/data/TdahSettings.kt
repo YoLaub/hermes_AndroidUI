@@ -72,6 +72,13 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         context.tdahStore.edit { it[APPOINTMENTS] = change(it[APPOINTMENTS]) }
     }
 
+    /** What the person said to the overload card (Overload.encode, spec §12.4): kept on this phone only. */
+    suspend fun triageHold(): String? = context.tdahStore.data.first()[TRIAGE_HOLD]
+
+    suspend fun saveTriageHold(encoded: String?) {
+        context.tdahStore.edit { if (encoded == null) it.remove(TRIAGE_HOLD) else it[TRIAGE_HOLD] = encoded }
+    }
+
     private fun Preferences.secret(key: Preferences.Key<String>): String? = this[key]?.let { codec.open(it).value }
 
     private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String?): Boolean {
@@ -100,5 +107,6 @@ class TdahSettings(private val context: Context, cipher: SecretCipher = keystore
         private val SESSION_ID = stringPreferencesKey("session_id")
         private val NOTIFIED_MISSIONS = stringPreferencesKey("notified_missions")
         private val APPOINTMENTS = stringPreferencesKey("calendar_appointments")
+        private val TRIAGE_HOLD = stringPreferencesKey("triage_hold")
     }
 }

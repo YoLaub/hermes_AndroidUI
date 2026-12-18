@@ -70,4 +70,10 @@ class NowTextTest {
         assertEquals("Regroupe « Changer les pneus » avec ce qui va ensemble.",
             NowText.groupRequest(item().copy(title = "Changer les pneus")))
     }
+
+    @Test
+    fun aDurationIsShownOnlyWhenSet() {
+        assertEquals("5 min", NowText.duration(Item(id = "i", kind = "task", title = "t", durationMin = 5)))
+        assertEquals(null, NowText.duration(Item(id = "i", kind = "task", title = "t")))
+    }
 }

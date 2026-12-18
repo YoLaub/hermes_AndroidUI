@@ -4,7 +4,14 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -31,9 +38,21 @@ data class Item(
     @SerialName("postponed_until") val postponedUntil: String? = null,
     @SerialName("delegated_to") val delegatedTo: String? = null,
     @SerialName("group_id") val groupId: String? = null,
+    /** Whole minutes it takes (1 to 480), only when plain or said by the person (spec §12.4); null otherwise. */
+    @SerialName("duration_min") val durationMin: Int? = null,
+    /** When the relay last changed it, as read: a gesture kept offline carries it (spec §12.4). */
+    @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val dueUncertain: Boolean get() = dueUncertainFlag != 0
 }
+
+/** Something dropped by the person (spec §4): `new` while still to triage. */
+@Serializable
+data class Capture(val id: String, val status: String = "new", @SerialName("created_at") val createdAt: String = "")
+
+/** An action that could come next instead, with the agent's stored reason (spec §12.4). */
+@Serializable
+data class Alternative(val item: Item, val reason: String)
 
 @Serializable
 data class NextAction(
@@ -42,7 +61,23 @@ data class NextAction(
     val reason: String,
     @SerialName("chosen_by") val chosenBy: String,
     val item: Item? = null,
+    /** Up to 3, stored by the agent with the next action; none from an older relay. A malformed one is skipped. */
+    @Serializable(with = LenientAlternatives::class) val alternatives: List<Alternative> = emptyList(),
 )
+
+/** Alternatives read one by one: one that cannot be read is left out, so it never fails the whole of /home. */
+object LenientAlternatives : KSerializer<List<Alternative>> {
+    private val list = ListSerializer(Alternative.serializer())
+    override val descriptor: SerialDescriptor = list.descriptor
+
+    override fun deserialize(decoder: Decoder): List<Alternative> {
+        val input = decoder as? JsonDecoder ?: return list.deserialize(decoder)
+        val array = input.decodeJsonElement() as? JsonArray ?: return emptyList()
+        return array.mapNotNull { runCatching { input.json.decodeFromJsonElement(Alternative.serializer(), it) }.getOrNull() }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<Alternative>) = list.serialize(encoder, value)
+}
 
 /** GET /api/tdah/home: what the Now screen shows. */
 @Serializable
@@ -171,13 +206,19 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     class TokenRejected : IOException("tdah token rejected")
 
     /** The relay refused with one of the spec's codes (TDAH_NOT_FOUND, TDAH_UNDO_REFUSED, INVALID_ARGUMENTS). */
-    class Refused(val code: String, val reason: String) : IOException("$code: $reason")
+    open class Refused(val code: String, val reason: String) : IOException("$code: $reason")
+
+    /** 409 with `changed`: the item changed since it was read (expected_updated_at); nothing was written. */
+    class Changed(code: String, reason: String) : Refused(code, reason)
 
     @Serializable
     data class WriteReceipt(@SerialName("change_group_id") val changeGroupId: String? = null, val rows: Int = 0)
 
     @Serializable
     private data class ItemList(val items: List<Item> = emptyList())
+
+    @Serializable
+    private data class CaptureList(val captures: List<Capture> = emptyList())
 
     @Serializable
     private data class GroupList(val groups: List<Group> = emptyList())
@@ -201,7 +242,8 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     private data class Claim(val tool: String = "", val event: CalendarEvent? = null)
 
     @Serializable
-    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "")
+    private data class ErrorBody(@SerialName("error_code") val errorCode: String = "", val message: String = "",
+                                 val changed: Boolean = false)
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val http = OkHttpClient.Builder()
@@ -217,6 +259,12 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
             .apply { kind?.let { addQueryParameter("kind", it) }; state?.let { addQueryParameter("state", it) } }
             .build()
         return json.decodeFromString(ItemList.serializer(), get(url.toString())).items
+    }
+
+    suspend fun captures(status: String? = null): List<Capture> {
+        val url = "$relayUrl/api/tdah/captures".toHttpUrl().newBuilder()
+            .apply { status?.let { addQueryParameter("status", it) } }.build()
+        return json.decodeFromString(CaptureList.serializer(), get(url.toString())).captures
     }
 
     suspend fun groups(): List<Group> =
@@ -291,19 +339,28 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
     }
 
     /** The person's own triage of an item (actor user on the relay, undoable). The reason is optional; delegating
-     *  names who takes it. */
+     *  names who takes it. [expectedUpdatedAt]: the item as read; if it changed since, [Changed] and nothing written. */
     suspend fun setState(itemId: String, state: String, reason: String?, postponedUntil: String? = null,
-                         delegatedTo: String? = null): WriteReceipt {
+                         delegatedTo: String? = null, expectedUpdatedAt: String? = null): WriteReceipt {
         val fields = buildMap {
             put("state", JsonPrimitive(state))
             reason?.let { put("reason", JsonPrimitive(it)) }
             postponedUntil?.let { put("postponed_until", JsonPrimitive(it)) }
             delegatedTo?.let { put("delegated_to", JsonPrimitive(it)) }
+            expectedUpdatedAt?.let { put("expected_updated_at", JsonPrimitive(it)) }
         }
         val request = Request.Builder().url("$relayUrl/api/tdah/items/$itemId/state").auth()
             .post(JsonObject(fields).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         return json.decodeFromString(WriteReceipt.serializer(), send(request))
     }
+
+    /** The person picks a day for an uncertain date: it becomes firm, their words stay (undoable). [day]: YYYY-MM-DD. */
+    suspend fun setDue(itemId: String, day: String): WriteReceipt =
+        post("$relayUrl/api/tdah/items/$itemId/due", JsonObject(mapOf("due_at" to JsonPrimitive(day))))
+
+    /** The person makes one of the stored alternatives the next action, with its stored reason (undoable). */
+    suspend fun chooseNext(itemId: String): WriteReceipt =
+        post("$relayUrl/api/tdah/next-action/choose", JsonObject(mapOf("item_id" to JsonPrimitive(itemId))))
 
     suspend fun changes(since: String): List<Change> {
         val url = "$relayUrl/api/tdah/changes".toHttpUrl().newBuilder().addQueryParameter("since", since).build()
@@ -342,7 +399,10 @@ class TdahApi(private val relayUrl: String, private val token: String, transport
                 response.code == 401 -> throw TokenRejected()
                 !response.isSuccessful -> {
                     val error = runCatching { json.decodeFromString(ErrorBody.serializer(), body) }.getOrNull()
-                    if (error != null && error.errorCode.isNotEmpty()) throw Refused(error.errorCode, error.message)
+                    if (error != null && error.errorCode.isNotEmpty()) {
+                        if (response.code == 409 && error.changed) throw Changed(error.errorCode, error.message)
+                        throw Refused(error.errorCode, error.message)
+                    }
                     throw IOException("HTTP ${response.code}")
                 }
                 else -> body

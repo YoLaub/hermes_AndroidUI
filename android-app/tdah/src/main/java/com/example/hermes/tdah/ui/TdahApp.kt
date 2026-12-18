@@ -101,6 +101,7 @@ private fun Tabs(vm: TdahViewModel) {
     val relayDown by vm.relayDown.collectAsStateWithLifecycle()
     val agentDown by vm.agentDown.collectAsStateWithLifecycle()
     val waiting by vm.waitingCaptures.collectAsStateWithLifecycle()
+    val waitingGestures by vm.waitingGestures.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
     val missionRequest by vm.missionRequest.collectAsStateWithLifecycle()
     // A mission notice (spec §8) opens that mission's screen, under the Overview tab as from its list.
@@ -143,7 +144,9 @@ private fun Tabs(vm: TdahViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             when (tab) {
                 Tab.Now -> NowScreen(now, onDone = vm::done, onPostpone = vm::postpone, onAbandon = vm::abandon,
-                    onDelegate = vm::delegate, onGroup = vm::group,
+                    onDelegate = vm::delegate, onGroup = vm::group, onSetDue = vm::setDue, onChoose = vm::chooseNext,
+                    onTriageHold = { refused -> if (refused) vm.refuseTriage() else vm.postponeTriage() },
+                    onTriageResume = vm::resumeTriage, queued = waitingGestures, onDismissChanged = vm::dismissChanged,
                     onUndo = vm::undoToast, onDismissToast = vm::dismissToast, onCapture = { capturing = true },
                     onAskAgent = askAgent, onRetry = vm::retry, onSettings = vm::editConnection, waiting = waiting.size,
                     onSeeAll = { tab = Tab.Overview })
