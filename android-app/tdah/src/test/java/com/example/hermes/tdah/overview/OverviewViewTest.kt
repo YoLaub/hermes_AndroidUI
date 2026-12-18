@@ -26,3 +26,35 @@ class OverviewViewTest {
         assertEquals(listOf("Liste", "Carte"), OverviewView.entries.map { it.label })
     }
 }
+
+/** Spec §12.6: only the switch is the person's choice; a zone shows the list for now; a late load never overrides. */
+class OverviewViewsTest {
+    @Test
+    fun theStoredChoiceShowsOnceLoaded() {
+        val views = OverviewViews().loaded(OverviewView.MAP)
+        assertEquals(OverviewView.MAP, views.chosen)
+        assertEquals(OverviewView.MAP, views.shown)
+    }
+
+    @Test
+    fun aZoneShowsTheListWithoutChangingTheChoice() {
+        val views = OverviewViews().loaded(OverviewView.MAP).showList()
+        assertEquals(OverviewView.LIST, views.shown)
+        assertEquals(OverviewView.MAP, views.chosen)
+        assertEquals(OverviewView.MAP, views.visit().shown)
+    }
+
+    @Test
+    fun aViewPickedBeforeTheStoredOneLoadedWins() {
+        val views = OverviewViews().choose(OverviewView.MAP).loaded(OverviewView.LIST)
+        assertEquals(OverviewView.MAP, views.chosen)
+        assertEquals(OverviewView.MAP, views.shown)
+    }
+
+    @Test
+    fun theSwitchIsTheChoiceAndShowsIt() {
+        val views = OverviewViews().loaded(OverviewView.LIST).choose(OverviewView.MAP)
+        assertEquals(OverviewView.MAP, views.chosen)
+        assertEquals(OverviewView.MAP, views.shown)
+    }
+}

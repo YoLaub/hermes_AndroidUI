@@ -116,7 +116,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                    waiting: List<PendingCapture> = emptyList(), toast: Toast? = null, onUndo: () -> Unit = {},
                    onDismissToast: () -> Unit = {}, onOpenProject: ((String) -> Unit)? = null,
                    onOpenMission: ((String) -> Unit)? = null, view: OverviewView = OverviewView.LIST,
-                   onChooseView: (OverviewView) -> Unit = {}) {
+                   onChooseView: (OverviewView) -> Unit = {}, onShowList: () -> Unit = {}) {
     val today = remember { LocalDate.now() }
     val tail = rememberOverlayTail()
     val sections = remember(state.items, state.offline, state.groups, waiting) {
@@ -184,7 +184,7 @@ fun OverviewScreen(state: OverviewState, onCapture: () -> Unit, onRetry: () -> U
                             is MapTap.Section -> {
                                 if (sections.any { it.state == tap.state && it.collapsed }) opened = true
                                 scrollTo = tap.state
-                                onChooseView(OverviewView.LIST)
+                                onShowList()
                             }
                             is MapTap.Project -> onOpenProject?.invoke(tap.id)
                         }

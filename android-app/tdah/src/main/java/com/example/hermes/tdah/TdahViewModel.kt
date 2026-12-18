@@ -13,6 +13,7 @@ import com.example.hermes.core.network.AuthInterceptor
 import com.example.hermes.core.model.ChatAttachment
 import com.example.hermes.features.chat.toChatAttachment
 import com.example.hermes.tdah.overview.OverviewView
+import com.example.hermes.tdah.overview.OverviewViews
 import com.example.hermes.tdah.agent.ChatState
 import com.example.hermes.tdah.calendar.AppointmentFlow
 import com.example.hermes.tdah.calendar.RelayAppointments
@@ -165,12 +166,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
     /** The « Rappels » switch and quiet hours (spec §8.1), as stored. */
     val reminders: StateFlow<ReminderChoice> = _reminders
 
-    private val _overviewView = MutableStateFlow(OverviewView.LIST)
-    /** The Overview's view (spec §12.6): the list until the last one chosen is read from the phone. */
-    val overviewView: StateFlow<OverviewView> = _overviewView
+    private val _overviewViews = MutableStateFlow(OverviewViews())
+    /** The Overview's views (spec §12.6): the list until the last one chosen is read from the phone. */
+    val overviewViews: StateFlow<OverviewViews> = _overviewViews
 
     init {
-        viewModelScope.launch { _overviewView.value = OverviewView.decode(settings.overviewView()) }
+        viewModelScope.launch {
+            val stored = OverviewView.decode(settings.overviewView())
+            _overviewViews.update { it.loaded(stored) }
+        }
         viewModelScope.launch {
             val stored = settings.reminderSettings()
             _reminders.value = ReminderChoice(stored.enabled, stored.quiet.start.hour, stored.quiet.end.hour)
@@ -494,9 +498,15 @@ class TdahViewModel(app: Application) : AndroidViewModel(app) {
 
     /** « Liste » or « Carte », remembered on the phone for the next time (spec §12.6). */
     fun chooseOverviewView(view: OverviewView) {
-        _overviewView.value = view
+        _overviewViews.update { it.choose(view) }
         viewModelScope.launch { settings.saveOverviewView(view.encode()) }
     }
+
+    /** A zone of the map: the list for now, the choice unchanged (spec §12.6). */
+    fun showOverviewList() = _overviewViews.update { it.showList() }
+
+    /** Each visit of the Overview shows the view last chosen on the switch. */
+    fun overviewVisited() = _overviewViews.update { it.visit() }
 
     fun refreshOverview() {
         val relay = api ?: run { _overview.value = OverviewState(loading = false, problem = Problem.NoToken); return }

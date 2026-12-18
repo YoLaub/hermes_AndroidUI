@@ -15,3 +15,16 @@ enum class OverviewView(val label: String, private val stored: String) {
         fun decode(stored: String?): OverviewView = entries.firstOrNull { it.stored == stored } ?: LIST
     }
 }
+
+/**
+ * Spec §12.6: [chosen] is the person's choice on the switch, kept on the phone; [shown] is what shows now. A zone of
+ * the map shows the list without changing the choice; each visit shows the choice again. [picked]: the person used the
+ * switch, so the stored choice read late at start-up never overrides it.
+ */
+data class OverviewViews(val chosen: OverviewView = OverviewView.LIST, val shown: OverviewView = OverviewView.LIST,
+                         val picked: Boolean = false) {
+    fun loaded(stored: OverviewView): OverviewViews = if (picked) this else copy(chosen = stored, shown = stored)
+    fun choose(view: OverviewView): OverviewViews = OverviewViews(view, view, picked = true)
+    fun showList(): OverviewViews = copy(shown = OverviewView.LIST)
+    fun visit(): OverviewViews = copy(shown = chosen)
+}
