@@ -77,7 +77,7 @@ class MarioClient(
         val url = "$webuiUrl/api/session".toHttpUrl().newBuilder()
             .addQueryParameter("session_id", sessionId).addQueryParameter("messages", "1")
             .addQueryParameter("msg_limit", "200").build()
-        val text = call { Request.Builder().url(url).tag(RequestProfile::class.java, MARIO).get().build() }
+        val text = sessionCall { Request.Builder().url(url).tag(RequestProfile::class.java, MARIO).get().build() }
         val element = json.parseToJsonElement(text)
         val session = (element as? JsonObject)?.get("session") ?: element
         return json.decodeFromJsonElement<SessionDetail>(session).messages
@@ -89,7 +89,7 @@ class MarioClient(
             .addFormDataPart("session_id", sessionId)
             .addFormDataPart("file", filename, bytes.toRequestBody(mime.toMediaType()))
             .build()
-        val text = call {
+        val text = sessionCall {
             Request.Builder().url("$webuiUrl/api/upload").tag(RequestProfile::class.java, MARIO).post(form).build()
         }
         return json.decodeFromString(UploadResponse.serializer(), text)
@@ -103,7 +103,7 @@ class MarioClient(
         val request = ChatStartRequest(sessionId, messageWithAttachments(text, attachments), profile = PROFILE,
             attachments = attachments)
         val body = json.encodeToString(ChatStartRequest.serializer(), request)
-        val reply = json.decodeFromString(ChatStartResponse.serializer(), call { post("/api/chat/start", body) })
+        val reply = json.decodeFromString(ChatStartResponse.serializer(), sessionCall { post("/api/chat/start", body) })
         return reply.streamId ?: reply.activeStreamId ?: throw IOException(reply.error ?: "no stream id")
     }
 
@@ -140,17 +140,32 @@ class MarioClient(
         }
     }
 
+    /**
+     * A call about one session: 404 or 409 means the WebUI no longer serves it to `mario` (deleted, or stored under
+     * another profile), so it throws [SessionGone] instead of a plain failure.
+     */
+    private suspend fun sessionCall(build: () -> Request): String = try {
+        call(build)
+    } catch (error: HttpError) {
+        if (error.code == 404 || error.code == 409) throw SessionGone() else throw error
+    }
+
     private fun execute(request: Request): String = http.newCall(request).execute().use { response ->
         val text = response.body?.string().orEmpty()
         if (response.code == 401) throw Unauthorized()
-        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        if (!response.isSuccessful) throw HttpError(response.code)
         text
     }
 
-    private class Unauthorized : IOException("HTTP 401")
+    private open class HttpError(val code: Int) : IOException("HTTP $code")
+
+    private class Unauthorized : HttpError(401)
 
     companion object {
         const val PROFILE = "mario"
         private val MARIO = RequestProfile(PROFILE)
     }
 }
+
+/** The session is no longer Mario's on the WebUI: start a new one instead of retrying it. */
+class SessionGone : IOException("session gone")

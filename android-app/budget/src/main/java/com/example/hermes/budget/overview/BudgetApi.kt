@@ -185,6 +185,21 @@ data class Review(
 }
 
 /** The relay's Budget app API, with the budget token. It never sees the WebUI cookie. */
+/** A bank account the relay fetches from (GET /api/budget/bank/links); the bank session never reaches the app. */
+@Serializable
+data class BankLink(
+    val id: String,
+    val aspsp: String,
+    @SerialName("account_id") val accountId: String,
+    @SerialName("valid_until") val validUntil: String,
+    val status: String = "active",
+    @SerialName("last_fetch_at") val lastFetchAt: String? = null,
+    @SerialName("last_error") val lastError: String? = null,
+    @SerialName("balance_gap") val balanceGap: Long? = null,
+) {
+    val expired: Boolean get() = status == "expired"
+}
+
 class BudgetApi(private val relayUrl: String, private val token: String, transport: Interceptor? = null) {
     class TokenRejected : IOException("budget token rejected")
 
@@ -214,6 +229,18 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
 
     @Serializable
     private data class ChangeList(val changes: List<ChangeGroup> = emptyList())
+
+    @Serializable
+    private data class BankLinkList(val links: List<BankLink> = emptyList())
+
+    @Serializable
+    private data class BankName(val name: String)
+
+    @Serializable
+    private data class BankList(val banks: List<BankName> = emptyList())
+
+    @Serializable
+    private data class AuthUrl(@SerialName("auth_url") val authUrl: String)
 
     @Serializable
     private data class ErrorBody(
@@ -310,6 +337,23 @@ class BudgetApi(private val relayUrl: String, private val token: String, transpo
         WriteReceipt.serializer(),
         send(write("$relayUrl/api/budget/categories/merge", "POST", mapOf("source_ids" to sources, "target_id" to target))),
     )
+
+    suspend fun bankLinks(): List<BankLink> =
+        json.decodeFromString(BankLinkList.serializer(), get("$relayUrl/api/budget/bank/links")).links
+
+    /** The French banks the relay can link, by their exact name. */
+    suspend fun banks(): List<String> =
+        json.decodeFromString(BankList.serializer(), get("$relayUrl/api/budget/bank/banks")).banks.map { it.name }
+
+    /** The bank page where the holder approves; the bank then sends them back to the relay. */
+    suspend fun startBankLink(bank: String): String = json.decodeFromString(
+        AuthUrl.serializer(), send(write("$relayUrl/api/budget/bank/links", "POST", mapOf("aspsp" to bank))),
+    ).authUrl
+
+    suspend fun unlinkBank(id: String) {
+        send(Request.Builder().url("$relayUrl/api/budget/bank/links/$id").header("Authorization", "Bearer $token")
+            .delete().build())
+    }
 
     private fun write(url: String, method: String, fields: Map<String, Any?>): Request {
         val body = JsonObject(fields.mapValues { (_, value) -> toJson(value) }).toString()

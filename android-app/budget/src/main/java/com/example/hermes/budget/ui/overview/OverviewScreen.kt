@@ -72,6 +72,7 @@ fun OverviewScreen(
     onSettings: () -> Unit,
     onManageCategories: () -> Unit,
     onOpenTransactions: (TxnFilter, String) -> Unit,
+    onManageBanks: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -85,6 +86,9 @@ fun OverviewScreen(
                 CircularProgressIndicator(color = BudgetColors.Accent)
             }
             else -> Content(state.summary, onManageCategories, onOpenTransactions)
+        }
+        androidx.compose.material3.TextButton(onClick = onManageBanks, modifier = Modifier.heightIn(min = 44.dp)) {
+            Text(stringResource(R.string.banks_open))
         }
     }
 }

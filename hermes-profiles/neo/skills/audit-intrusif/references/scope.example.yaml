@@ -1,0 +1,24 @@
+# engagements/<client>/scope.yaml (example: never commit a real one)
+client: "Acme SARL"
+contact_emergency: "Jane Doe, +33 6 00 00 00 00"   # reachable during the window
+authorization:
+  signed_by: "John Doe, gérant"                     # person with authority over the systems
+  signed_on: "2026-12-20"
+  document_ref: "engagements/acme/lettre-signee.pdf"
+window:
+  from: "2027-01-10T20:00:00+01:00"
+  to:   "2027-01-10T23:59:00+01:00"
+source_ip: "203.0.113.10"                           # where the tests come from
+targets:                                            # exact domains / IPs, nothing implied
+  - "www.example.com"
+  - "198.51.100.20"
+allowed_techniques:
+  - "port scan (top 1000)"
+  - "web vulnerability scan, no brute force"
+  - "authenticated tests with the test account provided"
+forbidden:
+  - "denial of service / load tests"
+  - "social engineering / phishing"
+  - "data download beyond proof of access"
+provider_notice: "Hosted at <provider>: test policy checked on 2026-12-18"
+data_handling: "Findings kept 90 days, then deleted. Report sent only to the signer."

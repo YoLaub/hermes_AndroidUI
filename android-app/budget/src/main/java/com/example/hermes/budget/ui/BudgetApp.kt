@@ -33,6 +33,7 @@ import com.example.hermes.budget.BudgetViewModel
 import com.example.hermes.budget.R
 import androidx.compose.runtime.LaunchedEffect
 import com.example.hermes.budget.ui.agent.AgentScreen
+import com.example.hermes.budget.ui.banks.BanksScreen
 import com.example.hermes.budget.ui.categories.CategoriesScreen
 import com.example.hermes.budget.ui.overview.OverviewScreen
 import com.example.hermes.budget.ui.review.ReviewScreen
@@ -83,10 +84,15 @@ private fun Tabs(vm: BudgetViewModel) {
         if (tab == Tab.Review && latestReview != null) vm.latestReviewSeen(latestReview)
     }
     var showCategories by rememberSaveable { mutableStateOf(false) }
+    var showBanks by rememberSaveable { mutableStateOf(false) }
+    val banks by vm.banks.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     if (transactions != null) {
         androidx.activity.compose.BackHandler { vm.backFromTransactions() }
     } else if (showCategories) {
         androidx.activity.compose.BackHandler { showCategories = false; vm.refreshOverview() }
+    } else if (showBanks) {
+        androidx.activity.compose.BackHandler { showBanks = false; vm.refreshOverview() }
     }
     // Each visit to Aperçu reloads it: Mario may have written since.
     LaunchedEffect(tab) {
@@ -122,10 +128,18 @@ private fun Tabs(vm: BudgetViewModel) {
                 } else if (showCategories) {
                     CategoriesScreen(categories, onBack = { showCategories = false; vm.refreshOverview() },
                         onSave = vm::saveCategory, onMerge = vm::mergeCategories, onAnswerMerge = vm::answerMergeValidation)
+                } else if (showBanks) {
+                    BanksScreen(banks, onBack = { showBanks = false; vm.refreshOverview() },
+                        onLink = { bank -> vm.linkBank(bank) { url ->
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(url)))
+                        } },
+                        onUnlink = vm::unlinkBank)
                 } else {
                     OverviewScreen(overview, vm::showMonth, vm::showScope, vm::refreshOverview, vm::editConnection,
                         onManageCategories = { showCategories = true; vm.loadCategories() },
-                        onOpenTransactions = vm::openTransactions)
+                        onOpenTransactions = vm::openTransactions,
+                        onManageBanks = { showBanks = true; vm.loadBanks() })
                 }
                 Tab.Review -> ReviewScreen(review, onRetry = vm::refreshReview, onSettings = vm::editConnection,
                     onShow = vm::showReview, onOpenOverview = { tab = Tab.Overview }, onAskMario = { tab = Tab.Agent })

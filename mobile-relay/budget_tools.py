@@ -6,13 +6,13 @@ BUDGET_VALIDATION_REQUIRED with the impact; `budget_confirm` then runs that froz
 yes in the chat. Errors use INVALID_ARGUMENTS, PROFILE_DENIED and the three BUDGET_* codes of the spec only.
 """
 import os
-import sqlite3
 from collections import Counter
 from datetime import date as Date
 from typing import Callable, Literal, Optional
 
 import budget_views
-from budget_store import CATEGORY_COLORS, BudgetStore, Op, UndoRefused
+from budget_crypto import open_store
+from budget_store import CATEGORY_COLORS, BudgetStore, IntegrityError, Op, UndoRefused
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 BUDGET_PROFILE = "mario"
@@ -248,6 +248,13 @@ class ReviewItem(Args):
 ITEMS = {"default": [], "max_length": 10}
 
 
+class BankStatus(Args):
+    """Read the state of the bank links (SPEC-bank-sync): for each linked bank, its budget account, until when the
+    consent runs (valid_until), status (active or expired), last fetch time, last error (BANK_UNAVAILABLE or
+    BANK_LINK_EXPIRED) and balance_gap (bank balance minus the budget's, in cents). Read only: linking, unlinking and
+    fetching are done by the relay and the Budget app. Bank lines arrive as to_review with source_ref bank:<bank>."""
+
+
 class PublishReview(Args):
     """Publish the fortnightly review to the Budget app, which notifies the user. Write only your comments, short
     and in French: the relay adds the figures itself (balances at period_end, income, spending, lines to review,
@@ -295,6 +302,7 @@ MODELS: dict[str, type[Args]] = {
     "budget_query_transactions": QueryTransactions,
     "budget_get_forecast": GetForecast,
     "budget_publish_review": PublishReview,
+    "budget_bank_status": BankStatus,
 }
 
 # Tools that only the Budget app may run: the user's own validation of a frozen write.
@@ -347,6 +355,7 @@ class BudgetTools:
             "budget_query_transactions": self._query_transactions,
             "budget_get_forecast": self._get_forecast,
             "budget_publish_review": self._publish_review,
+            "budget_bank_status": self._bank_status,
         }
 
     def call(self, profile: str, name: str, arguments: dict) -> dict:
@@ -372,7 +381,7 @@ class BudgetTools:
             raise BudgetError("BUDGET_NOT_FOUND", str(error).strip("'\"")) from None
         except UndoRefused as error:
             raise BudgetError("BUDGET_UNDO_REFUSED", str(error)) from None
-        except sqlite3.IntegrityError as error:
+        except IntegrityError as error:
             raise BudgetError("INVALID_ARGUMENTS", f"rejected by the budget schema: {error}") from None
 
     # ── Helpers ──────────────────────────────────────────────────────────────
@@ -464,6 +473,39 @@ class BudgetTools:
                                           "source": "import", "source_ref": args.source_ref})
                for row in new_rows]
         group = self.store.apply(author or self.actor, ops)
+        return {**self._receipt(group, len(ops), summary), "skipped": skipped}
+
+    def import_bank_lines(self, account_id: str, aspsp: str, lines: list) -> dict:
+        """Fetched bank lines (SPEC-bank-sync §3): each enters once, as `to_review`, in one undoable group.
+
+        A line is skipped when its bank reference is already on the account, or when the account holds the same line
+        (date, amount, label) entered another way, e.g. from a statement. No validation step: every line waits for
+        the household's review anyway. Written by the relay, not through Mario's tools."""
+        self._require("account", account_id)
+        rows = self.store.rows("transactions", account_id=account_id)
+        known = {t["external_id"] for t in rows if t.get("external_id")}
+        present = Counter(_line_key(t) for t in rows if not t.get("external_id"))
+        new_lines = []
+        for bank_line in lines:
+            if bank_line["external_id"] in known:
+                continue
+            key = _line_key(bank_line)
+            if present[key]:
+                present[key] -= 1
+                continue
+            known.add(bank_line["external_id"])
+            new_lines.append(bank_line)
+        skipped = len(lines) - len(new_lines)
+        summary = f"{len(new_lines)} bank transactions from {aspsp}"
+        if skipped:
+            summary += f", {skipped} already present skipped"
+        if not new_lines:
+            return {"change_group_id": None, "rows": 0, "skipped": skipped, "summary": summary}
+        ops = [Op.insert("transactions", {"account_id": account_id, "date": b["date"], "amount": b["amount"],
+                                          "label": b["label"][:LABEL["max_length"]], "external_id": b["external_id"], "status": "to_review",
+                                          "source": "import", "source_ref": f"bank:{aspsp}"})
+               for b in new_lines]
+        group = self.store.apply(ACTOR, ops)
         return {**self._receipt(group, len(ops), summary), "skipped": skipped}
 
     def _create_category(self, args: CreateCategory) -> dict:
@@ -601,6 +643,10 @@ class BudgetTools:
 
     # ── Review ───────────────────────────────────────────────────────────────
 
+    def _bank_status(self, args: BankStatus) -> dict:
+        fields = ("id", "aspsp", "account_id", "valid_until", "status", "last_fetch_at", "last_error", "balance_gap")
+        return {"links": [{f: link[f] for f in fields} for link in self.store.bank_links()]}
+
     def _publish_review(self, args: PublishReview) -> dict:
         if args.period_end > self.store.today():
             raise BudgetError("INVALID_ARGUMENTS", "period_end is in the future")
@@ -632,11 +678,14 @@ _instances: dict[tuple, BudgetTools] = {}
 
 
 def tools_for(actor: str) -> BudgetTools:
-    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), one instance per path and actor."""
+    """The tools on the budget file named by BUDGET_DB_PATH (read at call time), one instance per path and actor.
+
+    The file is encrypted with the key in BUDGET_DB_KEY_FILE when that file exists (SPEC-bank-sync §4)."""
     path = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
     key = (path, actor)
     if key not in _instances:
-        store = next((t.store for (p, _), t in _instances.items() if p == path), None) or BudgetStore(path)
+        store = next((t.store for (p, _), t in _instances.items() if p == path), None) or open_store(
+            path, os.environ.get("BUDGET_DB_KEY_FILE", "/data/secrets/budget.key"))
         _instances[key] = BudgetTools(store, actor=actor)
     return _instances[key]
 

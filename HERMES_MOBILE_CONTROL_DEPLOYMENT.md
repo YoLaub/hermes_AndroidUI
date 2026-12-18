@@ -46,10 +46,10 @@ volumes:
 
 ### Réglages de sécurité du relais (variables d'environnement)
 
-À ajouter **sur le seul service `mobile-relay`**, dans les variables d'environnement de Coolify. Le fichier
-`compose-hermes-openbao.yaml` du dépôt n'est pas modifié : rien n'oblige à redéployer les autres services
-(`gateway-john`, `gateway-mario`, `gateway-gaston`, WebUI…), et il faut comparer ce fichier à la pile réellement
-déployée avant de le réutiliser.
+À ajouter **sur le seul service `mobile-relay`**, dans les variables d'environnement de Coolify.
+`compose-production.yaml` est la copie du compose collé dans Coolify (synchronisée le 2026-12-18) : toute
+modification faite dans Coolify s'y reporte dans le même temps, et il ne contient que des renvois `${VARIABLE}`,
+jamais de valeur secrète.
 
 | Variable | Défaut | Rôle |
 |---|---|---|

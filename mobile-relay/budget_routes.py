@@ -5,17 +5,35 @@ The relay admin issues it; issuing a new one revokes the old. Failed attempts co
 blocking. Financial data and Mario's reviews are read only, except category configuration, a transaction's category or internal-transfer
 mark, confirmations and undo (actor `user`).
 """
+import html
 from typing import Annotated, Optional
 
+import bank_service
 import budget_tools
 import budget_views
+import httpx
+from bank_enable import BankApiError
+from bank_sync import LinkRefused
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 APP_ACTOR = "user"
 JsonObject = Annotated[dict, Body()]
 _STATUS = {"INVALID_ARGUMENTS": 400, "BUDGET_NOT_FOUND": 404, "BUDGET_VALIDATION_REQUIRED": 409,
-           "BUDGET_UNDO_REFUSED": 409}
+           "BUDGET_UNDO_REFUSED": 409, "BANK_LINK_EXPIRED": 409, "BANK_UNAVAILABLE": 502}
+
+
+def _bank_error(code: str, message: str, status: Optional[int] = None) -> JSONResponse:
+    return JSONResponse({"error_code": code, "message": message}, status_code=status or _STATUS[code])
+
+
+def _bank_page(title: str, text: str, status: int = 200) -> HTMLResponse:
+    body = (f"<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
+            f"content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title></head>"
+            f"<body style=\"font-family:sans-serif;padding:24px;max-width:480px;margin:auto\">"
+            f"<h1 style=\"font-size:22px\">{html.escape(title)}</h1><p>{html.escape(text)}</p>"
+            f"<p>Tu peux retourner dans l'app Budget.</p></body></html>")
+    return HTMLResponse(body, status_code=status)
 
 
 def _error(error: budget_tools.BudgetError) -> JSONResponse:
@@ -149,6 +167,66 @@ def router_for(client_ip, enforce_not_blocked, note_auth_failure, authenticate_a
     @router.post("/confirmations/{confirmation_id}")
     def confirm(request: Request, confirmation_id: str):
         return run(authorize(request), "budget_confirm", {"confirmation_id": confirmation_id})
+
+    # ── Bank sync (SPEC-bank-sync §5) ────────────────────────────────────────
+
+    def bank_call(action):
+        sync = bank_service.bank_sync()
+        if sync is None:
+            return _bank_error("BANK_UNAVAILABLE", "bank sync is not configured on the relay", 503)
+        try:
+            return action(sync)
+        except LinkRefused as error:
+            return _bank_error("INVALID_ARGUMENTS", str(error))
+        except LookupError as error:
+            return _bank_error("BUDGET_NOT_FOUND", str(error).strip("'\""))
+        except BankApiError as error:
+            return _bank_error("BANK_LINK_EXPIRED" if error.link_over else "BANK_UNAVAILABLE",
+                               f"the bank answered {error.code or error.status}")
+        except httpx.HTTPError:
+            return _bank_error("BANK_UNAVAILABLE", "the bank service did not answer")
+
+    @router.get("/bank/banks")
+    def bank_banks(request: Request):
+        authorize(request)
+        return bank_call(lambda sync: {"banks": [{"name": b["name"], "max_days": b["max_days"]}
+                                                 for b in sync.bank.aspsps("FR")]})
+
+    @router.post("/bank/links")
+    def bank_link(request: Request, body: JsonObject):
+        authorize(request)
+        aspsp = body.get("aspsp")
+        if set(body) != {"aspsp"} or not isinstance(aspsp, str) or not aspsp.strip():
+            return _bank_error("INVALID_ARGUMENTS", 'the body must be {"aspsp": "<bank name>"}')
+        return bank_call(lambda sync: {"auth_url": sync.start(aspsp.strip(), "FR")})
+
+    @router.get("/bank/links")
+    def bank_links(request: Request):
+        authorize(request)
+        return bank_call(lambda sync: {"links": sync.links()})
+
+    @router.delete("/bank/links/{link_id}")
+    def bank_unlink(request: Request, link_id: str):
+        authorize(request)
+        return bank_call(lambda sync: (sync.unlink(link_id), {"ok": True})[1])
+
+    @router.get("/bank/callback", response_class=HTMLResponse)
+    def bank_callback(state: str = "", code: str = "", error: str = ""):
+        """Where the bank sends the holder back (no token: the state, used once, ties it to a link request)."""
+        sync = bank_service.bank_sync()
+        if sync is None:
+            return _bank_page("Banque indisponible", "La liaison bancaire n'est pas configurée sur le relais.", 503)
+        if error or not code:
+            sync.store.take_bank_request(state)
+            return _bank_page("Liaison annulée", "La banque n'a pas donné son accord. Rien n'a été relié.", 400)
+        try:
+            linked = sync.finish(state, code)
+        except LinkRefused:
+            return _bank_page("Lien expiré", "Ce lien n'est plus valable. Recommence depuis l'app.", 400)
+        except (BankApiError, httpx.HTTPError):
+            return _bank_page("Banque indisponible", "La banque n'a pas répondu. Réessaie plus tard.", 502)
+        names = ", ".join(account["name"] for account in linked) or "aucun compte"
+        return _bank_page("Banque reliée", f"Comptes reliés : {names}. Les opérations arrivent à vérifier.")
 
     @router.post("/undo/{change_group_id}")
     def undo(request: Request, change_group_id: str):

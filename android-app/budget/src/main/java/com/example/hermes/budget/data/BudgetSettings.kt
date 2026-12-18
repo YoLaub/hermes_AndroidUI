@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.hermes.core.security.SecretCipher
 import com.example.hermes.core.security.SecretCodec
@@ -66,6 +67,13 @@ class BudgetSettings(private val context: Context, cipher: SecretCipher = keysto
 
     suspend fun notifiedReviewId(): String? = context.budgetStore.data.first()[NOTIFIED_REVIEW]
 
+    /** Bank notices already shown, as "<link id>:soon" or "<link id>:expired" (BankNotice). */
+    suspend fun announcedBankNotices(): Set<String> = context.budgetStore.data.first()[BANK_NOTICES] ?: emptySet()
+
+    suspend fun saveAnnouncedBankNotices(keys: Set<String>) {
+        context.budgetStore.edit { it[BANK_NOTICES] = keys }
+    }
+
     suspend fun saveNotifiedReviewId(id: String) {
         context.budgetStore.edit { it[NOTIFIED_REVIEW] = id }
     }
@@ -98,5 +106,6 @@ class BudgetSettings(private val context: Context, cipher: SecretCipher = keysto
         private val SESSION_ID = stringPreferencesKey("session_id")
         private val SEEN_REVIEW = stringPreferencesKey("seen_review_id")
         private val NOTIFIED_REVIEW = stringPreferencesKey("notified_review_id")
+        private val BANK_NOTICES = stringSetPreferencesKey("announced_bank_notices")
     }
 }

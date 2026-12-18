@@ -63,7 +63,10 @@ Behaviour changes to know:
    is empty, so `hermes-agent-src` still holds v0.15.1 (checked) and would shadow the new image:
 
    ```sh
-   docker volume rm u30pq0exm68ta2re4emuezws_hermes-agent-src
+   U=u30pq0exm68ta2re4emuezws
+   # A stopped container still holds the volume: remove the five (Coolify recreates them).
+   docker rm hermes-webui-$U gateway-john-$U gateway-gaston-$U gateway-mario-$U hermes-agent-$U
+   docker volume rm ${U}_hermes-agent-src
    ```
 
 5. **(go) Migrate the session databases** with the new image, stack still stopped. Without it the
@@ -88,6 +91,14 @@ Behaviour changes to know:
 7. **Check on the phone** (re-login if asked): a chat with John, `/stop`, an approval,
    **phone control** (a screenshot and one harmless tap), a Mario message on Telegram, a turn
    on a profile with agent-memory (John) and check the memory panel.
+
+## Done on 2026-12-15
+
+Switched at 22:10 UTC. Checked after the switch: John (chat, read-only CRM, agent-memory recall
+and events), Mario (budget MCP, read-only), phone control (by the owner). The dead Codex pool
+entry `openai-codex-oauth-2` (refresh token reused since September) was removed.
+`hermes-agent` logs `s6-svscan: unable to chdir to /run/hermes-service` in a loop because the
+compose removes `02-reconcile-profiles`; its gateway and cron scheduler run.
 
 ## Rollback
 

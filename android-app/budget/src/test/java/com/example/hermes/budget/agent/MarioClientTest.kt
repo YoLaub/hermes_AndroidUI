@@ -140,4 +140,22 @@ class MarioClientTest {
         assertEquals("/api/chat/cancel", fake.seen.single().first)
         assertEquals("", fake.seen.single().third)
     }
+
+    @Test
+    fun aSessionTheWebUiNoLongerServesIsGone() = runTest {
+        fake.replies += 404 to """{"error":"Session not found"}"""
+        assertTrue(runCatching { client.upload("old", "a.pdf", byteArrayOf(1), "application/pdf") }
+            .exceptionOrNull() is SessionGone)
+        fake.replies += 409 to "{}"
+        assertTrue(runCatching { client.history("old") }.exceptionOrNull() is SessionGone)
+        fake.replies += 404 to "{}"
+        assertTrue(runCatching { client.start("old", "salut") }.exceptionOrNull() is SessionGone)
+    }
+
+    @Test
+    fun otherFailuresAreNotAGoneSession() = runTest {
+        fake.replies += 500 to "{}"
+        val error = runCatching { client.upload("s", "a.pdf", byteArrayOf(1), "application/pdf") }.exceptionOrNull()
+        assertTrue(error != null && error !is SessionGone)
+    }
 }

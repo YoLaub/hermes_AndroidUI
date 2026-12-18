@@ -7,12 +7,15 @@ under one change_group_id, so the whole group can be undone. change_log is kept 
 import hashlib
 import json
 import os
+import re
 import secrets
-import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
+
+# One driver for the budget file, encrypted or not: SQLCipher reads and writes plain SQLite files when no key is given.
+import sqlcipher3 as sqlite3
 
 BUDGET_DB_PATH = os.environ.get("BUDGET_DB_PATH", "/data/budget.db")
 
@@ -61,6 +64,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     source_ref TEXT,
     status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'to_review')),
     review_hint TEXT,
+    external_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -130,6 +134,28 @@ CREATE TABLE IF NOT EXISTS review (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_review_created ON review (created_at);
+CREATE TABLE IF NOT EXISTS bank_link (
+    id TEXT PRIMARY KEY,
+    aspsp TEXT NOT NULL,
+    country TEXT NOT NULL,
+    identification_hash TEXT NOT NULL UNIQUE,
+    account_uid TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES account(id),
+    session_id TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired')),
+    last_fetch_at TEXT,
+    last_error TEXT,
+    balance_gap INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bank_link_request (
+    state TEXT PRIMARY KEY,
+    aspsp TEXT NOT NULL,
+    country TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token_hash TEXT NOT NULL,
@@ -181,8 +207,18 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
+IntegrityError = sqlite3.IntegrityError
+DatabaseError = sqlite3.DatabaseError
+_HEX_KEY = re.compile(r"[0-9a-f]{64}")
+
+
 class BudgetStore:
-    def __init__(self, path: str = BUDGET_DB_PATH, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+    def __init__(self, path: str = BUDGET_DB_PATH, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 *, key: Optional[str] = None):
+        """[key]: 64 hex characters (a raw 256-bit SQLCipher key); None keeps the file plain."""
+        if key is not None and not _HEX_KEY.fullmatch(key):
+            raise ValueError("the budget key must be 64 lowercase hex characters")
+        self._key = key
         self.path = path
         self._clock = clock
         directory = os.path.dirname(path)
@@ -195,6 +231,11 @@ class BudgetStore:
             for column in ("question", "rejected_at"):
                 if column not in pending_columns:
                     conn.execute(f"ALTER TABLE pending_confirmation ADD COLUMN {column} TEXT")
+            transaction_columns = {row["name"] for row in conn.execute("PRAGMA table_info(transactions)")}
+            if "external_id" not in transaction_columns:  # the bank's reference of a fetched line
+                conn.execute("ALTER TABLE transactions ADD COLUMN external_id TEXT")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_external "
+                         "ON transactions (account_id, external_id) WHERE external_id IS NOT NULL")
             category_columns = {row["name"] for row in conn.execute("PRAGMA table_info(category)")}
             if "parent_id" not in category_columns:
                 conn.execute("ALTER TABLE category ADD COLUMN parent_id TEXT REFERENCES category(id)")
@@ -204,6 +245,8 @@ class BudgetStore:
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
+        if self._key is not None:
+            conn.execute(f"PRAGMA key = \"x'{self._key}'\"")  # validated hex only, never user input
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
@@ -385,6 +428,55 @@ class BudgetStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM review WHERE id = ?", (review_id,)).fetchone()
         return self._decode_review(row) if row else None
+
+    # ── Bank links (SPEC-bank-sync): outside change_log, like reviews; session ids never leave the relay ─────
+
+    def add_bank_request(self, state: str, aspsp: str, country: str) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT INTO bank_link_request (state, aspsp, country, created_at) VALUES (?, ?, ?, ?)",
+                         (state, aspsp, country, self._now()))
+
+    def take_bank_request(self, state: str) -> Optional[dict]:
+        """The pending link request for [state], removed so it works once."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link_request WHERE state = ?", (state,)).fetchone()
+            conn.execute("DELETE FROM bank_link_request WHERE state = ?", (state,))
+        return dict(row) if row else None
+
+    def bank_links(self) -> list:
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM bank_link ORDER BY created_at, rowid")]
+
+    def bank_link_by_hash(self, identification_hash: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link WHERE identification_hash = ?",
+                               (identification_hash,)).fetchone()
+        return dict(row) if row else None
+
+    def save_bank_link(self, **fields) -> str:
+        """Inserts a link, or refreshes the one with the same identification_hash (a relink); returns its id."""
+        now = self._now()
+        existing = self.bank_link_by_hash(fields["identification_hash"])
+        if existing:
+            self.update_bank_link(existing["id"], **fields, status="active", last_error=None)
+            return existing["id"]
+        link_id = uuid.uuid4().hex
+        row = {**fields, "id": link_id, "created_at": now, "updated_at": now}
+        with self._connect() as conn:
+            self._insert_row(conn, "bank_link", row)
+        return link_id
+
+    def update_bank_link(self, link_id: str, **fields) -> None:
+        assignments = {**fields, "updated_at": self._now()}
+        with self._connect() as conn:
+            conn.execute(f"UPDATE bank_link SET {', '.join(f'{c} = ?' for c in assignments)} WHERE id = ?",
+                         (*assignments.values(), link_id))
+
+    def delete_bank_link(self, link_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM bank_link WHERE id = ?", (link_id,)).fetchone()
+            conn.execute("DELETE FROM bank_link WHERE id = ?", (link_id,))
+        return dict(row) if row else None
 
     @staticmethod
     def _decode_review(row: sqlite3.Row) -> dict:
