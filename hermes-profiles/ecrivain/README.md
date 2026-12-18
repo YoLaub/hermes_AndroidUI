@@ -5,7 +5,7 @@ sheet, and exports the validated sheet to his film-creation workflow. The export
 a draft (v0) inferred from one test file; the test series in it is not a reference and no
 series is preloaded. Source of truth for the
 files that would be deployed to `/home/hermeswebui/.hermes/profiles/ecrivain/` on the
-VPS. Not deployed yet.
+VPS. Deployed 2026-12-18 (clone of `architecte`, emptied `.env`, own `workspace`, skills under `skills/creative/`).
 
 ## Files
 
