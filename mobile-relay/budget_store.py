@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     source_ref TEXT,
     status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'to_review')),
     review_hint TEXT,
+    external_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -208,6 +209,11 @@ class BudgetStore:
             for column in ("question", "rejected_at"):
                 if column not in pending_columns:
                     conn.execute(f"ALTER TABLE pending_confirmation ADD COLUMN {column} TEXT")
+            transaction_columns = {row["name"] for row in conn.execute("PRAGMA table_info(transactions)")}
+            if "external_id" not in transaction_columns:  # the bank's reference of a fetched line
+                conn.execute("ALTER TABLE transactions ADD COLUMN external_id TEXT")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_external "
+                         "ON transactions (account_id, external_id) WHERE external_id IS NOT NULL")
             category_columns = {row["name"] for row in conn.execute("PRAGMA table_info(category)")}
             if "parent_id" not in category_columns:
                 conn.execute("ALTER TABLE category ADD COLUMN parent_id TEXT REFERENCES category(id)")

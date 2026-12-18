@@ -466,6 +466,39 @@ class BudgetTools:
         group = self.store.apply(author or self.actor, ops)
         return {**self._receipt(group, len(ops), summary), "skipped": skipped}
 
+    def import_bank_lines(self, account_id: str, aspsp: str, lines: list) -> dict:
+        """Fetched bank lines (SPEC-bank-sync §3): each enters once, as `to_review`, in one undoable group.
+
+        A line is skipped when its bank reference is already on the account, or when the account holds the same line
+        (date, amount, label) entered another way, e.g. from a statement. No validation step: every line waits for
+        the household's review anyway. Written by the relay, not through Mario's tools."""
+        self._require("account", account_id)
+        rows = self.store.rows("transactions", account_id=account_id)
+        known = {t["external_id"] for t in rows if t.get("external_id")}
+        present = Counter(_line_key(t) for t in rows if not t.get("external_id"))
+        new_lines = []
+        for bank_line in lines:
+            if bank_line["external_id"] in known:
+                continue
+            key = _line_key(bank_line)
+            if present[key]:
+                present[key] -= 1
+                continue
+            known.add(bank_line["external_id"])
+            new_lines.append(bank_line)
+        skipped = len(lines) - len(new_lines)
+        summary = f"{len(new_lines)} bank transactions from {aspsp}"
+        if skipped:
+            summary += f", {skipped} already present skipped"
+        if not new_lines:
+            return {"change_group_id": None, "rows": 0, "skipped": skipped, "summary": summary}
+        ops = [Op.insert("transactions", {"account_id": account_id, "date": b["date"], "amount": b["amount"],
+                                          "label": b["label"][:LABEL["max_length"]], "external_id": b["external_id"], "status": "to_review",
+                                          "source": "import", "source_ref": f"bank:{aspsp}"})
+               for b in new_lines]
+        group = self.store.apply(ACTOR, ops)
+        return {**self._receipt(group, len(ops), summary), "skipped": skipped}
+
     def _create_category(self, args: CreateCategory) -> dict:
         self._check_group(None, args.parent_id)
         return self._write_one(Op.insert("category", args.model_dump(exclude_none=True)),
