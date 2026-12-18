@@ -248,6 +248,13 @@ class ReviewItem(Args):
 ITEMS = {"default": [], "max_length": 10}
 
 
+class BankStatus(Args):
+    """Read the state of the bank links (SPEC-bank-sync): for each linked bank, its budget account, until when the
+    consent runs (valid_until), status (active or expired), last fetch time, last error (BANK_UNAVAILABLE or
+    BANK_LINK_EXPIRED) and balance_gap (bank balance minus the budget's, in cents). Read only: linking, unlinking and
+    fetching are done by the relay and the Budget app. Bank lines arrive as to_review with source_ref bank:<bank>."""
+
+
 class PublishReview(Args):
     """Publish the fortnightly review to the Budget app, which notifies the user. Write only your comments, short
     and in French: the relay adds the figures itself (balances at period_end, income, spending, lines to review,
@@ -295,6 +302,7 @@ MODELS: dict[str, type[Args]] = {
     "budget_query_transactions": QueryTransactions,
     "budget_get_forecast": GetForecast,
     "budget_publish_review": PublishReview,
+    "budget_bank_status": BankStatus,
 }
 
 # Tools that only the Budget app may run: the user's own validation of a frozen write.
@@ -347,6 +355,7 @@ class BudgetTools:
             "budget_query_transactions": self._query_transactions,
             "budget_get_forecast": self._get_forecast,
             "budget_publish_review": self._publish_review,
+            "budget_bank_status": self._bank_status,
         }
 
     def call(self, profile: str, name: str, arguments: dict) -> dict:
@@ -633,6 +642,10 @@ class BudgetTools:
         return receipt
 
     # ── Review ───────────────────────────────────────────────────────────────
+
+    def _bank_status(self, args: BankStatus) -> dict:
+        fields = ("id", "aspsp", "account_id", "valid_until", "status", "last_fetch_at", "last_error", "balance_gap")
+        return {"links": [{f: link[f] for f in fields} for link in self.store.bank_links()]}
 
     def _publish_review(self, args: PublishReview) -> dict:
         if args.period_end > self.store.today():

@@ -68,7 +68,8 @@ statements. Statements stay accepted as a fallback (bank not covered, link expir
 - Fetch: 07:00 and 19:00 Europe/Paris, from 5 days before the last bank line. Errors: `BANK_LINK_EXPIRED` 409 (link
   marked `expired`, no more fetches until relinked), `BANK_UNAVAILABLE` 502 (503 when not configured),
   `INVALID_ARGUMENTS` 400 (unknown bank, bad body), `BUDGET_NOT_FOUND` 404 (unknown link).
-- Mario: read-only tool `budget_bank_status` — not built yet.
+- Mario: read-only tool `budget_bank_status` (no argument) → the same `links` as the app sees. He cannot link,
+  unlink or fetch.
 
 ## 6. Open points
 

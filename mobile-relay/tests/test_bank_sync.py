@@ -184,3 +184,18 @@ def test_unlink_closes_the_bank_session_and_keeps_the_lines(sync, bank, tools):
 def test_unlink_an_unknown_link(sync):
     with pytest.raises(LookupError):
         sync.unlink("nope")
+
+
+def test_mario_reads_the_bank_status_without_secrets(sync, bank, tools):
+    link(sync, bank)
+    status = tools.call("mario", "budget_bank_status", {})
+    assert [s["aspsp"] for s in status["links"]] == ["BoursoBank"]
+    assert "sess-1" not in str(status) and "account_uid" not in str(status)
+    assert status["links"][0]["status"] == "active"
+
+
+def test_mario_cannot_pass_arguments_to_the_bank_status(tools):
+    from budget_tools import BudgetError
+    with pytest.raises(BudgetError) as caught:
+        tools.call("mario", "budget_bank_status", {"link": "x"})
+    assert caught.value.code == "INVALID_ARGUMENTS"

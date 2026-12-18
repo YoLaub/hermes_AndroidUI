@@ -16,7 +16,6 @@ FIRST_FETCH_DAYS = 90
 OVERLAP_DAYS = 5
 STATE_MINUTES = 30
 MAX_CONSENT_DAYS = 180
-PUBLIC_FIELDS = ("id", "aspsp", "account_id", "valid_until", "status", "last_fetch_at", "last_error", "balance_gap")
 
 
 class LinkRefused(Exception):
@@ -77,7 +76,7 @@ class BankSync:
         return {"links": len(active), "added": added, "failed": failed}
 
     def links(self) -> list:
-        return [{field: link[field] for field in PUBLIC_FIELDS} for link in self.store.bank_links()]
+        return self.tools.call("mario", "budget_bank_status", {})["links"]
 
     def unlink(self, link_id: str) -> None:
         link = self.store.delete_bank_link(link_id)
