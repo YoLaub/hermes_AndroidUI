@@ -1,0 +1,78 @@
+# Bank sync — framing (draft, 2026-12-18)
+
+Status: **framing**, not yet agreed as a contract. Once agreed, the relay routes and error codes move into
+`SPEC-budget-hermes.md` (§5, §6) and this file keeps only the rationale.
+
+## 1. Goal
+
+The relay fetches the household's bank transactions by itself, twice a day, instead of Mario reading PDF
+statements. Statements stay accepted as a fallback (bank not covered, link expired).
+
+## 2. Decisions taken (2026-12-18)
+
+| Topic | Decision |
+|---|---|
+| Provider | Enable Banking, "restricted production" mode: free for a private individual reading accounts they linked themselves, no commercial use ([terms](https://enablebanking.com/terms)). GoCardless Bank Account Data is closed to new signups since July 2025; Powens and Bridge are B2B contracts. |
+| Banks, first | Crédit Mutuel de Bretagne (Arkéa, listed by Enable Banking) and BoursoBank (**coverage not confirmed**: first thing to check, with `GET /aspsps?country=FR`). |
+| Account | Joint account: one of the two holders gives the consent at the bank. Both own it, so it stays within "own accounts". |
+| What arrives | Every fetched transaction enters the budget with status `to_review`. Mario proposes categories, the household validates. Mario prepares, never executes. |
+| Frequency | Twice a day (07:00 and 19:00 Europe/Paris), under the PSD2 limit of about 4 unattended reads per day per account. |
+
+## 3. How it works
+
+1. **Link.** In the app, Settings → "Relier une banque" → pick the bank. The relay asks Enable Banking for an
+   authorisation URL (`POST /auth`, `valid_until` = today + 180 days, redirect to the relay), the app opens it in
+   the browser, the holder approves in the bank's app, the bank redirects to the relay callback, the relay opens
+   the session (`POST /sessions`) and keeps the session id and account uids. The app shows "Relié jusqu'au …".
+2. **Fetch.** A relay job, twice a day, per linked account: `GET /accounts/{uid}/transactions?date_from=<last
+   booked date − 5 days>`, following `continuation_key`. Only booked transactions (`BOOK`) are kept; pending ones
+   are skipped until booked.
+3. **No duplicates.** Each transaction keeps the bank's reference (`entry_reference`, else `transaction_id`) in a
+   new `external_id` column, unique per account. Without a reference, a hash of (date, amount, label) stands in.
+   The 5-day overlap in step 2 is safe because of this.
+4. **Balance check.** At link time the bank balance becomes the account's opening balance (if the account is
+   new). At each fetch the relay compares the bank balance with the computed one; a gap shows in the review
+   figures (`balance_gap`), Mario explains it.
+5. **Expiry.** The consent ends after 180 days. The app's background check (the review worker) also reads the
+   link's `valid_until` and notifies 14 days before, then on expiry. Re-linking is step 1 again.
+6. **Unlink.** Settings → "Délier": the relay closes the session (`DELETE /sessions/{id}`) and forgets it. Past
+   transactions stay.
+
+## 4. Security
+
+- **The application's private key** (Enable Banking signs every API call with a JWT made from it) lives in one
+  file on the relay data volume, `/data/secrets/enablebanking.pem`, mode 600, readable by the relay only. Never
+  in the Coolify stack variables (they are read by every container), never in git, never logged. Its presence is
+  checked without printing it. Installing it on the VPS is a manual step with the owner's OK.
+- **Session ids** are bearer secrets for reading the accounts: stored in `budget.db`, never logged, never sent to
+  the app or to Mario (the app sees bank name, account label, `valid_until`, last fetch).
+- **Read only.** Account information only; payment initiation is out of scope.
+- **Data at rest is still clear text** (budget.db, plain disk). Automatic fetching makes `budget.db` a complete
+  history of the joint account, so encryption at rest should be decided before or with this work.
+
+## 5. Relay surface (proposal)
+
+- Table `bank_link (id, aspsp, account_id → account, bank_account_uid, session_id, valid_until, last_fetch_at,
+  last_error)`; column `transactions.external_id` + unique index `(account_id, external_id)`.
+- `POST /api/budget/bank/links` `{aspsp}` → `{auth_url}`; `GET /api/budget/bank/callback` (bank redirect, plain
+  HTML answer "c'est relié, retourne dans l'app"); `GET /api/budget/bank/links`; `DELETE /api/budget/bank/links/{id}`.
+- Mario: read-only tool `budget_bank_status` (links, last fetch, expiry, last error) so he can tell when the data is
+  stale. He cannot link, unlink or trigger a fetch.
+- Error codes: the spec allows no new code without agreement. Likely needed: `BANK_LINK_EXPIRED`,
+  `BANK_UNAVAILABLE` — **to decide**.
+
+## 6. Open points
+
+1. BoursoBank coverage on Enable Banking (blocking for that bank only).
+2. Encryption at rest of `budget.db` (see §4).
+3. New error codes (see §5).
+4. Who links: the account is joint; the holder who links is the one who must re-approve every 180 days.
+
+## 7. Order of work
+
+1. Create the Enable Banking application (owner, in their control panel), download the key, install it on the VPS
+   (with OK), list the FR banks to confirm CMB and BoursoBank.
+2. Relay: Enable Banking client (JWT signing, auth, sessions, transactions) tested against recorded answers.
+3. Relay: `external_id` + dedup import, then the fetch job, then the link routes and callback.
+4. App: Settings → link / unlink / status; expiry notice in the background check.
+5. Mario: `budget_bank_status`, skill update (statements become the fallback).
