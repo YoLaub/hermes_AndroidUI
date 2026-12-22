@@ -132,3 +132,38 @@ async def test_recovery_never_accepts_wrong_run_or_changed_prefix(mismatch):
         async for _ in chat.turn('john','sid','message'): pass
     assert paths.count('/api/chat/start')==1
     assert '/api/chat/cancel' not in paths
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("path", "stage"), [
+    ("/api/auth/login", "login"), ("/api/session/new", "session"),
+    ("/api/upload", "upload"), ("/api/chat/start", "start"),
+    ("/api/chat/stream", "stream"),
+])
+async def test_failure_logs_stage_and_status_only(caplog, path, stage):
+    def handle(request):
+        if request.url.path == path:
+            return httpx.Response(403, text="private response")
+        if request.url.path == "/api/session/new":
+            return httpx.Response(200, json={"session": {"session_id": "private-session"}})
+        if request.url.path == "/api/chat/start":
+            return httpx.Response(200, json={"session_id": "private-session", "stream_id": "private-stream"})
+        return httpx.Response(200, json={})
+
+    chat = HermesChat("https://hermes.test", "private-password", transport=httpx.MockTransport(handle))
+    with pytest.raises(ChatUnavailable):
+        async for _ in chat.turn("john", None, "private-message", observation=b"image" if stage == "upload" else None):
+            pass
+    assert caplog.messages == [f"AETHER chat failure stage={stage} cause=http_status status=403"]
+
+
+@pytest.mark.asyncio
+async def test_connect_timeout_omits_exception_text(caplog):
+    def handle(request):
+        raise httpx.ConnectTimeout("private connection details")
+
+    chat = HermesChat("https://hermes.test", "private-password", transport=httpx.MockTransport(handle))
+    with pytest.raises(ChatUnavailable):
+        async for _ in chat.turn("john", None, "private-message"):
+            pass
+    assert caplog.messages == ["AETHER chat failure stage=login cause=timeout"]

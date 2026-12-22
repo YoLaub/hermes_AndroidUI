@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+import logging
 import re
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class ChatUnavailable(Exception):
@@ -67,6 +70,7 @@ async def follow_events(http, stream_id, session_id, authorized):
     async def stream():
         async with http.stream("GET", "/api/chat/stream", params={"stream_id": stream_id}) as response:
             if response.status_code != 200:
+                response.raise_for_status()
                 raise ChatUnavailable("Hermes stream unavailable")
             async for name, data in events(response):
                 if not authorized():
@@ -92,11 +96,12 @@ async def follow_events(http, stream_id, session_id, authorized):
                     if len(raw) > 65536:
                         raise ChatUnavailable("Runtime status too large")
             if response.status_code in (401, 403):
-                raise ChatUnavailable("Hermes authorization unavailable")
+                response.raise_for_status()
             if response.status_code >= 500:
                 await asyncio.sleep(2)
                 continue
             if response.status_code != 200:
+                response.raise_for_status()
                 raise ChatUnavailable("Hermes status unavailable")
             state = json.loads(raw)
             if state.get("stream_id") != stream_id or type(state.get("active")) is not bool:
@@ -162,6 +167,7 @@ class HermesChat:
                     options = {"json": body}
                 async with http.stream("POST", path, **options) as response:
                     if response.status_code != 200:
+                        response.raise_for_status()
                         raise ChatUnavailable("Hermes request failed")
                     raw = bytearray()
                     async for chunk in response.aiter_bytes(chunk_size=4096):
@@ -173,8 +179,10 @@ class HermesChat:
                         raise ChatUnavailable("Invalid Hermes response")
                     return result
 
+            stage = "login"
             try:
                 await post("/api/auth/login", {"password": self._password})
+                stage = "session"
                 if session_id is None:
                     created = await post("/api/session/new", {"profile": profile})
                     session_id = identifier(created["session"]["session_id"])
@@ -187,6 +195,7 @@ class HermesChat:
                     # Session and path originate on the server, never from the device.
                     from uuid import uuid4
 
+                    stage = "upload"
                     attachment = await post(
                         "/api/upload",
                         data={"session_id": session_id},
@@ -207,6 +216,7 @@ class HermesChat:
                     ]
                 if not authorized():
                     raise ChatUnavailable("Credential revoked")
+                stage = "start"
                 started = await post("/api/chat/start", payload)
                 if started.get("session_id") != session_id:
                     raise ChatUnavailable("Session mismatch")
@@ -247,6 +257,7 @@ class HermesChat:
                             await asyncio.sleep(1.5)
 
                     monitor = asyncio.create_task(watch())
+                stage = "stream"
                 delivered = ""
                 replay_position = None
                 async for name, data in follow_events(http, stream_id, session_id, authorized):
@@ -287,7 +298,21 @@ class HermesChat:
             except asyncio.CancelledError:
                 cancel_requested = True
                 raise
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, httpx.HTTPStatusError):
+                    logger.warning("AETHER chat failure stage=%s cause=http_status status=%d", stage, exc.response.status_code)
+                else:
+                    if isinstance(exc, httpx.TimeoutException):
+                        cause = "timeout"
+                    elif isinstance(exc, httpx.TransportError):
+                        cause = "transport"
+                    elif isinstance(exc, ChatUnavailable):
+                        # Adapter errors are fixed strings raised locally. Never log exception
+                        # text: transports and parsers may include private URLs or content.
+                        cause = "incomplete_turn" if exc.args == ("Hermes turn incomplete",) else "protocol"
+                    else:
+                        cause = "invalid_response"
+                    logger.warning("AETHER chat failure stage=%s cause=%s", stage, cause)
                 raise ChatUnavailable("Hermes conversation unavailable") from None
             finally:
                 if monitor:
