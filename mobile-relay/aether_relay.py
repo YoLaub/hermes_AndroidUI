@@ -203,8 +203,9 @@ class AetherRelay:
                 future.set_result(self.error(cid, "execution_failed"))
                 return
             if isinstance(args, DesktopOpen):
-                if payload.get("outcome") == "opened" and payload.get("avatar") is None:
-                    future.set_result({"command_id": cid, "status": "completed", "outcome": "opened"})
+                expected = "verified_5" if args.action == "calculator_test" else "opened"
+                if payload.get("outcome") == expected and payload.get("avatar") is None:
+                    future.set_result({"command_id": cid, "status": "completed", "outcome": expected})
                 else:
                     future.set_result(self.error(cid, "execution_failed"))
                 return

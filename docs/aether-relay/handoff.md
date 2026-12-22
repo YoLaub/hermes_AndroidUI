@@ -295,3 +295,13 @@ while streaming and forwards one decision for its explicit approval ID. Deploy
 both mobile-relay and custom WebUI. The dedicated WebUI response route checks the
 queue head and does not add a session allowlist entry. Clarification prompts
 retain their existing behavior. In-flight approvals do not survive a relay restart.
+
+### Test de pilotage de Calculatrice sur macOS
+
+À la demande de l’utilisateur, John appelle `aether_desktop_open` avec le
+`device_id` du Mac appairé, `action: calculator_test` et `target: calculator`.
+Le client efface le calcul courant, presse 2, +, 3 et = via Accessibilité et
+relit l’affichage. Seul le résultat `verified_5` confirme le test. Le chemin
+desktop existant conserve le contrôle du propriétaire et le délai d’expiration.
+Un ancien client peut refuser cette action. Mettre à jour AETHER et le relais,
+puis vérifier en mode standard sur un Mac ayant autorisé Accessibilité.
