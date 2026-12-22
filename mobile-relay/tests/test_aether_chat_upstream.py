@@ -167,3 +167,26 @@ async def test_connect_timeout_omits_exception_text(caplog):
         async for _ in chat.turn("john", None, "private-message"):
             pass
     assert caplog.messages == ["AETHER chat failure stage=login cause=timeout"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [None, "sid"])
+async def test_profile_scopes_new_resumed_and_stream_requests(existing):
+    def handle(request):
+        path = request.url.path
+        if path == "/api/auth/login":
+            return httpx.Response(200, json={}, headers={"set-cookie": "hermes_session=login; Path=/"})
+        assert "hermes_session=login" in request.headers["cookie"]
+        if path == "/api/session/new":
+            assert request.headers.get("X-Hermes-Profile") == "john"
+            return httpx.Response(200, json={"session": {"session_id": "sid"}})
+        if request.headers.get("X-Hermes-Profile", "default") != "john":
+            return httpx.Response(409, json={"code": "session_profile_mismatch"})
+        if path == "/api/chat/start":
+            return httpx.Response(200, json={"session_id": "sid", "stream_id": "run"})
+        assert path == "/api/chat/stream"
+        return httpx.Response(200, text="event: done\ndata: {}\n\n")
+
+    chat = HermesChat("https://hermes.test", "secret", transport=httpx.MockTransport(handle))
+    events = [event async for event in chat.turn("john", existing, "test")]
+    assert events[-1] == ("completed", "")

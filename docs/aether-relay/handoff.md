@@ -317,3 +317,13 @@ cancel donne cause=incomplete_turn. Aucun message, identifiant de session,
 corps HTTP ou jeton ne figure dans cette ligne. Les diagnostics sont produits
 sur les nouveaux essais après déploiement. Un redémarrage brutal peut aussi
 laisser un tour incertain sans avoir produit d’erreur amont.
+
+### Profil du chat AETHER après la mise à jour WebUI
+
+Le client HTTP de chaque tour envoie X-Hermes-Profile avec le profil de
+l’appairage, y compris pour le suivi du flux et la reprise de session.
+Le corps JSON de chat/start seul ne sélectionne pas le contexte HTTP.
+La WebUI conserve ses contrôles de propriété et ignore cet en-tête en mode
+profils isolés. Le relais conserve le cookie de connexion émis par Hermes.
+Pour la recette, demander le test Calculatrice dans AETHER après déploiement.
+Un 409 n’identifie pas à lui seul un conflit de profil.

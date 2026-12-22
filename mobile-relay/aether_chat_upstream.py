@@ -159,7 +159,8 @@ class HermesChat:
         cancel_requested = False
         total = 0
         async with httpx.AsyncClient(
-            base_url=self.origin, transport=self.transport, trust_env=False, follow_redirects=False, timeout=30
+            base_url=self.origin, transport=self.transport, trust_env=False, follow_redirects=False, timeout=30,
+            headers={"X-Hermes-Profile": profile},
         ) as http:
 
             async def post(path, body=None, **options):
