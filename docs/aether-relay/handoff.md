@@ -305,3 +305,15 @@ relit l’affichage. Seul le résultat `verified_5` confirme le test. Le chemin
 desktop existant conserve le contrôle du propriétaire et le délai d’expiration.
 Un ancien client peut refuser cette action. Mettre à jour AETHER et le relais,
 puis vérifier en mode standard sur un Mac ayant autorisé Accessibilité.
+
+### Diagnostic d’un tour AETHER « résultat incertain »
+
+Dans les logs Coolify de mobile-relay, rechercher `AETHER chat failure` à
+l’heure de l’essai. Les GET /turn en 200 confirment uniquement la lecture du
+statut. Le champ stage localise l’échec du dialogue avec Hermes : login,
+session, upload, start ou stream (suivi et relecture compris). Pour un rejet
+HTTP, status contient le code reçu. Un événement terminal error, apperror ou
+cancel donne cause=incomplete_turn. Aucun message, identifiant de session,
+corps HTTP ou jeton ne figure dans cette ligne. Les diagnostics sont produits
+sur les nouveaux essais après déploiement. Un redémarrage brutal peut aussi
+laisser un tour incertain sans avoir produit d’erreur amont.
