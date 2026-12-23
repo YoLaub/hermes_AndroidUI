@@ -352,3 +352,12 @@ selected confirme la sélection. ambiguous demande une précision et not_open
 indique qu’aucune correspondance ouverte n’a été trouvée. Ces deux résultats
 ne déclenchent aucune sélection. L’action ne crée pas de session et n’envoie
 aucune instruction à Claude. Mettre à jour le client Mac et le relais.
+
+### Résultats desktop via la WebSocket
+
+La route /ws/aether accepte les valeurs outcome du modèle Result. AetherRelay.result
+vérifie ensuite que la valeur correspond à la commande en attente. Le test
+test_desktop_mcp_websocket_roundtrip couvre la réponse MCP et un heartbeat
+après chaque résultat. Pour tdah fermé, herdr_select renvoie not_open ; après
+ouverture dans Herdr, selected confirme la sélection du terminal Claude.
+La recherche d’une session archivée et sa reprise restent des opérations distinctes.

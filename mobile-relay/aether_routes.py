@@ -175,7 +175,7 @@ def router_for(relay, client_ip, enforce_not_blocked, note_auth_failure):
                     result = Result.model_validate(message.payload)
                     if (
                         message.type == "command.completed"
-                        and result.outcome != "opened"
+                        and result.outcome is None
                         and result.image is None
                         and result.mail_result is None
                         and (result.avatar is None or result.avatar.moving)

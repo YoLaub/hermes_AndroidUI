@@ -36,7 +36,15 @@ from aether_protocol import envelope
 from test_aether_routes import client, hello, mcp, pair  # noqa: F401
 
 
-def test_desktop_mcp_websocket_roundtrip(client):  # noqa: F811
+@pytest.mark.parametrize("action,target,outcome", [
+    ("youtube_search", "jazz piano", "opened"),
+    ("herdr_select", "tdah", "not_open"),
+    ("herdr_select", "tdah", "selected"),
+    ("herdr_select", "tdah", "ambiguous"),
+    ("calculator_test", "calculator", "verified_5"),
+    ("spotify_play", "Around the World | Daft Punk", "playing"),
+])
+def test_desktop_mcp_websocket_roundtrip(client, action, target, outcome):  # noqa: F811
     token = pair(client, "aether")
     with client.websocket_connect(
         "/ws/aether",
@@ -55,14 +63,16 @@ def test_desktop_mcp_websocket_roundtrip(client):  # noqa: F811
                 mcp,
                 client,
                 "aether_desktop_open",
-                {"device_id": "aether", "action": "youtube_search", "target": "jazz piano"},
+                {"device_id": "aether", "action": action, "target": target},
             )
             command = ws.receive_json()
             assert command["type"] == "command.desktop_open"
             cid = command["payload"]["command_id"]
-            ws.send_json(envelope("command.completed", {"command_id": cid, "outcome": "opened"}))
+            ws.send_json(envelope("command.completed", {"command_id": cid, "outcome": outcome}))
             result = json.loads(task.result(timeout=3)["content"][0]["text"])
-            assert result["outcome"] == "opened"
+            assert result["outcome"] == outcome
+            ws.send_json(envelope("heartbeat", {}))
+            assert ws.receive_json()["type"] == "heartbeat"
 
 
 @pytest.mark.parametrize("outcome, accepted", [("opened", False), ("verified_5", True)])
