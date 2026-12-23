@@ -204,7 +204,10 @@ class AetherRelay:
                 return
             if isinstance(args, DesktopOpen):
                 expected = {"calculator_test": "verified_5", "spotify_play": "playing"}.get(args.action, "opened")
-                allowed = {"selected", "ambiguous", "not_open"} if args.action == "herdr_select" else {expected}
+                allowed = {
+                    "herdr_select": {"selected", "ambiguous", "not_open"},
+                    "herdr_open": {"selected", "ambiguous", "project_missing"},
+                }.get(args.action, {expected})
                 if payload.get("outcome") in allowed and payload.get("avatar") is None:
                     future.set_result({"command_id": cid, "status": "completed", "outcome": payload["outcome"]})
                 else:
