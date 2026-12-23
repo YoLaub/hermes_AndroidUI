@@ -45,6 +45,15 @@ priorité, ne sacrifier aucun des deux sans le dire.
 
 BRAIN: ~/brain/hermes-android
 
+## Règles projet
+
+Au début d'une tâche, lire `$BRAIN/MANIFEST.md` et charger uniquement les fichiers dont
+les mots-clés matchent la stack, les chemins touchés ou le type de tâche.
+
+- Match exact sur mots-clés, pas d'interprétation large.
+- Ne jamais charger `rules/` en entier ni `bag.ndjson`.
+- Règle chargée inapplicable : le signaler, ne pas la contourner silencieusement.
+
 ## Journal d'erreurs
 
 Quand un bug non trivial est résolu, append une ligne à `$BRAIN/bag.ndjson` :
