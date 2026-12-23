@@ -69,6 +69,9 @@ def test_desktop_mcp_websocket_roundtrip(client):  # noqa: F811
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action,target,expected", [
     ("calculator_test", "calculator", "verified_5"),
+    ("herdr_select", "tdah", "selected"),
+    ("herdr_select", "tdah", "ambiguous"),
+    ("herdr_select", "tdah", "not_open"),
     ("spotify_play", "Around the World | Daft Punk", "playing"),
 ])
 async def test_desktop_requires_verified_result(outcome, accepted, action, target, expected):
