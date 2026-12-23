@@ -340,3 +340,15 @@ une demande de connexion ou une expiration ne confirment pas la lecture.
 Recette avec Chrome connecté à Spotify en français ou anglais : demander à John
 de jouer Around the World de Daft Punk. spotify_search reste disponible pour
 une recherche sans lecture.
+
+### Sélection d’une session Claude ouverte dans Herdr
+
+John appelle aether_desktop_open avec action herdr_select, le device_id
+appairé et le nom demandé en target, par exemple tdah. Le client interroge
+la fenêtre Herdr.app (ls), active un terminal Claude Code local correspondant
+exactement au projet, au nom d’onglet, à l’agent ou à l’identifiant du terminal,
+puis vérifie l’espace, l’onglet, le panneau et l’agent dans status.
+selected confirme la sélection. ambiguous demande une précision et not_open
+indique qu’aucune correspondance ouverte n’a été trouvée. Ces deux résultats
+ne déclenchent aucune sélection. L’action ne crée pas de session et n’envoie
+aucune instruction à Claude. Mettre à jour le client Mac et le relais.
