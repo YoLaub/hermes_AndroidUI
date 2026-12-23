@@ -67,7 +67,11 @@ def test_desktop_mcp_websocket_roundtrip(client):  # noqa: F811
 
 @pytest.mark.parametrize("outcome, accepted", [("opened", False), ("verified_5", True)])
 @pytest.mark.asyncio
-async def test_calculator_requires_verified_display(outcome, accepted):
+@pytest.mark.parametrize("action,target,expected", [
+    ("calculator_test", "calculator", "verified_5"),
+    ("spotify_play", "Around the World | Daft Punk", "playing"),
+])
+async def test_desktop_requires_verified_result(outcome, accepted, action, target, expected):
     relay = AetherRelay()
     sent = asyncio.Queue()
 
@@ -76,13 +80,13 @@ async def test_calculator_requires_verified_display(outcome, accepted):
 
     connection = await relay.connect("mac", Socket(), profile="john")
     connection.can_open = True
-    args = {"device_id": "mac", "action": "calculator_test", "target": "calculator"}
+    args = {"device_id": "mac", "action": action, "target": target}
     task = asyncio.create_task(relay.open_desktop("john", args))
     command = await asyncio.wait_for(sent.get(), 1)
     relay.result(connection, "command.completed", {
-        "command_id": command["payload"]["command_id"], "outcome": outcome,
+        "command_id": command["payload"]["command_id"], "outcome": expected if accepted else outcome,
     })
     result = await task
-    assert (result.get("outcome") == "verified_5") is accepted
+    assert (result.get("outcome") == expected) is accepted
     if not accepted:
         assert result["error"]["code"] == "execution_failed"

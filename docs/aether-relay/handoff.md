@@ -327,3 +327,16 @@ La WebUI conserve ses contrôles de propriété et ignore cet en-tête en mode
 profils isolés. Le relais conserve le cookie de connexion émis par Hermes.
 Pour la recette, demander le test Calculatrice dans AETHER après déploiement.
 Un 409 n’identifie pas à lui seul un conflit de profil.
+
+### Lecture Spotify Web dans Chrome sur Mac
+
+Sur demande explicite, appeler aether_desktop_open avec le device_id appairé,
+action spotify_play, target « titre | artiste » et ttl_seconds 30. AETHER ouvre
+la recherche de titres dans Chrome et repère les liens titre/artiste d’une même
+ligne via Accessibilité. Il presse son bouton de lecture une seule fois.
+Seul playing confirme que la barre du lecteur présente le titre, l’artiste
+et la commande Pause. opened reste réservé aux ouvertures. Un refus, une pub,
+une demande de connexion ou une expiration ne confirment pas la lecture.
+Recette avec Chrome connecté à Spotify en français ou anglais : demander à John
+de jouer Around the World de Daft Punk. spotify_search reste disponible pour
+une recherche sans lecture.
