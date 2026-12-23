@@ -28,7 +28,7 @@ class Gesture(StrictModel):
 
 class DesktopOpen(StrictModel):
     device_id: str = Field(min_length=1, max_length=128)
-    action: Literal["app", "url", "youtube_search", "spotify_search", "spotify_play", "calculator_test", "herdr_select"]
+    action: Literal["app", "url", "youtube_search", "spotify_search", "spotify_play", "calculator_test", "herdr_select", "herdr_open"]
     target: str = Field(min_length=1, max_length=2048)
     ttl_seconds: int = Field(default=15, ge=1, le=30)
 
@@ -70,7 +70,7 @@ class Result(StrictModel):
     avatar: Avatar | None = None
     image: ScreenImage | None = None
     mail_result: str | None = Field(default=None, max_length=12000, repr=False)
-    outcome: Literal["opened", "verified_5", "playing", "selected", "ambiguous", "not_open"] | None = None
+    outcome: Literal["opened", "verified_5", "playing", "selected", "ambiguous", "not_open", "project_missing"] | None = None
     code: (
         Literal[
             "invalid_payload",
@@ -137,7 +137,7 @@ TOOLS = [
     },
     {
         "name": "aether_desktop_open",
-        "description": "On explicit user request, open an approved macOS application or YouTube/Spotify content on an owned AETHER device. action app targets: safari, chrome, firefox, spotify, music, notes, calendar, calculator, maps. action url accepts HTTPS YouTube watch/video links or open.spotify.com track/album/artist/playlist links (no tracking query). youtube_search and spotify_search open search results, not a chosen result. For requested music playback, use spotify_play in Chrome with target exactly TITLE | ARTIST and ttl_seconds 30. Only playing confirms the matched track in the Spotify player. herdr_select focuses an open local Claude Code terminal in Herdr by exact project, tab, agent name or terminal ID. Only selected confirms focus. For ambiguous ask for a unique name or terminal ID. For not_open tell the user no matching open session was found. Never creates a session or sends a prompt. calculator_test with target calculator clears the current entry and performs 2 + 3 in Calculator. Only verified_5 confirms the displayed result. For ordinary launches completion means OS accepted opening, never proves page load or playback. No shell, arbitrary paths, automatic retries or unsolicited launches.",
+        "description": "On explicit user request, open an approved macOS application or YouTube/Spotify content on an owned AETHER device. action app targets: safari, chrome, firefox, spotify, music, notes, calendar, calculator, maps. action url accepts HTTPS YouTube watch/video links or open.spotify.com track/album/artist/playlist links (no tracking query). youtube_search and spotify_search open search results, not a chosen result. For requested music playback, use spotify_play in Chrome with target exactly TITLE | ARTIST and ttl_seconds 30. Only playing confirms the matched track in the Spotify player. herdr_select focuses an open local Claude Code terminal in Herdr by exact project, tab, agent name or terminal ID. Only selected confirms focus. For ambiguous ask for a unique name or terminal ID. For not_open tell the user no matching open session was found. Never creates a session or sends a prompt. herdr_open opens a Claude session for the exact local project folder name under ~/Developer; use ttl_seconds 30. It focuses an existing session, resumes the sole saved session or starts Claude if none exists. selected confirms focus; ambiguous means multiple candidates; project_missing means the folder was not found. calculator_test with target calculator clears the current entry and performs 2 + 3 in Calculator. Only verified_5 confirms the displayed result. For ordinary launches completion means OS accepted opening, never proves page load or playback. No shell, arbitrary paths, automatic retries or unsolicited launches.",
         "inputSchema": DesktopOpen.model_json_schema(),
     },
     {
