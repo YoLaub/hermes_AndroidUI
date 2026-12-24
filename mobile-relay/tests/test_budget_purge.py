@@ -1,15 +1,18 @@
 """The relay purges the budget change log past 90 days (SPEC-budget-hermes §4) with its other records:
 at startup and on every purge tick."""
 import json
-import sqlite3
 import time
 
 import budget_tools
 import database
 import pytest
 import server
+import sqlcipher3 as sqlite3
 from budget_store import Op
 from fastapi.testclient import TestClient
+
+# sqlcipher3 like the relay, never the standard sqlite3: with two SQLite libraries on one file in one process, closing
+# one drops the other's file locks, and the purge running meanwhile corrupts the file (sqlite.org/howtocorrupt.html).
 
 
 @pytest.fixture
