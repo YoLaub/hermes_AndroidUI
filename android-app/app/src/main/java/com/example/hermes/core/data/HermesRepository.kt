@@ -382,6 +382,21 @@ class HermesRepository(
 
     suspend fun getCrons(): Result<CronsResponse> = apiClient.getCrons(getBaseUrl())
 
+    /** Every agent's jobs, read in the background without touching the current profile. */
+    suspend fun getAllCrons(): Result<CronsResponse> =
+        apiClient.getCrons(getBaseUrl(), allProfiles = true, profile = preferences.activeProfile.first())
+
+    /** Every agent's conversations, read in the background without touching the current profile. */
+    suspend fun getAllSessions(): Result<SessionsResponse> =
+        apiClient.getSessions(getBaseUrl(), allProfiles = true, profile = preferences.activeProfile.first())
+
+    suspend fun getCronOutput(jobId: String, ownerProfile: String): Result<CronOutputResponse> =
+        apiClient.getCronOutput(getBaseUrl(), jobId, ownerProfile)
+
+    suspend fun getPendingApproval(sessionId: String): Result<ApprovalPayload?> = apiClient.getPendingApproval(getBaseUrl(), sessionId)
+
+    suspend fun getPendingClarify(sessionId: String): Result<ClarifyPayload?> = apiClient.getPendingClarify(getBaseUrl(), sessionId)
+
     suspend fun getKanbanBoards(): Result<KanbanBoardsResponse> {
         return apiClient.getKanbanBoards(getBaseUrl())
     }

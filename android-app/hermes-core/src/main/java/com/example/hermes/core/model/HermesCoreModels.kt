@@ -266,8 +266,19 @@ data class SessionSummary(
     @SerialName("last_message_at") val lastMessageAt: Double? = null,
     val pinned: Boolean = false,
     val archived: Boolean = false,
-    val profile: String? = null
+    val profile: String? = null,
+    val attention: SessionAttention? = null
 )
+
+/** Its agent waits for the user: [kind] is "approval" or "clarify". */
+@Serializable
+data class SessionAttention(val kind: String = "", val count: Int = 0)
+
+@Serializable
+data class PendingApprovalResponse(val pending: ApprovalPayload? = null)
+
+@Serializable
+data class PendingClarifyResponse(val pending: ClarifyPayload? = null)
 
 @Serializable
 data class SessionsResponse(
@@ -371,7 +382,9 @@ data class SessionDetail(
     @SerialName("updated_at") val updatedAt: Double = 0.0,
     val messages: List<ChatMessage> = emptyList(),
     val pinned: Boolean = false,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    /** The answer being written, if any. */
+    @SerialName("active_stream_id") val activeStreamId: String? = null
 )
 
 @Serializable
