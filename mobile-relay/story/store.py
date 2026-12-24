@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS turn (
     warnings TEXT NOT NULL DEFAULT '[]',
     advice TEXT,
     noted_group TEXT,
+    noted TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

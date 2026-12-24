@@ -197,17 +197,16 @@ class StoryService:
         advised = contract.advised_format(advice.format) if advice else None
         with self.store.change(story_id) as change:
             change.update("turn", turn_id, {"status": "answered", "error_code": None}, logged=False)
-            for note in notes:
-                change.insert("entry", {"story_id": story_id, "kind": note.kind, "title": note.title or "",
-                                        "content": note.content, "certainty": note.certainty, "origin": "person",
-                                        "quote": note.quote})
+            noted = [change.insert("entry", {
+                "story_id": story_id, "kind": note.kind, "title": note.title or "", "content": note.content,
+                "certainty": note.certainty, "origin": "person", "quote": note.quote})["id"] for note in notes]
             reply = change.insert("turn", {
                 "story_id": story_id, "author": "agent", "text": answer.reply, "status": "answered",
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
                 "warnings": json.dumps(answer.warnings, ensure_ascii=False),
                 "advice": json.dumps({"format": advised, "why": advice.why, "second": contract.advised_format(advice.second),
                                       "why_second": advice.why_second}, ensure_ascii=False) if advised else None,
-                "noted_group": change.group if notes else None}, logged=False)
+                "noted_group": change.group if notes else None, "noted": json.dumps(noted)}, logged=False)
             for position, proposal in enumerate([*answer.proposals, *moved]):
                 change.insert("proposal", {
                     "story_id": story_id, "turn_id": reply["id"], "kind": proposal.kind, "title": proposal.title or "",
@@ -393,5 +392,5 @@ def _scene_view(node: dict) -> dict:
 
 def _turn_view(turn: dict) -> dict:
     return {**{k: turn[k] for k in ("id", "author", "text", "status", "error_code", "question", "noted_group", "created_at")},
-            "leads": json.loads(turn["leads"]), "warnings": json.loads(turn["warnings"]),
+            "leads": json.loads(turn["leads"]), "noted": json.loads(turn["noted"]), "warnings": json.loads(turn["warnings"]),
             "advice": json.loads(turn["advice"]) if turn["advice"] else None}

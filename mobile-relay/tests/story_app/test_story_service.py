@@ -91,6 +91,7 @@ def test_what_the_person_said_is_noted_and_can_be_undone(service, agent, story):
     assert [(e["content"], e["origin"], e["quote"]) for e in book["entries"]] == [("Alice choisit", "person", "c'est elle qui choisit")]
     last = book["turns"][-1]
     assert (last["author"], last["question"], last["leads"]) == ("agent", "Et après ?", ["a", "b", "c"])
+    assert last["noted"] == [book["entries"][0]["id"]]
     service.undo(story, last["noted_group"])
     book = service.notebook(story)
     assert book["entries"] == [] and book["turns"][-1]["question"] == "Et après ?"

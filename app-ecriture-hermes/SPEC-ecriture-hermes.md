@@ -155,8 +155,9 @@ cover the rest.
 **Before linking the app**, two settings of `ecrivain` contradict §5.1 (read on 2026-12-24):
 
 - `platform_toolsets.api_server` holds browser, connections, kanban and web. It must be empty.
-- The profile's memory is on for every path, so what it remembers from the WebUI may enter an app request. Turning it
-  off only for the app, or for the whole profile: `_to decide_`, after checking what the installed version allows.
+- The profile's memory is on for every path, so what it remembers from the WebUI may enter an app request. The installed
+  version (v1.0.4, code read on 2026-12-24) has no way to skip it for the API only: it is turned off for the whole
+  profile, or the app gets its own copy of the profile. `_to decide_` by Yoann before going live.
 
 ### 4.1 Data
 
@@ -207,6 +208,21 @@ content has changed since, as in Gaston.
 | Agent | everything done by hand: read, edit, reorder, file, export |
 | Unreadable answer from the agent | one retry, then an honest error; nothing is written, the message is kept |
 | `stories.db` missing or corrupt | Budget, TDAH, Gaston and phone control keep running |
+
+### 6.1 Error codes of `/api/story/*`
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `INVALID_ARGUMENTS` | 400 | the request makes no sense as it is |
+| `STORY_NOT_FOUND` | 404 | unknown, or in another story |
+| `STORY_BUSY` | 409 | the agent is already answering in this story |
+| `STORY_UNDO_REFUSED` | 409 | already undone, expired, or the content changed since |
+| `STORY_UNAVAILABLE` | 503 | `stories.db` cannot be read |
+
+A message is saved, answered `202`, then answered by the agent in the background; the app reads the story again until
+the message is no longer `pending`. A `failed` message says `AGENT_UNREACHABLE`, `AGENT_UNREADABLE` or
+`AGENT_INTERRUPTED` (the relay restarted) and can be sent again. The relay reads `STORY_DB_PATH`,
+`STORY_HERMES_API_URL`, `STORY_HERMES_API_KEY` and, if set, `STORY_HERMES_MODEL`.
 
 ## 7. Stages
 
