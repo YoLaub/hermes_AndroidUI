@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS item (
     due_uncertain INTEGER NOT NULL DEFAULT 0 CHECK (due_uncertain IN (0, 1)),
     due_hint TEXT,
     group_id TEXT REFERENCES item_group(id),
+    project_id TEXT REFERENCES project(id),
     state TEXT NOT NULL DEFAULT 'open'
         CHECK (state IN ('open', 'done', 'delegated', 'postponed', 'abandoned')),
     state_reason TEXT,
@@ -274,6 +275,9 @@ class TdahStore:
             # And the next action's stored alternatives, as JSON (issue #93).
             if "alternatives" not in {row["name"] for row in conn.execute("PRAGMA table_info(next_action)")}:
                 conn.execute("ALTER TABLE next_action ADD COLUMN alternatives TEXT NOT NULL DEFAULT '[]'")
+            # And the project an item belongs to (spec §12.7).
+            if "project_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN project_id TEXT REFERENCES project(id)")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -347,7 +351,7 @@ class TdahStore:
 
     def change_groups(self, since: Optional[str] = None, limit: int = 50) -> list:
         """Recent change groups, newest first, for receipts: who, when, undone or not, row counts per entity and
-        operation, and the titles of the items touched."""
+        operation, the titles of the items touched, and the groups and projects items were put into."""
         where, params = ("WHERE created_at >= ?", (since,)) if since else ("", ())
         with self._connect() as conn:
             groups = conn.execute(
@@ -363,6 +367,8 @@ class TdahStore:
                 titles = []
                 group_names: dict = {}
                 grouped_into = []
+                project_names: dict = {}
+                put_into = []
                 for entry in entries:
                     before = json.loads(entry["before"]) if entry["before"] else None
                     after = json.loads(entry["after"]) if entry["after"] else None
@@ -373,25 +379,31 @@ class TdahStore:
                         titles.append((after or before)["title"])
                         if before and after and after.get("group_id") and after["group_id"] != before.get("group_id"):
                             grouped_into.append(after["group_id"])
+                        project_id = (after or {}).get("project_id")
+                        if project_id and project_id != (before or {}).get("project_id"):
+                            put_into.append(project_id)
+                    elif entry["entity"] == "project":
+                        project_names[entry["entity_id"]] = (after or before)["title"]
                     elif entry["entity"] == "item_group":
                         group_names[entry["entity_id"]] = (after or before)["name"]
                 first = entries[0]
                 result.append({"change_group_id": group["change_group_id"], "actor": first["actor"],
                                "created_at": first["created_at"], "undone": first["undone_at"] is not None,
                                "counts": counts, "titles": titles,
-                               "groups": self._group_names(conn, grouped_into, group_names)})
+                               "groups": self._names(conn, "item_group", "name", grouped_into, group_names),
+                               "projects": self._names(conn, "project", "title", put_into, project_names)})
         return result
 
     @staticmethod
-    def _group_names(conn, group_ids: list, known: dict) -> list:
-        """Names of the groups items were moved into, in order, once each; a group created in the same change (and
-        maybe undone since) is named from the log, an existing one from its row."""
+    def _names(conn, entity: str, column: str, ids: list, known: dict) -> list:
+        """Names of the groups or projects items were moved into, in order, once each; one created in the same change
+        (and maybe undone since) is named from the log, an existing one from its row."""
         names = []
-        for group_id in dict.fromkeys(group_ids):
-            name = known.get(group_id)
+        for entity_id in dict.fromkeys(ids):
+            name = known.get(entity_id)
             if name is None:
-                row = conn.execute("SELECT name FROM item_group WHERE id = ?", (group_id,)).fetchone()
-                name = row["name"] if row else None
+                row = conn.execute(f"SELECT {column} FROM {entity} WHERE id = ?", (entity_id,)).fetchone()
+                name = row[column] if row else None
             if name is not None:
                 names.append(name)
         return names

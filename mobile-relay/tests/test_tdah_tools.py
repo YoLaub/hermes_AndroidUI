@@ -41,7 +41,8 @@ def test_every_tool_of_this_step_is_exposed_with_a_json_schema():
                      "tdah_upsert_project", "tdah_list_projects", "tdah_create_mission",
                      "tdah_report_mission_status", "tdah_get_mission", "tdah_write_mission_document",
                      "tdah_propose_action", "tdah_propose_calendar_event", "tdah_get_idea_map",
-                     "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node"}
+                     "tdah_add_idea_node", "tdah_rename_idea_node", "tdah_remove_idea_node",
+                     "tdah_put_in_project"}
     assert all(tool["description"] and tool["inputSchema"]["type"] == "object" for tool in TOOLS)
 
 
@@ -267,6 +268,94 @@ def test_grouping_needs_exactly_one_of_name_or_group(tools):
     a = new_item(tools)
     assert error_of(tools, "tdah_group_items", item_ids=[a]).code == "INVALID_ARGUMENTS"
     assert error_of(tools, "tdah_group_items", item_ids=[a], group_name="x", group_id="y").code == "INVALID_ARGUMENTS"
+
+
+# ── Items in a project (spec §12.7) ──────────────────────────────────────────
+
+def projects(tools):
+    return call(tools, "tdah_list_projects")["projects"]
+
+
+def test_a_drop_puts_its_items_in_a_project_it_creates_in_one_receipt(tools):
+    receipt = drop(tools, [{"kind": "task", "title": "Bûche", "project_title": "Préparer Noël"},
+                           {"kind": "task", "title": "Laver les nappes", "project_title": "préparer noël "},
+                           {"kind": "task", "title": "Garage"}])
+    [project] = projects(tools)
+    assert (project["title"], project["kind"], project["state"]) == ("Préparer Noël", "real_world", "planned")
+    items = {i["title"]: i["project_id"] for i in call(tools, "tdah_list_items")["items"]}
+    assert items == {"Bûche": project["id"], "Laver les nappes": project["id"], "Garage": None}
+    assert call(tools, "tdah_list_captures")["captures"][0]["id"] == receipt["id"]
+    [group] = tools.store.change_groups()
+    assert group["projects"] == ["Préparer Noël"]
+    call(tools, "tdah_undo", change_group_id=receipt["change_group_id"])
+    assert projects(tools) == [] and call(tools, "tdah_list_items")["items"] == []
+
+
+def test_a_drop_reuses_a_project_by_id_or_by_the_title_of_one_still_open(tools):
+    home = call(tools, "tdah_upsert_project", title="Maison propre", kind="real_world")["id"]
+    drop(tools, [{"kind": "task", "title": "Vitres", "project_id": home},
+                 {"kind": "task", "title": "Poussières", "project_title": "maison propre"}])
+    assert len(projects(tools)) == 1
+    assert {i["project_id"] for i in call(tools, "tdah_list_items")["items"]} == {home}
+    call(tools, "tdah_upsert_project", id=home, state="done")
+    drop(tools, [{"kind": "task", "title": "Cellier", "project_title": "Maison propre"}])
+    assert len(projects(tools)) == 2
+
+
+def test_a_long_family_list_fits_in_one_drop(tools):
+    receipt = drop(tools, [{"kind": "task", "title": f"Tâche {n}"} for n in range(28)])
+    assert len(receipt["item_ids"]) == 28
+
+
+def test_existing_items_even_done_go_into_a_project_and_back(tools):
+    a, b = new_item(tools), new_item(tools, title="Bûche")
+    call(tools, "tdah_update_item", id=b, state="done")
+    receipt = call(tools, "tdah_put_in_project", item_ids=[a, b], project_title="Préparer Noël")
+    [project] = projects(tools)
+    assert receipt["project_id"] == project["id"]
+    assert {i["project_id"] for i in call(tools, "tdah_list_items")["items"]} == {project["id"]}
+    assert tools.store.change_groups()[0]["projects"] == ["Préparer Noël"]
+    call(tools, "tdah_update_item", id=a, project_id=None)
+    assert tools.store.get("item", a)["project_id"] is None
+    call(tools, "tdah_put_in_project", item_ids=[a], project_id=project["id"])
+    assert tools.store.get("item", a)["project_id"] == project["id"]
+
+
+def test_an_item_receipt_names_no_project_when_it_did_not_move(tools):
+    a = new_item(tools)
+    call(tools, "tdah_put_in_project", item_ids=[a], project_title="Préparer Noël")
+    call(tools, "tdah_update_item", id=a, state="done")
+    assert tools.store.change_groups()[0]["projects"] == []
+
+
+def test_a_project_target_is_exactly_one_that_exists(tools):
+    a = new_item(tools)
+    assert error_of(tools, "tdah_put_in_project", item_ids=[a]).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_put_in_project", item_ids=[a], project_id="x",
+                    project_title="y").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_put_in_project", item_ids=[a], project_title="  ").code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_put_in_project", item_ids=[a], project_id="missing").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_put_in_project", item_ids=["missing"], project_title="y").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", project_id="missing").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_update_item", id=a, project_id="missing").code == "TDAH_NOT_FOUND"
+    assert error_of(tools, "tdah_add_capture_with_items", source="text", raw_text="y", items=[
+        {"kind": "task", "title": "x", "project_id": "p", "project_title": "q"}]).code == "INVALID_ARGUMENTS"
+    assert projects(tools) == []
+
+
+def test_only_a_real_world_project_holds_items_and_it_stays_one(tools):
+    idea = call(tools, "tdah_upsert_project", title="App de jardinage", kind="idea")["id"]
+    a = new_item(tools)
+    assert error_of(tools, "tdah_put_in_project", item_ids=[a], project_id=idea).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_create_item", kind="task", title="x", project_id=idea).code == "INVALID_ARGUMENTS"
+    assert error_of(tools, "tdah_update_item", id=a, project_id=idea).code == "INVALID_ARGUMENTS"
+    home = call(tools, "tdah_put_in_project", item_ids=[a], project_title="Maison propre")["project_id"]
+    assert error_of(tools, "tdah_upsert_project", id=home, kind="digital").code == "INVALID_ARGUMENTS"
+
+
+def test_a_triage_is_set_only_when_the_person_asks(tools):
+    [tool] = [t for t in TOOLS if t["name"] == "tdah_set_next_action"]
+    assert "only when the person asks" in tool["description"] and "too much" not in tool["description"]
 
 
 # ── Reminders at a chosen time (#97, spec §8.1) ──────────────────────────────
