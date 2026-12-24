@@ -91,6 +91,9 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)
 
+  // Background check for the agents' notices
+  implementation(libs.androidx.work.runtime.ktx)
+
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

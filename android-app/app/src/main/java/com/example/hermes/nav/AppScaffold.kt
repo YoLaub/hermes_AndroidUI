@@ -61,6 +61,8 @@ import com.example.hermes.features.chat.chatSessionTitle
 import com.example.hermes.features.chat.profileDisplayName
 import com.example.hermes.features.inbox.InboxScreen
 import com.example.hermes.features.inbox.InboxState
+import com.example.hermes.features.inbox.JobResultScreen
+import com.example.hermes.core.notice.NoticeTarget
 import com.example.hermes.features.inbox.inboxCounts
 import com.example.hermes.features.inbox.shortTime
 import java.time.Instant
@@ -104,17 +106,31 @@ class AppViewModels(
 /** The signed-in app: five tabs, one back stack each, the agent sheets and dialogs above them. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppScaffold(vm: AppViewModels, avatarStore: AvatarStore, onDisconnect: () -> Unit) {
+fun AppScaffold(
+    vm: AppViewModels,
+    avatarStore: AvatarStore,
+    onDisconnect: () -> Unit,
+    noticeTarget: NoticeTarget? = null,
+    onNoticeOpened: () -> Unit = {},
+    loadJobResult: suspend (jobId: String, owner: String) -> Result<String> = { _, _ -> Result.success("") },
+) {
     val avatarSpecs by avatarStore.avatars.collectAsState(initial = emptyMap())
     val avatarDir = remember { avatarStore.imageFile("x").parentFile }
     CompositionLocalProvider(LocalAvatars provides Avatars(avatarSpecs, avatarDir)) {
-        AppScaffoldContent(vm, avatarStore, onDisconnect)
+        AppScaffoldContent(vm, avatarStore, onDisconnect, noticeTarget, onNoticeOpened, loadJobResult)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppScaffoldContent(vm: AppViewModels, avatarStore: AvatarStore, onDisconnect: () -> Unit) {
+private fun AppScaffoldContent(
+    vm: AppViewModels,
+    avatarStore: AvatarStore,
+    onDisconnect: () -> Unit,
+    noticeTarget: NoticeTarget?,
+    onNoticeOpened: () -> Unit,
+    loadJobResult: suspend (jobId: String, owner: String) -> Result<String>,
+) {
     // Only the tab survives recreation; each stack restarts at its root.
     var savedTab by rememberSaveable { mutableStateOf(Tab.Chat) }
     var nav by remember { mutableStateOf(TabNavigator.start(::rootOf).select(savedTab)) }
@@ -154,6 +170,19 @@ private fun AppScaffoldContent(vm: AppViewModels, avatarStore: AvatarStore, onDi
             spaceLoaded = true
         }
         go(nav.select(tab))
+    }
+
+    // A tapped notice: opening never approves anything, the user decides on the screen it leads to.
+    LaunchedEffect(noticeTarget) {
+        when (noticeTarget) {
+            null -> return@LaunchedEffect
+            is NoticeTarget.Conversation -> {
+                vm.chat.openConversation(noticeTarget.sessionId, noticeTarget.profile)
+                if (nav.current != Tab.Chat) onSelect(Tab.Chat)
+            }
+            is NoticeTarget.Job -> go(nav.open(Tab.Inbox, JobResultRoute(noticeTarget.jobId, noticeTarget.profile, noticeTarget.name)))
+        }
+        onNoticeOpened()
     }
 
     // NavDisplay handles back inside a stack; at a root other than Chat, back returns to Chat.
@@ -230,6 +259,14 @@ private fun AppScaffoldContent(vm: AppViewModels, avatarStore: AvatarStore, onDi
                                 onDecideAction = { id, approve -> vm.chat.decideMemoryAction(id, approve) },
                                 onDecideMemory = { id, confirm -> vm.chat.decideMemoryValidation(id, confirm) },
                                 onChangeToken = { go(nav.open(Tab.Agent, SettingsRoute)) },
+                            )
+                        }
+                        entry<JobResultRoute> { route ->
+                            JobResultScreen(
+                                name = route.name,
+                                agentName = profileDisplayName(route.profile),
+                                load = { loadJobResult(route.jobId, route.profile) },
+                                onBack = { nav.back()?.let(::go) },
                             )
                         }
                         entry<SpaceRoute> {
