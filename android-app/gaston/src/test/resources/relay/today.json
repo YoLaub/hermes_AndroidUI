@@ -1,0 +1,72 @@
+{
+ "meals": [
+  "Gratin de courgettes"
+ ],
+ "week_meals": [
+  {
+   "date": "2026-12-24",
+   "meal_type": "dîner",
+   "recipe_name": "Gratin de courgettes",
+   "technical_sheet": {
+    "contract": "family.recipe-technical-sheet/v1",
+    "portions": 4,
+    "preparation_active": "15 min",
+    "cooking_or_waiting": "35 min",
+    "duration_total": "50 min",
+    "difficulty": "facile",
+    "essential_equipment": [
+     "four"
+    ],
+    "ingredients": [
+     {
+      "name": "poulet",
+      "quantity": "800",
+      "unit": "g",
+      "note": "morceaux"
+     }
+    ],
+    "preparation": [
+     "Préchauffer le four."
+    ],
+    "attention_points": "Vérifier la cuisson complète."
+   },
+   "drawing_id": "47dddd4f5bb4e1d739e9bcf055d8b6b7"
+  },
+  {
+   "date": "2026-12-25",
+   "meal_type": "dîner",
+   "recipe_name": "Gratin de courgettes",
+   "technical_sheet": {
+    "contract": "family.recipe-technical-sheet/v1",
+    "portions": 4,
+    "preparation_active": "15 min",
+    "cooking_or_waiting": "35 min",
+    "duration_total": "50 min",
+    "difficulty": "facile",
+    "essential_equipment": [
+     "four"
+    ],
+    "ingredients": [
+     {
+      "name": "poulet",
+      "quantity": "800",
+      "unit": "g",
+      "note": "morceaux"
+     }
+    ],
+    "preparation": [
+     "Préchauffer le four."
+    ],
+    "attention_points": "Vérifier la cuisson complète."
+   },
+   "drawing_id": "47dddd4f5bb4e1d739e9bcf055d8b6b7"
+  }
+ ],
+ "tasks": [
+  "Sortir du congélateur pour demain : poulet"
+ ],
+ "alerts": [
+  "À utiliser bientôt : crème"
+ ],
+ "pending_confirmations": []
+}

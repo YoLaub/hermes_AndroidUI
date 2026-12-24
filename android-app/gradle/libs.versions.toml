@@ -19,6 +19,8 @@ androidxDatastore = "1.1.2"
 androidxWork = "2.10.0"
 
 [libraries]
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version = "0.3.75" }
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version = "16.1.0" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "androidxComposeBom" }

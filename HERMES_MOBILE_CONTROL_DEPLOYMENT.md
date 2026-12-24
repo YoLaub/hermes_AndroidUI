@@ -62,6 +62,81 @@ jamais de valeur secrète.
 
 Il n'y a plus de CORS : l'app et les clients MCP n'en ont pas besoin.
 
+### Gaston, l'app famille (`/api/gaston`)
+
+Spécification : `app-gaston-hermes/SPEC-gaston-hermes.md`. **Pas encore déployé.** Aucune variable obligatoire dans
+Coolify : sans la clé ci-dessous le relais démarre normalement et seul Gaston répond qu'il est indisponible.
+
+- Clé de l'agent : `/data/secrets/gaston_hermes.key` (mode 600, utilisateur 1000), la valeur de `GASTON_HERMES_API_KEY`
+  de l'ancien service `gaston-internal`. La poser **avant** de redémarrer le relais : la lecture des tickets la lit au démarrage.
+- Adresse de l'agent : `http://hermes-agent:8642/p/gaston` par défaut, la passerelle qu'Atelier utilise déjà.
+- Règles alimentaires du foyer : dans le profil `gaston` de Hermes (`memories/USER.md` ou `SOUL.md`), jamais dans ce dépôt
+  public. Les y écrire **avant** l'essai : sans elles, Gaston propose des repas sans en tenir compte. `USER.md` est limité
+  à 1375 caractères, n'est lu que si `memory.user_profile_enabled` vaut `true`, et l'agent peut le réécrire.
+- Données de la famille : `/data/gaston.db`.
+
+| Variable facultative | Rôle |
+|---|---|
+| `GASTON_HERMES_API_URL`, `GASTON_HERMES_API_KEY` | Remplacent l'adresse par défaut et le fichier de clé. |
+| `GASTON_FCM_SERVICE_ACCOUNT_JSON` | Clé d'envoi des notifications (secret), reprise de `gaston-family-api`. L'app ne les reçoit pas encore. |
+| `GASTON_FCM_PROJECT_ID` | Projet Firebase, sinon celui de la clé. |
+
+Passer `mem_limit` du relais de `256m` à `512m`, dans Coolify et dans `compose-production.yaml` au même moment : la
+lecture d'un ticket en PDF ouvre des images en mémoire, et une limite atteinte arrêterait tout le relais, contrôle
+mobile compris.
+
+**Étape 1, l'essai.** Les anciens services restent en marche : l'essai travaille sur une copie, et ce qui y est changé
+n'arrive pas dans l'ancienne app.
+
+```bash
+RELAIS=$(docker ps --format '{{.Names}}' | grep mobile-relay)      # une seule ligne attendue
+ANCIEN=$(docker ps --format '{{.Names}}' | grep gaston-family-api) # sinon, le nom affiché par Coolify
+
+# 1. La clé, demandée sans l'afficher ni la laisser dans l'historique
+read -rs CLE && printf %s "$CLE" | docker exec -i "$RELAIS" sh -c 'umask 077; mkdir -p /data/secrets; cat > /data/secrets/gaston_hermes.key'; unset CLE
+
+# 2. Dans Coolify : MOBILE_RELAY_VERSION = sha-<commit publié>, puis redéployer ; relire RELAIS ensuite
+
+# 3. Gaston répond-il ? Attendu : OK: Gaston answers and reads pictures
+docker exec "$RELAIS" python -m gaston.probe
+
+# 4. Une copie propre de la base, l'ancien service continuant de tourner
+docker exec "$ANCIEN" python -c "import sqlite3; s=sqlite3.connect('file:/data/gaston-family.db?mode=ro',uri=True); d=sqlite3.connect('/tmp/copie.db'); s.backup(d); d.close()"
+docker exec "$ANCIEN" cat /tmp/copie.db | docker exec -i "$RELAIS" sh -c 'umask 077; cat > /data/gaston-family.db'
+docker exec "$ANCIEN" rm /tmp/copie.db
+docker exec "$RELAIS" python -m gaston.migrate /data/gaston-family.db   # affiche les identifiants des parents
+docker exec "$RELAIS" rm /data/gaston-family.db
+
+# 5. Un code d'accès par parent, à saisir une fois sur son téléphone
+docker exec "$RELAIS" sh -c 'curl -s -X POST http://127.0.0.1:8765/api/gaston/parent-tokens -H "Authorization: Bearer $MOBILE_RELAY_ADMIN_TOKEN" -H "Content-Type: application/json" -d "{\"parent_id\": \"$1\"}"' _ '<identifiant>'
+```
+
+**Étape 2, la bascule**, une fois l'essai concluant : arrêter `gaston-family-api`, arrêter le relais, renommer
+`/data/gaston.db` (et ses fichiers `-wal` et `-shm`) en `gaston-essai.db`, redémarrer, puis refaire les points 4 et 5
+avec la base de l'ancien service. La copie refuse d'écraser des données. Les anciens services ne sont supprimés qu'après.
+
+Téléphone perdu : `curl -X DELETE https://<relais>/api/gaston/parent-tokens/<identifiant>` avec le token d'administration.
+
+---|---|---|
+| `GASTON_HERMES_API_URL` | non défini | Adresse privée de la passerelle du profil gaston, sans `/v1`. Reprendre la valeur de l'ancien service `gaston-internal`, et vérifier que le relais l'atteint. |
+| `GASTON_HERMES_API_KEY` | non défini | Clé de cette passerelle (secret). |
+| `GASTON_FCM_SERVICE_ACCOUNT_JSON` | non défini | Clé d'envoi des notifications (secret), reprise de `gaston-family-api`. Non définie : pas de notification, tout le reste marche. |
+| `GASTON_FCM_PROJECT_ID` | celui de la clé | Projet Firebase. |
+| `GASTON_DB_PATH` | `/data/gaston.db` | Base de la famille, sur le volume existant. |
+
+Passer aussi `mem_limit` de `256m` à `512m` : la lecture d'un ticket en PDF ouvre des images en mémoire, et une
+limite atteinte arrêterait tout le relais, contrôle mobile compris.
+
+**Bascule**, une fois le relais à jour (l'ancien service reste en marche jusqu'à l'étape 1) :
+
+1. Arrêter `gaston-family-api`, puis copier son fichier `gaston-family.db` dans le volume du relais.
+2. Dans le conteneur du relais : `python -m gaston.migrate /data/gaston-family.db`. La commande refuse d'écraser des
+   données, vérifie la copie et affiche les identifiants des deux parents.
+3. Créer un token par parent, avec l'identifiant affiché, puis le saisir une fois sur son téléphone :
+   `curl -X POST https://<relais>/api/gaston/parent-tokens -H "Authorization: Bearer $MOBILE_RELAY_ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"parent_id": "<identifiant>"}'`
+
+Téléphone perdu : `curl -X DELETE https://<relais>/api/gaston/parent-tokens/<identifiant>` avec le même en-tête.
+
 ---
 
 ### Atelier, l'app d'écriture (`/api/story`)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; this only sets the window. -->
+    <style name="Theme.Gaston" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gaston_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <color name="gaston_background">#1F221F</color>
+</resources>

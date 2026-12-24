@@ -1,0 +1,727 @@
+[
+ {
+  "proposal_id": "w2",
+  "status": "pending_confirmation",
+  "effect": "Retenir la proposition de Gaston pour examen parental",
+  "durable_change_applied": false,
+  "details": {
+   "contract": "family.shopping-proposal/v2",
+   "items": [
+    {
+     "label": "Poireaux",
+     "quantity_text": "4"
+    },
+    {
+     "label": "Pesto",
+     "quantity_text": "1 pot"
+    },
+    {
+     "label": "Riz arborio",
+     "quantity_text": "500 g"
+    }
+   ],
+   "meal_plan": [
+    {
+     "date": "2026-12-28",
+     "meal_type": "déjeuner",
+     "recipe_name": "Soupe de légumes",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-28",
+     "meal_type": "dîner",
+     "recipe_name": "Pâtes au pesto",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-29",
+     "meal_type": "déjeuner",
+     "recipe_name": "Risotto aux champignons",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-29",
+     "meal_type": "dîner",
+     "recipe_name": "Œufs cocotte",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-30",
+     "meal_type": "déjeuner",
+     "recipe_name": "Salade de riz",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-30",
+     "meal_type": "dîner",
+     "recipe_name": "Gratin de chou-fleur",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-31",
+     "meal_type": "déjeuner",
+     "recipe_name": "Quiche aux poireaux",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2026-12-31",
+     "meal_type": "dîner",
+     "recipe_name": "Blanquette de poulet",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "meal_type": "déjeuner",
+     "recipe_name": "Restes de blanquette",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "meal_type": "dîner",
+     "recipe_name": "Galettes complètes",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "meal_type": "déjeuner",
+     "recipe_name": "Pizza maison",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "meal_type": "dîner",
+     "recipe_name": "Salade de lentilles",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "meal_type": "déjeuner",
+     "recipe_name": "Rôti de porc, purée",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "meal_type": "dîner",
+     "recipe_name": "Soupe et fromage",
+     "technical_sheet": {
+      "attention_points": "Bien éponger les légumes.",
+      "contract": "family.recipe-technical-sheet/v1",
+      "cooking_or_waiting": "30 min",
+      "difficulty": "facile",
+      "duration_total": "45 min",
+      "essential_equipment": [
+       "Saladier",
+       "Plat à gratin"
+      ],
+      "ingredients": [
+       {
+        "name": "Courgettes",
+        "note": "",
+        "quantity": "800",
+        "unit": "g"
+       },
+       {
+        "name": "Crème fraîche",
+        "note": "",
+        "quantity": "20",
+        "unit": "cl"
+       },
+       {
+        "name": "Œufs",
+        "note": "",
+        "quantity": "2",
+        "unit": ""
+       },
+       {
+        "name": "Sel",
+        "note": "",
+        "quantity": "une pincée",
+        "unit": ""
+       }
+      ],
+      "portions": 4,
+      "preparation": [
+       "Couper les légumes.",
+       "Mélanger la crème et les œufs.",
+       "Enfourner 30 minutes."
+      ],
+      "preparation_active": "15 min"
+     }
+    }
+   ],
+   "title": "Courses de la semaine",
+   "type": "shopping_list"
+  }
+ },
+ {
+  "proposal_id": "dd49762e-0f4e-4cf2-a977-8e2bb7cc456d",
+  "status": "pending_confirmation",
+  "effect": "Signaler « Lait » comme faible dans le frigo",
+  "durable_change_applied": false,
+  "details": {
+   "label": "Lait",
+   "location": "frigo",
+   "status": "low",
+   "type": "report_stock"
+  }
+ }
+]

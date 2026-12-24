@@ -1,0 +1,51 @@
+[
+ {
+  "proposal_id": "51bbb127-7bd6-41ee-88ca-4230ad05e8c1",
+  "status": "pending_confirmation",
+  "effect": "Retenir la proposition de Gaston pour examen parental",
+  "durable_change_applied": false,
+  "details": {
+   "recipe": {
+    "name": "Curry de pois chiches",
+    "status": "proposée",
+    "type_repas": "dîner",
+    "portions": 4,
+    "objective": "repas familial",
+    "source": "proposition Gaston",
+    "description": "Un plat simple.",
+    "planning": {
+     "preparation_active": "15 min",
+     "cooking_or_waiting": "40 min",
+     "duration_total": "35 min",
+     "difficulty": "facile",
+     "essential_equipment": [
+      "moule à cake"
+     ]
+    },
+    "compatibility": {},
+    "ingredients": [
+     {
+      "name": "pois chiches",
+      "quantity": 400,
+      "unit": "g",
+      "status": "à vérifier",
+      "note": ""
+     }
+    ],
+    "shopping_impact": {},
+    "preparation": [
+     "Cuire les pois chiches."
+    ],
+    "attention_points": "Goûter avant de saler.",
+    "service_and_variants": {},
+    "conservation": {},
+    "traceability": {}
+   },
+   "menu_slot": {
+    "date": "2026-12-25",
+    "meal_type": "dîner",
+    "timezone": "Europe/Paris"
+   }
+  }
+ }
+]

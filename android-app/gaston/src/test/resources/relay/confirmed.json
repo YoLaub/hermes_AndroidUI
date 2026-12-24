@@ -1,0 +1,16 @@
+{
+ "proposal_id": "bcbb3c62-3bfa-451d-8861-40c1eeda7544",
+ "status": "confirmed",
+ "confirmed_by": "p1",
+ "effect": "Signaler « Lait » comme faible dans le frigo",
+ "details": {
+  "label": "Lait",
+  "location": "frigo",
+  "status": "low",
+  "type": "report_stock",
+  "shopping_added": [
+   "Lait"
+  ]
+ },
+ "durable_change_applied": true
+}
