@@ -314,7 +314,7 @@ def gateway(post, url="http://hermes:8642", key="k"):
 
 def test_the_gateway_reads_the_final_text():
     calls = []
-    ask = gateway(lambda url, headers, body, timeout: calls.append((url, headers, body)) or envelope())
+    ask = gateway(lambda url, headers, body, timeout: calls.append((url, headers, body)) or (None, envelope()))
     assert ask({"store": False}) == "réponse"
     assert calls == [("http://hermes:8642/v1/responses", {"Authorization": "Bearer k", "Content-Type": "application/json"},
                       {"store": False})]
@@ -324,7 +324,7 @@ def test_the_gateway_reads_the_final_text():
 def test_a_failed_run_is_never_taken_for_an_answer(payload):
     """The gateway puts its error text where the answer goes: only the status tells them apart."""
     with pytest.raises(AgentUnreachable):
-        gateway(lambda *_: payload)({})
+        gateway(lambda *_: (None, payload))({})
 
 
 def test_network_trouble_and_missing_settings_say_unreachable():

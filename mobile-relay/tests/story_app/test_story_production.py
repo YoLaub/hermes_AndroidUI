@@ -9,7 +9,7 @@ from story import relay
 from story.gateway import DEFAULT_URL, AgentUnreachable, HermesGateway
 from story.store import StoryStore
 
-REPLY = {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Oui."}]}]}
+REPLY = (None, {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Oui."}]}]})
 
 
 def test_the_key_is_read_from_the_secrets_folder_at_each_call(tmp_path):
@@ -28,7 +28,7 @@ def test_the_key_is_read_from_the_secrets_folder_at_each_call(tmp_path):
 def test_a_key_of_the_environment_comes_first(tmp_path):
     (tmp_path / "story_hermes.key").write_text("file")
     gateway = HermesGateway.from_environment({"STORY_SECRETS_DIR": str(tmp_path), "STORY_HERMES_API_KEY": "env", "STORY_HERMES_API_URL": "http://a/"})
-    gateway._post = lambda url, headers, body, timeout: REPLY if (url, headers["Authorization"]) == ("http://a/v1/responses", "Bearer env") else {}
+    gateway._post = lambda url, headers, body, timeout: REPLY if (url, headers["Authorization"]) == ("http://a/v1/responses", "Bearer env") else (None, {})
     assert gateway({}) == "Oui."
 
 
@@ -56,3 +56,24 @@ def test_the_hourly_purge_makes_the_copy_beside_the_stories(tmp_path, monkeypatc
     monkeypatch.setenv("STORY_DB_PATH", str(tmp_path / "stories.db"))
     relay.purge()
     assert len(list((tmp_path / "story-backups").glob("stories-*.db"))) == 1
+
+
+def test_the_agent_keeps_no_copy_of_the_exchange():
+    """`store: false` still leaves a conversation in the profile: a story deleted in the app must not live on there."""
+    erased = []
+    gateway = HermesGateway("http://a/p/ecrivain", "k", post=lambda *_: ("214d/a b", REPLY[1]),
+                            erase=lambda url, headers, timeout: erased.append((url, headers["Authorization"])))
+    assert gateway({}) == "Oui."
+    assert erased == [("http://a/p/ecrivain/api/sessions/214d%2Fa%20b", "Bearer k")]
+
+
+def test_a_failed_run_is_erased_too_and_a_failed_erasure_loses_no_answer(caplog):
+    erased = []
+    with pytest.raises(AgentUnreachable):
+        HermesGateway("http://a", "k", post=lambda *_: ("s1", {"status": "failed"}), erase=lambda url, *_: erased.append(url))({})
+    assert erased == ["http://a/api/sessions/s1"]
+
+    def refused(*_):
+        raise OSError("no route to http://a")
+    assert HermesGateway("http://a", "k", post=lambda *_: ("s1", REPLY[1]), erase=refused)({}) == "Oui."
+    assert "story_conversation_left" in caplog.text and "http://a" not in caplog.text
