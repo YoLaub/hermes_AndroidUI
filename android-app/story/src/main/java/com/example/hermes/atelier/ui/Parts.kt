@@ -47,11 +47,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.hermes.atelier.data.Story
@@ -96,8 +98,8 @@ fun Header(title: String, subtitle: String? = null, story: Story? = null, onBack
         if (onBack != null) IconTap(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
         story?.let { StoryMark(it, 36.dp) }
         Column(Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp).semantics(true) { heading() }) {
-            Text(title, style = if (story == null) Type.Heading else Type.Large.copy(fontWeight = Type.Strong.fontWeight), color = palette.ink, maxLines = 2)
-            subtitle?.let { Text(it, style = Type.Small, color = palette.muted) }
+            Text(title, style = if (story == null) Type.Heading else Type.Large.copy(fontWeight = Type.Strong.fontWeight), color = palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = Type.Small, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         actions()
     }
@@ -142,7 +144,7 @@ fun Item(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier, de
     val border = when { chosen -> Modifier.border(2.dp, p.accent, Shapes.Item); bordered -> Modifier.border(1.dp, p.line, Shapes.Item); else -> Modifier }
     Row(modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).clip(Shapes.Item).background(p.card).then(border)
         .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .semantics { if (chosen) selected = true }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         before?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

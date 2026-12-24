@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.hermes.atelier.AtelierViewModel
 import com.example.hermes.atelier.FORMATS
@@ -61,7 +62,7 @@ fun ColumnScope.Discussion(vm: AtelierViewModel, book: Notebook) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Seed(56.dp)
                     Text("L'agent réfléchit", style = Type.Strong, color = palette.ink)
-                    Text("Une vingtaine de secondes. Tu peux quitter l'app.", style = Type.Body, color = palette.muted)
+                    Text("Une vingtaine de secondes. Tu peux quitter l'app.", style = Type.Body, color = palette.muted, textAlign = TextAlign.Center)
                 }
             }
             Bottom { Tap("Lire le carnet en attendant", { vm.showTab(Tab.Notebook) }, Modifier.fillMaxWidth(), Look.Soft, icon = Icons.AutoMirrored.Rounded.MenuBook) }

@@ -135,9 +135,9 @@ fun ColumnScope.SceneScreen(vm: AtelierViewModel, screen: Screen.EditScene) {
         LabelledField(wants, { wants = it }, "Ce que chacun veut")
         LabelledField(changes, { changes = it }, "Ce qui change")
         if (vm.book?.story?.format == "film") {
-            SectionTitle("Acte")
+            SectionTitle("Où dans le film")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (1..3).forEach { n -> TabTap("$n", act == n, Modifier.weight(1f)) { act = if (act == n) null else n } }
+                (1..3).forEach { n -> Item("Acte $n", { act = if (act == n) null else n }, Modifier.weight(1f), bordered = true, chosen = act == n) }
             }
             LabelledField(sequence, { sequence = it }, "Séquence")
         }
