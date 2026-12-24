@@ -121,3 +121,24 @@ def test_the_map_rule_states_its_limits_and_says_so_plainly_when_full():
 def test_the_three_project_kinds_stay_listed_together():
     kinds = _paragraph_with("A project is one of three kinds")
     assert "`idea`" in kinds and "`real_world`" in kinds and "`digital`" in kinds
+
+
+def test_the_number_of_open_tasks_never_calls_for_a_triage():
+    assert "Over 7 open tasks" not in SOUL
+    rule = " ".join(_paragraph_with("How to choose").split())
+    assert "however many" in rule and "only when he asks" in rule
+
+
+def test_a_drop_or_a_request_for_the_next_action_brings_no_question():
+    rule = " ".join(_paragraph_with("Do not end").split())
+    assert "« Choisis ma prochaine action. »" in rule and "a drop" in rule and "question" in rule
+
+
+def test_every_task_goes_into_a_project_the_agent_picks_itself():
+    rule = " ".join(_paragraph_with("project_title").split())
+    assert "tdah_list_projects" in rule and "tdah_add_capture_with_items" in rule and "tdah_put_in_project" in rule
+    assert "Do not ask him which project" in rule
+
+
+def test_each_line_of_a_list_is_its_own_item():
+    assert "one item per line" in " ".join(SOUL.split())
