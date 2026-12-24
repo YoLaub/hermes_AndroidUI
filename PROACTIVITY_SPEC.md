@@ -1,6 +1,6 @@
 # Proactivity — Specification
 
-Status: agreed on 2026-12-24. Phase 0 (§7) has not started.
+Status: agreed on 2026-12-24. Phase 0 (§7) passed the same day.
 
 `_to decide_` marks an open point, always followed by what will settle it.
 
@@ -23,9 +23,14 @@ when in doubt, the agent stays silent.
 
 | Kind of subject | What the agent does | Limit |
 |---|---|---|
-| Casual conversation left unfinished | Says it is unfinished and offers to resume | Once per conversation, the next day |
-| Work left unfinished, with something to produce | Offers a concrete next step | Once per conversation, the next day |
+| Casual conversation left unfinished | Says it is unfinished and offers to resume | The next day, then the repeat rule below |
+| Work left unfinished, with something to produce | Offers a concrete next step | The next day, then the repeat rule below |
+| Dated event or deadline ahead, with a step not done (registration, form, document) | Offers to prepare that step | The next day, then the repeat rule below |
 | Creation that keeps coming back (for example a visual for a reel) | Asks once whether to prepare one at a given rhythm | Nothing recurring starts without a yes |
+
+**Repeat rule:** a subject is proposed again only if the user has worked on it since, and at least 7
+days after the last proposal. The rule follows the subject, not the conversation: in the phase 0
+trial, one goal spread over several conversations was proposed three times.
 
 Also in scope, because a proposal nobody sees is worthless: an Android notification when an agent
 has a proposal, when a scheduled job has finished, and when an agent waits for an approval.
@@ -85,18 +90,23 @@ The 50 % figure is a starting target, not a measurement. It is revised after the
 
 ### 2.1 The server finds, the phone decides whether to show
 
-The review job returns a structured list: conversation, kind of subject, one-line proposal. The app
-applies the rules of §1.2 in code: once per conversation, one notification a day, nothing for a
-closed subject.
+The review job returns a structured list: conversations, kind of subject, one-line proposal,
+and the earlier subject it continues, if any. The app applies the rules of §1.2 in code: repeat rule,
+one notification a day, nothing for a closed subject.
 
 Without this split, the limits would only be instructions in a prompt, and one badly followed
 instruction would be enough to disturb the user.
 
-Consequence: the app remembers which conversations were proposed or closed. That memory lives on
+Consequence: the app remembers which subjects were proposed or closed. That memory lives on
 the phone. A reinstall forgets it, and a second phone would not share it. This is accepted for a
 single-phone use.
 
-A conversation becomes eligible again only if the user writes in it after the proposal.
+Recognising that two conversations share one subject needs the model, so the review must be given the
+earlier subjects. How it reads them with the tools of §5: _to decide_ by trying the job on the
+upgraded server (its own previous results are the first candidate).
+
+Creations that keep coming back are looked for in a separate weekly review over the past weeks. A
+review of a single day cannot see them.
 
 ### 2.2 The phone asks, nothing is pushed
 
@@ -117,7 +127,6 @@ later, which brings `cron.proactive` and the consent rules for jobs proposed by 
 
 | Point | Settled by |
 |---|---|
-| Does the review pick real unfinished subjects? This is the riskiest assumption. | Running the review by hand on real past conversations before writing any app code |
 | Does `/api/crons/recent` cover every agent, or only the active one? | A request against the live server with two agents that have jobs |
 | Does `attention` in `/api/sessions` report approvals for conversations that are not open? Seen in the source, not run. | A pending approval on the live server, with the conversation closed |
 | Does the WebUI show the consent card of v1.1.0? If not, the agent asks in plain text and creates the job only after a yes in the conversation. | The server upgrade |
@@ -137,10 +146,10 @@ The existing Inbox screen gains an "Open subjects" filter. Each entry shows the 
 conversation title, one line saying what is proposed, and two actions:
 
 - **Resume** opens the conversation. The proposal is placed in the input field, not sent.
-- **Close** removes the subject for good, unless the user writes in that conversation again.
+- **Close** removes the subject for good, unless the user works on it again.
 
-A subject that gets neither action stays in the list for 7 days, then leaves it. It never causes a
-second notification.
+A subject that gets neither action stays in the list for 7 days, then leaves it. Only the
+repeat rule of §1.2 can bring it back.
 
 ### 3.3 Creations that keep coming back
 
@@ -170,8 +179,8 @@ notification channels, so they can be silenced separately in the system settings
 | Area | Chosen solution | Justification |
 |---|---|---|
 | Background check | WorkManager, every 15 minutes, only with network | Without it nothing arrives when the app is closed. Same tool as Budget and TDAH, so no new way of working. |
-| Review | One scheduled Hermes job per proactive agent, tools limited to `session_search` | A review inside the app would need the model credentials on the phone. |
-| Review instructions | One skill, kept in this repository and installed on each proactive agent | Instructions typed into each job would drift apart from one agent to the next. |
+| Review | One daily and one weekly scheduled Hermes job per proactive agent, tools limited to `session_search` | A review inside the app would need the model credentials on the phone. |
+| Review instructions | One skill, kept in this repository (first version: `proactivity/review-instructions.md`) and installed on each proactive agent | Instructions typed into each job would drift apart from one agent to the next. |
 | Review result | JSON with a version number, read by a strict parser that rejects anything unexpected | A free-text result could end up in a notification as it is (§1.4). |
 | Rules of §1.2 | Pure Kotlin functions with no Android dependency | They are what protects the user from noise, so they must be fully covered by tests. |
 | Memory of proposed and closed subjects | DataStore, conversation ids and dates only | Titles and excerpts stored a second time would be one more place to protect. |
@@ -219,7 +228,7 @@ Rules that are not negotiable:
 |---|---|---|
 | Notifications for unfinished subjects | At most 1 per day | Count over the 14 days of §1.6 |
 | Relevant proposals in the phase 0 trial | At least 7 out of 10 | The user judges each proposal: would I have wanted to receive this? |
-| Same conversation proposed twice without a new user message | 0 | Automated test, then the 14 days |
+| Same subject proposed again outside the repeat rule | 0 | Automated test, then the 14 days |
 | Delay of an approval notification | _to decide_ | After 20 approvals timed on the phone, screen off, compared with the server timeout |
 | Token cost of a review | _to decide_ | After the first 7 runs, per agent |
 
@@ -249,6 +258,20 @@ A phase starts only when the previous one has met its exit criterion.
 
 **Exit:** the 7 out of 10 threshold is met. After two failed revisions of the instructions, §1.2 is
 reopened: either subjects are marked by the user, or the project stops.
+
+**Result, 2026-12-24: passed.** The user found all 10 proposals sensible, as one overall answer rather
+than one by one.
+
+- Nothing was proposed on 10 of the 19 days reviewed for the main agent. A daily review used about
+  2,300 tokens on average, with the conversations given as text, without `session_search`.
+- Two defects were found: repeated subjects and a missed event registration. With the revised
+  instructions, both repeats were recognised, the registration was found, and two recurring creations
+  were proposed. The user has not judged this second run.
+- Proposals vary from one run to the next: one of the first 10 was not found again.
+- 259 of the 395 conversations read from the two agents were automated kanban runs. They must be
+  filtered by code before the review.
+- The second agent has few real conversations, so the result rests almost entirely on one agent.
+- Hostile text (scenario E) was not tested.
 
 ### Phase 1 — Notifications
 
