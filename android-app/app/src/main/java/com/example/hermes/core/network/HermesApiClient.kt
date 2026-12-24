@@ -465,13 +465,14 @@ class HermesApiClient(
         executeEmptyResponse(request)
     }
 
+    /** false: the server no longer waits for this answer (expired, or answered elsewhere). */
     suspend fun respondApproval(baseUrl: String, sessionId: String, approvalId: String, approved: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
         val body = json.encodeToString(ApprovalRespondRequest(sessionId, approvalId, approved)).toRequestBody(jsonMediaType)
         val request = Request.Builder()
             .url("$baseUrl/api/approval/respond")
             .post(body)
             .build()
-        executeEmptyResponse(request)
+        executeRequest<ApprovalRespondResponse>(request).map { it.accepted }
     }
 
     suspend fun respondClarify(baseUrl: String, sessionId: String, answer: String): Result<Boolean> = withContext(Dispatchers.IO) {

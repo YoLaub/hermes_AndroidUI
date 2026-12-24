@@ -1076,8 +1076,14 @@ class ChatViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(pendingApproval = null) }
-            repository.respondApproval(sid, appr.id, approved)
+            reportUnanswered(repository.respondApproval(sid, appr.id, approved), approved)
         }
+    }
+
+    /** A yes that did not reach the agent must not look like one that did. */
+    private fun reportUnanswered(result: Result<Boolean>, approved: Boolean) {
+        val message = unansweredApproval(result, approved) ?: return
+        _uiState.update { it.copy(error = message) }
     }
 
     fun respondClarify(answer: String) {
@@ -1159,7 +1165,7 @@ class ChatViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(pendingApproval = null, yoloEnabled = true) }
             repository.setYoloStatus(sid, true)
-            repository.respondApproval(sid, approvalId, true)
+            reportUnanswered(repository.respondApproval(sid, approvalId, true), approved = true)
         }
     }
 

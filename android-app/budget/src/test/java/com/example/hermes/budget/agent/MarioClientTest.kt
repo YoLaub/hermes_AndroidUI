@@ -131,7 +131,7 @@ class MarioClientTest {
         client.approve("s1", "ap1", approved = false)
         assertEquals(listOf("/api/clarify/respond", "/api/approval/respond"), fake.seen.map { it.first })
         assertTrue(fake.seen[0].third.contains("Santé"))
-        assertTrue(fake.seen[1].third.contains("\"approved\":false"))
+        assertTrue(fake.seen[1].third.contains("\"choice\":\"deny\""))
     }
 
     @Test
