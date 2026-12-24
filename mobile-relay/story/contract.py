@@ -126,7 +126,8 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
         },
         "propositions_en_attente": [{"kind": p["kind"], "content": p["content"]}
                                     for p in store.rows("proposal", story_id=story_id, status="open")],
-        "echanges": [_spoken(turn) for turn in store.rows("turn", story_id=story_id, status="answered")][-HISTORY_TURNS:],
+        "echanges": [_spoken(turn) for turn in store.rows("turn", story_id=story_id)
+                     if turn["status"] != "pending" and (turn["text"] or turn["question"])][-HISTORY_TURNS:],
         "message": message,
     }
     body = {"instructions": INSTRUCTIONS, "store": False,

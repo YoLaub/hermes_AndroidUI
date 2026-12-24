@@ -163,20 +163,23 @@ class Change:
             raise NotFound(entity)
         return row
 
-    def insert(self, entity: str, values: dict) -> dict:
+    def insert(self, entity: str, values: dict, logged: bool = True) -> dict:
+        """`logged=False` keeps a row out of the undo: what the agent adds beside the notes it took."""
         row = {"id": uuid.uuid4().hex, **values, "created_at": self._now, "updated_at": self._now}
         _write(self.conn, _known(entity), row)
         after = _row(self.conn, entity, row["id"])
-        self._log(entity, row["id"], None, after)
+        if logged:
+            self._log(entity, row["id"], None, after)
         return after
 
-    def update(self, entity: str, entity_id: str, values: dict) -> dict:
+    def update(self, entity: str, entity_id: str, values: dict, logged: bool = True) -> dict:
         before = self.get(entity, entity_id)
         values = {**values, "updated_at": self._now}
         self.conn.execute(f"UPDATE {entity} SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
                           (*values.values(), entity_id))
         after = _row(self.conn, entity, entity_id)
-        self._log(entity, entity_id, before, after)
+        if logged:
+            self._log(entity, entity_id, before, after)
         return after
 
     def delete(self, entity: str, entity_id: str) -> None:
@@ -277,19 +280,28 @@ class StoryStore:
                 raise UndoRefused("already undone")
             try:
                 for entry in reversed(entries):
-                    entity, entity_id, before = entry["entity"], entry["entity_id"], _load(entry["before"])
-                    if _row(conn, entity, entity_id) != _load(entry["after"]):
-                        raise UndoRefused("the content changed since")
-                    if before is None:
-                        conn.execute(f"DELETE FROM {entity} WHERE id = ?", (entity_id,))
-                    elif entry["after"] is None:
-                        _write(conn, entity, before)
-                    else:
-                        conn.execute(f"UPDATE {entity} SET {', '.join(f'{name} = ?' for name in before)} WHERE id = ?",
-                                     (*before.values(), entity_id))
+                    self._restore(conn, entry["entity"], entry["entity_id"], _load(entry["before"]), _load(entry["after"]))
             except sqlite3.IntegrityError as error:
                 raise UndoRefused("other content depends on this change") from error
             conn.execute("UPDATE change_log SET undone_at = ? WHERE change_group = ?", (self._now(), group))
+
+    def _restore(self, conn, entity: str, entity_id: str, before: Optional[dict], after: Optional[dict]) -> None:
+        """Puts back the columns this change wrote, and only if they still hold what it wrote."""
+        current = _row(conn, entity, entity_id)
+        if after is None:
+            if current is not None:
+                raise UndoRefused("the content changed since")
+            _write(conn, entity, before)
+            return
+        written = [name for name in after if name != "updated_at" and (before is None or before[name] != after[name])]
+        if current is None or any(current[name] != after[name] for name in written):
+            raise UndoRefused("the content changed since")
+        if before is None:
+            conn.execute(f"DELETE FROM {entity} WHERE id = ?", (entity_id,))
+        else:
+            values = {name: before[name] for name in written} | {"updated_at": self._now()}
+            conn.execute(f"UPDATE {entity} SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
+                         (*values.values(), entity_id))
 
     def delete_story(self, story_id: str) -> None:
         """For good: the discussion, the notebook, the plan, the ideas filed there and their log."""
