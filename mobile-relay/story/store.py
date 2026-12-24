@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -215,6 +216,7 @@ class StoryStore:
     def __init__(self, path: str, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.path = path
         self._clock = clock
+        self._shared = threading.local()
         if os.path.dirname(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
         with self._transaction() as conn:
@@ -241,12 +243,30 @@ class StoryStore:
 
     @contextmanager
     def _reading(self) -> Iterator[sqlite3.Connection]:
+        shared = getattr(self._shared, "conn", None)
+        if shared is not None:
+            yield shared
+            return
         conn = sqlite3.connect(self.path, timeout=10)
         try:
             conn.row_factory = sqlite3.Row
             yield conn
         finally:
             conn.close()
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """Every read of this thread inside it sees the same moment. Read only: a write in it would wait for itself."""
+        if getattr(self._shared, "conn", None) is not None:
+            yield
+            return
+        with self._reading() as conn:
+            conn.execute("BEGIN")
+            self._shared.conn = conn
+            try:
+                yield
+            finally:
+                self._shared.conn = None
 
     def _now(self) -> str:
         return self._clock().astimezone(timezone.utc).isoformat(timespec="microseconds")

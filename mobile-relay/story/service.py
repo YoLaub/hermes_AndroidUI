@@ -33,7 +33,8 @@ def _text(value, name: str, *, required: bool = True, limit: int = MAX_TEXT) -> 
 
 def _title_from(text: str) -> str:
     line = " ".join(text.split())
-    return line if len(line) <= 60 else line[:60].rsplit(" ", 1)[0] + "…"
+    line = line[:1].upper() + line[1:]
+    return line if len(line) <= 45 else line[:45].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
 
 
 class StoryService:
@@ -89,7 +90,11 @@ class StoryService:
         return sorted(result, key=lambda item: item["touched_at"], reverse=True)
 
     def notebook(self, story_id: str) -> dict:
-        """Everything of one story, as the app shows it."""
+        """Everything of one story at one moment, as the app shows it."""
+        with self.store.snapshot():
+            return self._notebook(story_id)
+
+    def _notebook(self, story_id: str) -> dict:
         story = self._story(story_id)
         entries = [{k: e[k] for k in ("id", "kind", "title", "content", "certainty", "origin", "quote")}
                    for e in self.store.rows("entry", story_id=story_id)]
@@ -183,7 +188,8 @@ class StoryService:
         turn = self.store.get("turn", turn_id)
         if turn is None:
             raise NotFound("turn")
-        request = contract.build_request(self.store, story_id, turn["text"], self._model)
+        with self.store.snapshot():
+            request = contract.build_request(self.store, story_id, turn["text"], self._model)
         try:
             return contract.read_answer(self._ask(request))
         except contract.Unreadable as error:

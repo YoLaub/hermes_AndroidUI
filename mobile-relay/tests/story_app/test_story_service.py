@@ -65,7 +65,7 @@ def test_an_idea_sent_twice_is_kept_once(service, store):
 
 def test_filing_opens_a_story_from_the_idea(service, store, story):
     row = store.get("story", story)
-    assert (row["title"], row["state"]) == ("à chaque gare, quelqu'un doit descendre", "active")
+    assert (row["title"], row["state"]) == ("À chaque gare, quelqu'un doit descendre", "active")
     assert service.inbox() == []
 
 
@@ -260,7 +260,7 @@ def test_an_answer_does_not_block_the_undo_of_a_rename(service, agent, story):
     service.say(story, "oui", None)
     service.undo(story, group)
     row = service.notebook(story)["story"]
-    assert row["title"] == "à chaque gare, quelqu'un doit descendre" and row["core_ready"]
+    assert row["title"] == "À chaque gare, quelqu'un doit descendre" and row["core_ready"]
 
 
 @pytest.mark.parametrize("values", [{}, {"format": "poem"}, {"state": "lost"}, {"title": "  "}, {"id": "x"}, {"core_ready": 1}])
@@ -352,3 +352,24 @@ def test_turns_run_in_the_background(store, story):
             return
         threading.Event().wait(0.01)
     pytest.fail(f"no answer after the agent replied ({service_module.__name__})")
+
+
+def test_an_answer_arriving_during_a_read_shows_whole_or_not_at_all(service, agent, store, story, monkeypatch):
+    """The app stops asking once a turn is answered: notes missing from that read would stay unseen."""
+    agent.answers = [answer(notes=[{"kind": "character", "title": "Alice", "content": "Alice choisit", "quote": "c'est elle"}])]
+    writer = threading.Thread(target=lambda: service.say(story, "Alice, c'est elle.", "t1"))
+    read = store.rows
+
+    def rows(entity, **equals):
+        found = read(entity, **equals)
+        if entity == "entry" and threading.current_thread() is not writer and writer.ident is None:
+            writer.start()
+            writer.join(0.3)
+        return found
+
+    monkeypatch.setattr(store, "rows", rows)
+    during = service.notebook(story)
+    writer.join(5)
+    after = service.notebook(story)
+    assert (len(during["entries"]), len(during["turns"])) == (0, 0)
+    assert (len(after["entries"]), after["turns"][-1]["question"]) == (1, "Et après ?")
