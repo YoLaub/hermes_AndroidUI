@@ -272,10 +272,6 @@ def test_grouping_needs_exactly_one_of_name_or_group(tools):
 
 # ── Items in a project (spec §12.7) ──────────────────────────────────────────
 
-def projects(tools):
-    return call(tools, "tdah_list_projects")["projects"]
-
-
 def test_a_drop_puts_its_items_in_a_project_it_creates_in_one_receipt(tools):
     receipt = drop(tools, [{"kind": "task", "title": "Bûche", "project_title": "Préparer Noël"},
                            {"kind": "task", "title": "Laver les nappes", "project_title": "préparer noël "},
