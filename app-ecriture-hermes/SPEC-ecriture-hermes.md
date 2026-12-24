@@ -2,7 +2,7 @@
 
 The writing app of Hermes, named Atelier (decided 2026-12-24). A story workshop: an idea with no shape yet becomes a built story, in the format that suits it.
 
-- **Decided**: chosen by Yoann on 2026-12-24.
+- **Decided**: chosen by the owner on 2026-12-24.
 - **Proposal**: written for this spec, to be reviewed.
 - `_to decide_`: open, always followed by what will settle it.
 
@@ -24,7 +24,7 @@ unclear who decided something, the clearer option wins.
   Consequence: the game needs a map of choices, a screen the others do not have. It is built last (§7).
 - Android only. Data lives on the server, so a web version can follow without moving it.
 - Voice is dictation: the phone turns speech into text, the agent answers in writing.
-- First user: Yoann. Nothing personal in the app or the prompts it sends. The profile is Yoann's own
+- First user: the owner. Nothing personal in the app or the prompts it sends. The profile is the owner's own
   (§4); another person gets a neutral copy of it.
 
 ### 1.2 What it is not
@@ -157,7 +157,7 @@ cover the rest.
 - `platform_toolsets.api_server` holds browser, connections, kanban and web. It must be empty.
 - The profile's memory is on for every path, so what it remembers from the WebUI may enter an app request. The installed
   version (v1.0.4, code read on 2026-12-24) has no way to skip it for the API only: it is turned off for the whole
-  profile, or the app gets its own copy of the profile. `_to decide_` by Yoann before going live.
+  profile, or the app gets its own copy of the profile. `_to decide_` by the owner before going live.
 
 ### 4.1 Data
 
@@ -222,13 +222,16 @@ content has changed since, as in Gaston.
 A message is saved, answered `202`, then answered by the agent in the background; the app reads the story again until
 the message is no longer `pending`. A `failed` message says `AGENT_UNREACHABLE`, `AGENT_UNREADABLE` or
 `AGENT_INTERRUPTED` (the relay restarted) and can be sent again. The relay reads `STORY_DB_PATH`,
-`STORY_HERMES_API_URL`, `STORY_HERMES_API_KEY` and, if set, `STORY_HERMES_MODEL`.
+`STORY_HERMES_API_URL` (default: the `ecrivain` profile on the shared gateway) and, if set, `STORY_HERMES_MODEL`.
+The agent's key is `STORY_HERMES_API_KEY`, else the file `story_hermes.key` of `STORY_SECRETS_DIR` (`/data/secrets`).
+Once a day `stories.db` is copied to `story-backups/` on the same volume, seven copies kept: a deleted story leaves the
+copies after a week, and a lost server loses both.
 
 ## 7. Stages
 
 **Phase 0, throwaway trial.** A script, no app. Two invented stories meant for different formats are developed from
 the first idea to five planned scenes each.
-*Exit:* Yoann finds the questions useful on both; the answers keep the expected structure; the format advice is
+*Exit:* the owner finds the questions useful on both; the answers keep the expected structure; the format advice is
 argued. Otherwise §3.3 and §3.4 are reopened before any app code.
 
 ### 7.1 Phase 0: simulated on 2026-12-24, exit not yet granted
@@ -253,7 +256,7 @@ Defects found, now covered by §3.3, §3.4, §3.5 and §4.1:
 - The agent recommended a novel to someone who had pictured a film from the start, and had never asked.
 
 Limits: the person was simulated, the model is not the one of the Hermes profile, and no game was developed.
-*Still required for the exit:* Yoann reads the two conversations and finds the questions useful; the film reaches five
+*Still required for the exit:* the owner reads the two conversations and finds the questions useful; the film reaches five
 scenes, the short story one more.
 
 ### 7.2 Phase 0 again, with the real `ecrivain` profile, 2026-12-24
@@ -321,7 +324,7 @@ with v0.2 was not tried. Consequence (Proposal): the model is a setting of the r
 Still weak: leads often judged expected, and the format asked again (the relay skips that step, §3.3).
 
 **Phase 1, mock-ups.** Inbox, stories, notebook, discussion, plan.
-*Exit:* Yoann approves the screens. Done on 2026-12-24 (§7.4): development started on Yoann's go.
+*Exit:* the owner approves the screens. Done on 2026-12-24 (§7.4): development started on the owner's go.
 
 **Phase 2, one story from end to end.** Relay, profile, drop, dictation, core, format, short story and film plans, undo.
 *Exit:* scenarios 1, 2, 3 and 5 pass on the phone with the packaged APK.

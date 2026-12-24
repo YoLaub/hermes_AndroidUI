@@ -22,7 +22,7 @@ Branch `feat/atelier`, from `dev`. Each step is test first, committed alone, sui
 | A5 | format choice, plans for short story and film, scene editing and reordering |
 | A6 | dictation, keyboard, enlarged fonts, TalkBack, dark theme, on the phone |
 
-## Going live (each needs Yoann's go)
+## Going live (each needs the owner's go)
 
 - `ecrivain`: no tool on the API path, memory cut for the app, its gateway reachable from the relay only.
 - Backup of `stories.db`, then relay deployment and app token.
