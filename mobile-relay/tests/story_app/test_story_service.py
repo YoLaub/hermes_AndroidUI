@@ -77,6 +77,13 @@ def test_an_idea_is_filed_once(service, store):
     assert len(store.rows("story")) == 1
 
 
+def test_each_story_gets_its_own_lasting_mark(service, store, story):
+    others = [service.file_drop(service.drop("x", "text", None)["id"], None)["story_id"] for _ in range(4)]
+    store.delete_story(others[0])
+    last = service.file_drop(service.drop("x", "text", None)["id"], None)["story_id"]
+    assert {s["id"]: s["mark"] for s in service.stories()} == {story: 0, others[1]: 2, others[2]: 3, others[3]: 4, last: 5}
+
+
 def test_filing_can_be_undone(service, story):
     drop = service.drop("une autre", "text", None)["id"]
     group = service.file_drop(drop, story)["change_group"]

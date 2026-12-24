@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS story (
     state TEXT NOT NULL DEFAULT 'reserve' CHECK (state IN {_in(STATES)}),
     format TEXT CHECK (format IS NULL OR format IN {_in(FORMATS)}),
     core_ready INTEGER NOT NULL DEFAULT 0 CHECK (core_ready IN (0, 1)),
+    mark INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

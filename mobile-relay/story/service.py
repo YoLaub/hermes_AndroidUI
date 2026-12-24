@@ -70,8 +70,9 @@ class StoryService:
         with self.store.change(story_id) as change:
             if new:  # out of the undo: by then the story may hold a discussion
                 text = drop["raw_text"]
+                mark = change.conn.execute("SELECT COALESCE(MAX(mark), -1) + 1 FROM story").fetchone()[0]
                 change.insert("story", {"id": story_id, "title": _title_from(text), "pitch": text[:300],
-                                        "state": "active"}, logged=False)
+                                        "state": "active", "mark": mark}, logged=False)
             change.update("idea_drop", drop_id, {"story_id": story_id})
         return {"story_id": story_id, "change_group": change.group}
 
@@ -382,7 +383,7 @@ def _scene_values(values: dict, base: dict) -> tuple[str, dict]:
 
 
 def _story_view(story: dict) -> dict:
-    return {**{k: story[k] for k in ("id", "title", "pitch", "state", "format", "created_at")},
+    return {**{k: story[k] for k in ("id", "title", "pitch", "state", "format", "mark", "created_at")},
             "core_ready": bool(story["core_ready"])}
 
 
