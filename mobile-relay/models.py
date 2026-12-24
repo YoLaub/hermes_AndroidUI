@@ -51,6 +51,8 @@ class MobileCallItem(BaseModel):
 
 class MobileCommandArguments(BaseModel):
     image_path: Optional[str] = None
+    # image_save only: the single-use id the agent phone fetches the image with.
+    image_id: Optional[str] = None
     element_ref: Optional[str] = None
     text: Optional[str] = None
     direction: Optional[str] = None

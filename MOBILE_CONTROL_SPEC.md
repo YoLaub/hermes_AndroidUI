@@ -329,6 +329,30 @@ LinkedIn versions exposing separate messaging and publishing share activities ar
 
 Only the `linkedin-drafts/` cache subdirectory is exposed by the non-exported FileProvider. Failed preparations delete their file. Files handed to LinkedIn remain available for the draft and are purged after 24 hours on the next preparation (or by Android cache eviction). The image path, caption and image bytes are not logged by the relay. Existing normalized errors apply (`PROFILE_DENIED`, `APP_NOT_ALLOWED`, `MODE_DENIED`, `INVALID_ARGUMENTS`, `SESSION_EXPIRED`, `ACTION_FAILED`); no error code is added.
 
+### 2.15 Sending an image to the agent phone's gallery
+
+For the standing profile only (`phone-agent`, 2.13): an image the agent produced on the server is saved in the gallery of its own
+phone, where any app (Instagram, WhatsApp…) can pick it. Nothing is opened, attached or published by this operation. The agent
+phone has no WebUI access, so the bytes go through the relay, never through the model.
+
+1. MCP tool `mobile_image_upload` (no argument) returns a ready-to-run `curl` command holding a **single-use ticket**, valid
+   5 minutes. One ticket per phone: a new one replaces the previous one. Any other profile gets `PROFILE_DENIED`.
+2. `POST /api/phone-images` with the raw file as body and the ticket in the `X-Image-Ticket` header (never in the URL, which
+   access logs record). The ticket is consumed by the first request that presents it, even if the image is then refused. An
+   unknown, used or expired ticket is HTTP 401 and counts as a rejected credential (same throttling as the other routes). JPEG or
+   PNG only, recognised from its first bytes, 10 MiB at most (`INVALID_ARGUMENTS`, HTTP 400 or 413).
+3. The relay sends the phone the command `image_save` with `arguments.image_id` (random, single-use), valid 60 seconds (relay
+   wait: 65 seconds).
+4. The phone fetches `GET /api/phone-images/{image_id}` with `X-Device-Id` and `X-Device-Token`. Only the agent phone the image
+   is meant for gets it, once; anything else is HTTP 404 (401 for bad credentials). Redirects are refused. The phone checks the
+   size, the JPEG/PNG type and the dimensions (25 million pixels at most), then saves it under `Pictures/Hermes` (Android 10+).
+5. The upload request answers with the outcome: `{"status": "saved"}`, or `{"status": "error", "error_code", "message"}` with the
+   normalized codes of section 3 (HTTP 502 when the phone refused or could not do it). No error code is added.
+
+The image is held **in the relay's memory only** and dropped as soon as the phone's answer (or its absence) is known; never stored,
+never logged. The audit records `IMAGE_SAVE` with the size and the outcome only.
+A phone in the strict edition refuses `image_save` (`PROFILE_DENIED`), whatever the relay says.
+
 ## 3. Codes d'Erreur Normalisés
 
 | Code d'Erreur | Signification |

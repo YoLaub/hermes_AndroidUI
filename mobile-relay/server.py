@@ -19,6 +19,7 @@ import budget_routes
 import budget_tools
 import legal_pages
 import memory_validations
+import phone_images
 import tdah_routes
 import tdah_tools
 from aether_observation import ObservationBodyLimit
@@ -742,6 +743,82 @@ async def unpair_device_route(request: Request, device_id: str):
     log_event("device_unpaired", device_id=device_id, was_connected=websocket is not None)
     return {"ok": True}
 
+# ── Images for the agent phone ───────────────────────────────────────────────
+
+IMAGE_COMMAND_TTL_SECONDS = 60
+IMAGE_WAIT_SECONDS = 65.0
+
+
+def _image_error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"status": "error", "error_code": code, "message": message})
+
+
+@app.post("/api/phone-images")
+async def upload_phone_image(request: Request, x_image_ticket: Optional[str] = Header(None)):
+    """The agent's image, handed to its phone before answering: the answer says whether the phone saved it."""
+    source = client_ip(request)
+    enforce_not_blocked(source, "phone_image")
+    if not x_image_ticket:
+        raise HTTPException(status_code=401, detail="Missing image ticket.")
+    device_id = phone_images.transfers.redeem_ticket(x_image_ticket)
+    if device_id is None:
+        note_auth_failure(source, "phone_image")
+        raise HTTPException(status_code=401, detail="Unknown, used or expired image ticket: ask for a new one.")
+    try:
+        data = await phone_images.read_bounded(request.stream())
+    except phone_images.ImageTooLarge:
+        return _image_error(413, "INVALID_ARGUMENTS", "Image de plus de 10 Mo.")
+    mime = phone_images.image_mime(data)
+    if mime is None:
+        return _image_error(400, "INVALID_ARGUMENTS", "Le fichier doit être une image JPEG ou PNG.")
+
+    session = manager.active_sessions.get(device_id)
+    policy = policy_for(session.allowed_profile) if session is not None and not session.is_expired else None
+    if policy is None or not policy.standing:
+        return _image_error(502, "SESSION_REQUIRED", "Le téléphone de l'agent n'est plus connecté au relais.")
+
+    image_id = phone_images.transfers.put(device_id, data, mime)
+    try:
+        cmd = MobileCommand(
+            command_id="cmd_" + str(uuid.uuid4()),
+            session_id=session.session_id,
+            device_id=device_id,
+            operation="image_save",
+            target_package=session.target_package,
+            expires_at=int((time.time() + IMAGE_COMMAND_TTL_SECONDS) * 1000),
+            arguments=MobileCommandArguments(image_id=image_id),
+        )
+        result = await manager.send_command_to_device(device_id, cmd, timeout=IMAGE_WAIT_SECONDS)
+    finally:
+        phone_images.transfers.discard(image_id)
+    saved = result.status == "success"
+    code = None if saved else result.error_code or "ACTION_FAILED"
+    log_audit(str(uuid.uuid4()), device_id, session.allowed_profile, "IMAGE_SAVE", "OK" if saved else "REFUSED",
+              f"bytes={len(data)}" if saved else code)
+    log_event("image_save", device_id=device_id, command_id=cmd.command_id, status=result.status, error_code=code,
+              bytes=len(data))
+    if not saved:
+        return _image_error(502, code, result.message or "Le téléphone n'a pas enregistré l'image.")
+    return {"status": "saved", "message": "Image enregistrée dans la galerie du téléphone (dossier Hermes)."}
+
+
+@app.get("/api/phone-images/{image_id}")
+def download_phone_image(request: Request, image_id: str, x_device_id: Optional[str] = Header(None),
+                         x_device_token: Optional[str] = Header(None)):
+    source = client_ip(request)
+    enforce_not_blocked(source, "phone_image")
+    if not x_device_id or not x_device_token:
+        raise HTTPException(status_code=401, detail="Missing device credentials.")
+    kind = authenticate_phone(x_device_id, x_device_token)
+    if kind is None:
+        note_auth_failure(source, "phone_image")
+        raise HTTPException(status_code=401, detail="Invalid device credentials.")
+    image = phone_images.transfers.claim(image_id, x_device_id) if kind == "agent_phone" else None
+    if image is None:
+        raise HTTPException(status_code=404, detail="No such image.")
+    return Response(content=image.data, media_type=image.mime, headers={"Cache-Control": "no-store"})
+
+
 # ── WebSocket Device Endpoint ────────────────────────────────────────────────
 
 STANDING_SESSION_SECONDS = 365 * 24 * 3600
@@ -970,6 +1047,11 @@ async def websocket_device_endpoint(
 # ── MCP Streamable HTTP Endpoint for Hermes Profiles ─────────────────────────
 
 MCP_TOOLS = [
+    {
+        "name": "mobile_image_upload",
+        "description": "Envoie une image (visuel, photo, fichier JPEG ou PNG) du serveur Hermes vers la galerie du téléphone dédié à l'agent, pour la joindre ensuite dans Instagram, WhatsApp ou une autre application. Retourne une commande curl à lancer dans le terminal avec le chemin du fichier (ticket à usage unique, 5 minutes, 10 Mo au plus) ; la réponse de curl dit si le téléphone a enregistré l'image. N'ouvre aucune application et ne publie rien. Réservé au téléphone dédié à l'agent.",
+        "inputSchema": {"type": "object", "properties": {}}
+    },
     {
         "name": "mobile_linkedin_draft",
         "description": "Prépare un brouillon LinkedIn avec une image JPEG/PNG générée dans un workspace autorisé. image_path est le chemin absolu du fichier sur le serveur Hermes (pas une URL). Réservé à john, session interaction ciblant LinkedIn. Ouvre le brouillon et termine le contrôle : l’utilisateur vérifie puis publie lui-même. Ne publie jamais automatiquement.",
@@ -1390,6 +1472,24 @@ async def mcp_stream_endpoint(request: Request):
                 req_id,
                 "SESSION_EXPIRED: La session de contrôle a expiré. Une nouvelle session doit être démarrée sur le téléphone.",
                 protocol_version=negotiated_version
+            )
+
+        if tool_name == "mobile_image_upload":
+            if not policy_for(session.allowed_profile).standing:
+                return format_mcp_error(req_id, "PROFILE_DENIED: Cet envoi est réservé au téléphone dédié à l'agent.",
+                                        protocol_version=negotiated_version)
+            ticket = phone_images.transfers.issue_ticket(session.device_id)
+            log_event("image_ticket_issued", profile=authenticated_profile, device_id=session.device_id)
+            # The address this very request came through: the agent's shell is on the same network as its MCP client.
+            return format_mcp_response(
+                req_id,
+                "Lancez cette commande dans le terminal, en remplaçant CHEMIN_DE_L_IMAGE par le chemin du fichier JPEG ou "
+                "PNG (ticket à usage unique, valable 5 minutes) :\n\n"
+                f"curl -sS --max-time 90 -H 'X-Image-Ticket: {ticket}' --data-binary '@CHEMIN_DE_L_IMAGE' "
+                f"{str(request.base_url).rstrip('/')}/api/phone-images\n\n"
+                "La réponse \"status\": \"saved\" signifie que l'image est dans la galerie du téléphone (dossier Hermes). "
+                "Toute autre réponse signifie qu'elle n'y est pas.",
+                protocol_version=negotiated_version,
             )
 
         op_map = {
