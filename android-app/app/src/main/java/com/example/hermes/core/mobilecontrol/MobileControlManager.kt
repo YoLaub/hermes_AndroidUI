@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.util.UUID
 
 class MobileControlManager(
@@ -679,6 +680,24 @@ class MobileControlManager(
                     }
                     MobileCommandResult(commandId = cmd.commandId, status = MobileCommandStatus.SUCCESS,
                         executedAt = System.currentTimeMillis(), message = "Brouillon LinkedIn ouvert. Vérifiez et publiez manuellement sur le téléphone.")
+                }
+
+                "image_save" -> {
+                    val imageId = cmd.arguments?.imageId
+                    val problem = AgentImageRules.rejection(policy, session.allowedProfile, imageId)
+                    if (problem != null) return reject(cmd, problem, "Enregistrement d'image non autorisé ou arguments invalides.")
+                    val relayUrl = preferences.mobileRelayUrl.first()?.takeIf { it.isNotBlank() } ?: DEFAULT_RELAY_URL
+                    val deviceId = preferences.mobileDeviceId.first().orEmpty()
+                    val deviceToken = preferences.mobileDeviceToken.first().orEmpty()
+                    try {
+                        AgentImageSaver(context).save { AgentImageDownloader().download(relayUrl, imageId!!, deviceId, deviceToken, it) }
+                    } catch (e: IOException) {
+                        Log.w(TAG, "event=image_save_failed command_id=${cmd.commandId} error=${e.javaClass.simpleName}")
+                        return reject(cmd, "ACTION_FAILED", "Image non enregistrée : ${e.message}")
+                    }
+                    logAudit("IMAGE_SAVE", session.targetPackage, "SUCCESS", null, session.allowedProfile)
+                    MobileCommandResult(commandId = cmd.commandId, status = MobileCommandStatus.SUCCESS,
+                        executedAt = System.currentTimeMillis(), message = "Image enregistrée dans la galerie (dossier Hermes).")
                 }
 
                 "end_session" -> {
