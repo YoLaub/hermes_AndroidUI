@@ -122,6 +122,15 @@ class UpdateCapture(Args):
     status: Literal["new", "processed", "kept"]
 
 
+_PROJECT_ID = ("The id of the real_world project this item belongs to, from tdah_list_projects.")
+
+
+def _project_title(value: Optional[str]) -> Optional[str]:
+    if value is not None and not value.strip():
+        raise ValueError("give the project a real title")
+    return value.strip() if value is not None else None
+
+
 class NewItem(Args):
     """One item made from a drop: a task, a deadline, a thought or an idea."""
     kind: ItemKind
@@ -133,10 +142,29 @@ class NewItem(Args):
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT)
     duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN)
+    project_id: Optional[str] = Field(None, **ID, description=_PROJECT_ID)
 
     @model_validator(mode="after")
     def _date_rule(self):
         _no_invented_date(self)
+        return self
+
+
+class DropItem(NewItem):
+    """One item of a drop, put in an existing project (project_id) or a new one (project_title), never both."""
+    project_title: Optional[str] = Field(None, **TITLE, description=(
+        "Short plain title of the project this item belongs to, when none fits yet: it is created once per title. A "
+        "real_world project still open with this title is reused."))
+
+    @field_validator("project_title")
+    @classmethod
+    def _real_title(cls, value):
+        return _project_title(value)
+
+    @model_validator(mode="after")
+    def _one_project(self):
+        if self.project_id is not None and self.project_title is not None:
+            raise ValueError("give project_id or project_title, not both")
         return self
 
 
@@ -155,7 +183,7 @@ class AddCaptureWithItems(AddCapture):
     undo as a whole. The capture ends processed, or kept when items is empty. Same rules as for one item: an idea or a
     thought never becomes a task by itself; a vague date is due_uncertain with the person's words in due_hint and no
     due_at."""
-    items: list[NewItem] = Field(max_length=20)
+    items: list[DropItem] = Field(max_length=60)
 
 
 class UpdateItem(Args):
@@ -175,6 +203,7 @@ class UpdateItem(Args):
     review_hint: Optional[str] = Field(None, max_length=300)
     remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
     duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN + " Give null to clear it.")
+    project_id: Optional[str] = Field(None, **ID, description=_PROJECT_ID + " Give null to take it out.")
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
@@ -199,6 +228,25 @@ class GroupItems(Args):
         return self
 
 
+class PutInProject(Args):
+    """Put items, whatever their state, in one real_world project: an existing one (project_id) or a new one you name
+    (project_title; one still open with this title is reused). The person gets a receipt and can undo it."""
+    item_ids: list[str] = Field(min_length=1, max_length=100)
+    project_title: Optional[str] = Field(None, **TITLE)
+    project_id: Optional[str] = Field(None, **ID)
+
+    @field_validator("project_title")
+    @classmethod
+    def _real_title(cls, value):
+        return _project_title(value)
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if (self.project_title is None) == (self.project_id is None):
+            raise ValueError("give exactly one of project_title (new project) or project_id (existing project)")
+        return self
+
+
 class Alternative(Args):
     """One open task or deadline that comes next by the same rules, with its own true reason."""
     item_id: str = Field(**ID)
@@ -214,7 +262,7 @@ class Alternative(Args):
 
 class SetNextAction(Args):
     """Set the one next action shown first in the app, with one short sentence of reason. kind item needs item_id;
-    kind triage (sorting things out together, when there is too much) has no item_id."""
+    kind triage (sorting things out together, only when the person asks for it) has no item_id."""
     kind: Literal["item", "triage"] = "item"
     item_id: Optional[str] = Field(None, **ID)
     reason: str = Field(min_length=1, max_length=300)
@@ -269,7 +317,7 @@ class Step(Args):
 class UpsertProject(Args):
     """Create a project (no id: title and kind needed) or change the given fields of one (its id). kind idea is
     explored with its sheet (interest, benefits, constraints, unknowns, first_action) and commits to nothing: never
-    create tasks from it by yourself. kind real_world is a plan of ordered steps, not something you carry out. kind
+    create tasks from it by yourself. kind real_world holds his tasks (tdah_put_in_project) and, if he wants a plan, ordered steps; you do not carry it out. kind
     digital is framed with outcome (the expected result) and limits. steps, when given, becomes the whole ordered list:
     a step left out is removed."""
     id: Optional[str] = Field(None, **ID)
@@ -584,6 +632,7 @@ MODELS = {
     "tdah_create_item": CreateItem,
     "tdah_update_item": UpdateItem,
     "tdah_group_items": GroupItems,
+    "tdah_put_in_project": PutInProject,
     "tdah_set_next_action": SetNextAction,
     "tdah_list_captures": ListCaptures,
     "tdah_list_items": ListItems,
@@ -662,6 +711,7 @@ class TdahTools:
             "tdah_create_item": self._create_item,
             "tdah_update_item": self._update_item,
             "tdah_group_items": self._group_items,
+            "tdah_put_in_project": self._put_in_project,
             "tdah_set_next_action": self._set_next_action,
             "tdah_list_captures": self._list_captures,
             "tdah_list_items": self._list_items,
@@ -754,6 +804,29 @@ class TdahTools:
         if args.source == "photo" and self.store.rows("capture", file_ref=args.file_ref):
             raise TdahError("INVALID_ARGUMENTS", "this photo is already recorded as a capture: one photo, one drop")
 
+    def _require_item_project(self, project_id: Optional[str]) -> None:
+        """Items go in a real_world project only: an idea commits to nothing, a digital one is the agent's missions."""
+        if project_id is None:
+            return
+        project = self.store.get("project", project_id)
+        if project is None:
+            raise LookupError(f"project {project_id} not found")
+        if project["kind"] != "real_world":
+            raise TdahError("INVALID_ARGUMENTS", "only a real_world project holds items")
+
+    def _titled_project(self, title: str, created: dict) -> tuple:
+        """The project of that title and the ops that make it: one still open is reused, else it is created, once
+        per title in `created` (casefolded title -> ref)."""
+        key = title.casefold()
+        if key in created:
+            return created[key], []
+        for project in self.store.rows("project", kind="real_world"):
+            if project["title"].strip().casefold() == key and project["state"] not in ("done", "abandoned"):
+                return project["id"], []
+        created[key] = Op.ref(f"project:{key}")
+        values = {"title": title, "kind": "real_world", "state": "planned"}
+        return created[key], [Op.insert("project", values, ref=created[key].name)]
+
     def _authorise(self, mission_id: Optional[str], capability: str) -> None:
         """The independent check (spec §5.2): a write for a mission needs a valid authorisation of that mission for
         that capability. Without one, nothing is written, the mission goes blocked with the missing capability as its
@@ -813,8 +886,14 @@ class TdahTools:
         self._require_photo(args)
         capture = {**args.model_dump(exclude_none=True, exclude={"items"}), "received_at": self.store._now()}
         ops = [Op.insert("capture", capture, ref="capture")]
-        ops += [Op.insert("item", {**_bools_as_ints(item.model_dump(exclude_none=True)), "capture_id": Op.ref("capture"),
-                                   "source": self.actor}) for item in args.items]
+        created: dict = {}
+        for item in args.items:
+            self._require_item_project(item.project_id)
+            values = _bools_as_ints(item.model_dump(exclude_none=True, exclude={"project_title"}))
+            if item.project_title is not None:
+                values["project_id"], project_ops = self._titled_project(item.project_title, created)
+                ops += project_ops
+            ops.append(Op.insert("item", {**values, "capture_id": Op.ref("capture"), "source": self.actor}))
         status = "processed" if args.items else "kept"
         group = self.store.apply(self.actor, ops + [Op.update("capture", Op.ref("capture"), {"status": status})])
         changes = self.store.changes(group)
@@ -829,6 +908,7 @@ class TdahTools:
     def _create_item(self, args: CreateItem) -> dict:
         guard = self._checked(args.mission_id, "items.write")
         self._require("capture", args.capture_id)
+        self._require_item_project(args.project_id)
         values = {**_bools_as_ints(args.model_dump(exclude_none=True, exclude={"mission_id"})), "source": self.actor}
         return self._write([Op.insert("item", values)], f"{args.kind} created", guard)
 
@@ -840,6 +920,7 @@ class TdahTools:
             raise TdahError("INVALID_ARGUMENTS", "say who takes it in delegated_to when the item is delegated")
         guard = self._checked(args.mission_id, "items.write")
         self._require("item", args.id)
+        self._require_item_project(args.project_id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
         return self._write([Op.update("item", args.id, values)], "item updated", guard)
 
@@ -862,6 +943,15 @@ class TdahTools:
             target, ops = Op.ref("g"), [Op.insert("item_group", {"name": args.group_name}, ref="g")]
         ops += [Op.update("item", item_id, {"group_id": target}) for item_id in args.item_ids]
         return self._write(ops, f"{len(args.item_ids)} item(s) grouped")
+
+    def _put_in_project(self, args: PutInProject) -> dict:
+        for item_id in args.item_ids:
+            self._require("item", item_id)
+        self._require_item_project(args.project_id)
+        target, ops = (args.project_id, []) if args.project_id else self._titled_project(args.project_title, {})
+        ops += [Op.update("item", item_id, {"project_id": target}) for item_id in args.item_ids]
+        receipt = self._write(ops, f"{len(args.item_ids)} item(s) put in the project")
+        return {**receipt, "project_id": self.store.get("item", args.item_ids[0])["project_id"]}
 
     def _set_next_action(self, args: SetNextAction) -> dict:
         self._require("item", args.item_id)
@@ -911,6 +1001,8 @@ class TdahTools:
                                                      "give steps [] to clear them in the same change")
         if args.id and kind != "digital" and self.store.rows("mission", project_id=args.id):
             raise TdahError("INVALID_ARGUMENTS", "a project with missions stays digital")
+        if args.id and kind != "real_world" and self.store.rows("item", project_id=args.id):
+            raise TdahError("INVALID_ARGUMENTS", "a project that holds items stays real_world")
         if args.steps is not None:
             ops += self._step_ops(target, current_steps, args.steps)
         summary = "project created" if args.id is None else "project updated"

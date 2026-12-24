@@ -114,6 +114,18 @@ def test_a_duration_is_whole_minutes_from_1_to_480(store, minutes):
     assert store.get("item", item_id)["duration_min"] is None
 
 
+def test_opening_a_file_made_before_item_projects_adds_the_column_and_keeps_its_items(tmp_path):
+    path = str(tmp_path / "tdah.db")
+    item_id = _item(TdahStore(path))
+    with sqlite3.connect(path) as old:
+        old.execute("ALTER TABLE item DROP COLUMN project_id")
+    reopened = TdahStore(path)
+    item = reopened.get("item", item_id)
+    assert item["title"] == "Appeler le garage" and item["project_id"] is None
+    with pytest.raises(sqlite3.IntegrityError):
+        reopened.apply("agent", [Op.update("item", item_id, {"project_id": "missing"})])
+
+
 def test_opening_a_file_made_before_durations_adds_the_column_and_keeps_its_items(tmp_path):
     path = str(tmp_path / "tdah.db")
     item_id = _item(TdahStore(path))

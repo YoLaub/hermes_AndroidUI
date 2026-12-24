@@ -64,6 +64,20 @@ Il n'y a plus de CORS : l'app et les clients MCP n'en ont pas besoin.
 
 ---
 
+### Atelier, l'app d'écriture (`/api/story`)
+
+Spécification : `app-ecriture-hermes/SPEC-ecriture-hermes.md`. **En ligne depuis le 2026-12-24**, sans variable à ajouter dans Coolify.
+
+- Clé de l'agent : `/data/secrets/story_hermes.key` (mode 600), la même valeur que `API_SERVER_KEY` dans le `.env` du profil
+  `ecrivain`. Elle n'ouvre que ce profil. Pour la changer, remplacer les deux : le relais la relit à chaque appel.
+- Profil `ecrivain` : `memory_enabled` et `user_profile_enabled` à `false`, aucun outil sur `api_server`. Après l'ajout d'une
+  extension au profil, vérifier que `GET /p/ecrivain/v1/toolsets` n'en montre toujours aucun d'activé.
+- Histoires : `/data/stories.db`, copiées chaque jour dans `/data/story-backups` (7 copies, sur le même serveur).
+- Code d'accès de l'app : `POST /api/story/app-token` avec le token d'administration.
+- Relais recréé à la main avec `docker compose` : le rebrancher ensuite avec `docker network connect coolify <conteneur>`.
+
+---
+
 ## 2. Configuration MCP pour le Profil Pilote Hermes (`mario`)
 
 Dans la configuration MCP du profil Hermes (fichier `config.yaml` ou `mcp_config.json` de `mario`), ajoutez l'endpoint Streamable HTTP authentifié avec son token dédié :
