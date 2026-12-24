@@ -61,6 +61,7 @@ jobs:
         working-directory: android-app
       # The TDAH copilot is a separate APK: a failing :tdah test must fail the PR check too.
       - run: ./gradlew :tdah:testDebugUnitTest :tdah:assembleDebug --stacktrace
+        working-directory: android-app
       # Atelier, the writing app, is a separate APK too.
       - run: ./gradlew :story:testDebugUnitTest :story:assembleDebug --stacktrace
         working-directory: android-app
