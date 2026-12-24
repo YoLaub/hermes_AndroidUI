@@ -1,0 +1,85 @@
+package com.example.hermes.atelier
+
+import com.example.hermes.atelier.data.Connection
+import com.example.hermes.atelier.data.StoryApi
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The answers in resources/ were recorded from the relay of this repository (story/relay.py). */
+class StoryApiTest {
+    private val sent = mutableListOf<Request>()
+
+    private fun api(code: Int, body: String) = StoryApi(Connection("https://relay.example", "tok"), Interceptor { chain ->
+        sent += chain.request()
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
+            .body(body.toResponseBody("application/json".toMediaType())).build()
+    })
+
+    private fun recorded(name: String) = javaClass.getResource("/$name")!!.readText()
+
+    private fun body(request: Request) = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+
+    @Test fun `a notebook is read whole`() = runTest {
+        val book = api(200, recorded("notebook.json")).notebook("s1")
+        assertEquals("film", book.story.format)
+        assertTrue(book.entries.isNotEmpty() && book.scenes.isNotEmpty() && book.proposals.isNotEmpty())
+        assertTrue(book.proposals.any { it.scene != null })
+        val last = book.turns.last()
+        assertEquals("agent", last.author)
+        assertEquals(3, last.leads.size)
+        assertTrue(last.noted.isNotEmpty())
+        assertEquals("Bearer tok", sent.single().header("Authorization"))
+        assertEquals("/api/story/stories/s1", sent.single().url.encodedPath)
+    }
+
+    @Test fun `the stories are listed`() = runTest {
+        val stories = api(200, recorded("stories.json")).stories()
+        assertEquals("active", stories.first().state)
+    }
+
+    @Test fun `a message carries its own id, so a second send asks nothing twice`() = runTest {
+        api(202, """{"id":"t","author":"person","text":"oui","status":"pending"}""").say("s1", "oui", "c1")
+        assertEquals("""{"text":"oui","client_id":"c1"}""", body(sent.single()))
+    }
+
+    @Test fun `filing without a story opens a new one`() = runTest {
+        val filed = api(200, """{"story_id":"s9","change_group":"g"}""").file("d1", null)
+        assertEquals("s9", filed.storyId)
+        assertEquals("""{"story_id":null}""", body(sent.single()))
+    }
+
+    @Test fun `only the fields given are changed`() = runTest {
+        api(200, """{"change_group":"g"}""").updateStory("s1", format = "film")
+        assertEquals("""{"format":"film"}""", body(sent.single()))
+    }
+
+    @Test fun `a refusal keeps its code`() {
+        val error = assertThrows(StoryApi.Refused::class.java) {
+            runTest { api(409, """{"error_code":"STORY_UNDO_REFUSED","message":"x"}""").undo("s1", "g") }
+        }
+        assertEquals("STORY_UNDO_REFUSED", error.code)
+    }
+
+    @Test fun `a wrong token is told apart from the network`() {
+        assertThrows(StoryApi.TokenRejected::class.java) { runTest { api(401, "{}").stories() } }
+        assertThrows(IOException::class.java) { runTest { api(200, "<html>").stories() } }
+        assertEquals("HTTP_502", assertThrows(StoryApi.Refused::class.java) { runTest { api(502, "<html>").stories() } }.code)
+    }
+
+    @Test fun `a new field of the relay does not break the app`() = runTest {
+        val turn = api(202, """{"id":"t","author":"person","status":"pending","new":[1]}""").say("s1", "", null)
+        assertNull(turn.advice)
+    }
+}

@@ -1,0 +1,44 @@
+package com.example.hermes.atelier
+
+import com.example.hermes.atelier.data.Story
+import com.example.hermes.atelier.data.StoryApi
+import java.net.UnknownHostException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WordsTest {
+    @Test fun `a day is said on the phone's clock`() {
+        assertEquals("25 décembre", dayOf("2026-12-24T23:30:00.000000+00:00", java.time.ZoneId.of("Europe/Paris")))
+        assertEquals("", dayOf("bientôt"))
+    }
+
+    @Test fun `each format has its French name`() {
+        assertEquals("Nouvelle", formatName("short_story"))
+        assertEquals("Format à trouver", formatName(null))
+    }
+
+    @Test fun `trouble is said plainly, without a code`() {
+        assertEquals("Pas de réseau. Réessaie quand il revient.", troubleText(UnknownHostException()))
+        assertEquals("L'histoire a changé depuis : je ne peux plus annuler.", troubleText(StoryApi.Refused("STORY_UNDO_REFUSED", 409)))
+        for (code in listOf("STORY_BUSY", "STORY_NOT_FOUND", "STORY_UNAVAILABLE", "HTTP_502", "other"))
+            assertFalse(troubleText(StoryApi.Refused(code, 500)).contains("_"))
+    }
+
+    @Test fun `a fourth active story is announced, not forbidden`() {
+        val three = List(3) { Story("$it", "x", state = "active") }
+        assertTrue(tooMany(three))
+        assertFalse(tooMany(three.drop(1) + Story("p", "x", state = "paused")))
+    }
+
+    @Test fun `sixteen stories in a row have sixteen marks`() {
+        assertEquals(16, (0..15).map(::markOf).toSet().size)
+        for (i in 0..15) assertNotEquals(markOf(i).colour, markOf(i + 1).colour)
+        assertEquals(markOf(0), markOf(16))
+        assertEquals("L", initialOf("le répondeur"))
+        assertEquals("À", initialOf("« à chaque gare »"))
+        assertEquals("?", initialOf("…"))
+    }
+}
