@@ -11,7 +11,7 @@ import secrets
 import sqlite3
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterator, Optional
 
@@ -19,6 +19,7 @@ FORMATS = ("short_story", "novel", "film", "series", "game")
 STATES = ("reserve", "active", "paused", "done")
 ENTRY_KINDS = ("core", "character", "place", "rule", "decision", "gap")
 CHANGE_LOG_RETENTION = timedelta(days=90)
+BACKUPS_KEPT = 7
 
 
 def _in(values) -> str:
@@ -330,6 +331,22 @@ class StoryStore:
         with self._transaction() as conn:
             if conn.execute("DELETE FROM story WHERE id = ?", (story_id,)).rowcount != 1:
                 raise NotFound("story")
+
+    def backup(self, folder: str) -> bool:
+        """One copy a day, the last seven kept: a deleted story is therefore gone from the copies after a week."""
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        target = os.path.join(folder, f"stories-{self._clock().astimezone(timezone.utc):%Y-%m-%d}.db")
+        if os.path.exists(target):
+            return False
+        partial = target + ".part"
+        os.close(os.open(partial, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600))
+        with self._reading() as source, closing(sqlite3.connect(partial)) as copy:
+            source.backup(copy)
+        os.replace(partial, target)
+        copies = sorted(n for n in os.listdir(folder) if n.startswith("stories-") and n.endswith(".db"))
+        for name in copies[:-BACKUPS_KEPT]:
+            os.remove(os.path.join(folder, name))
+        return True
 
     def purge_change_log(self) -> int:
         limit = (self._clock() - CHANGE_LOG_RETENTION).astimezone(timezone.utc).isoformat(timespec="microseconds")

@@ -41,7 +41,10 @@ def service() -> StoryService:
 
 
 def purge() -> int:
-    return service().store.purge_change_log()
+    """Hourly, with the relay's other purges. The day's copy comes first: it must not depend on the purge."""
+    store = service().store
+    store.backup(os.path.join(os.path.dirname(store.path), "story-backups"))
+    return store.purge_change_log()
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
