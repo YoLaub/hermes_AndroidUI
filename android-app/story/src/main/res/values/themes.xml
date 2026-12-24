@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; this only sets the window (« Sève » palette, light and dark). -->
+    <style name="Theme.Atelier" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/atelier_background</item>
+    </style>
+    <color name="atelier_background">#EEF1EA</color>
+    <color name="atelier_seed_background">#1F5C43</color>
+</resources>

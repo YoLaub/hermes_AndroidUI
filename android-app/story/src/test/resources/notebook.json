@@ -1,0 +1,219 @@
+{
+ "story": {
+  "id": "1afccd7b8a7042ef9e89941cb403c976",
+  "title": "un train de nuit, à chaque gare quelqu'un doit descendre",
+  "pitch": "un train de nuit, à chaque gare quelqu'un doit descendre",
+  "state": "active",
+  "format": "film",
+  "mark": 0,
+  "created_at": "2026-12-24T16:02:22.513889+00:00",
+  "core_ready": true
+ },
+ "entries": [
+  {
+   "id": "ac0138a8f07a4073be1d7da5bf646947",
+   "kind": "decision",
+   "title": "",
+   "content": "Le format reste le film ; une série risque de ressembler à un jeu télé avec un passager renvoyé par épisode.",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": "Ben film, je reste là-dessus, la série j'ai peur que ça fasse un passager viré par épisode, comme un jeu télé."
+  },
+  {
+   "id": "ab59679b7fb947b9a0d1392a2007ecf3",
+   "kind": "decision",
+   "title": "",
+   "content": "Une dernière gare n’est pas nécessairement prévue.",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": "Par contre le truc de la dernière gare, non, j'ai dit qu'il y en avait pas forcément."
+  },
+  {
+   "id": "98fe5305127f49c498aca73f5fe5652a",
+   "kind": "core",
+   "title": "",
+   "content": "Au début, Alice essaie peut-être d’être juste en écoutant et en comparant les raisons des passagers ; cela pourrait être le piège.",
+   "certainty": "maybe",
+   "origin": "person",
+   "quote": "je crois qu'au début elle essaie d'être juste, genre elle les écoute et elle compare, et c'est ça le piège."
+  },
+  {
+   "id": "338ca529d7cd49ab8f33a486c28182e0",
+   "kind": "decision",
+   "title": "",
+   "content": "Le hasard et la proximité de la porte ne plaisent pas comme critères de choix.",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": "Pas au hasard, non, et la porte c'est trop mécanique"
+  },
+  {
+   "id": "9aea23e02ebe43bd9e65909413e679d0",
+   "kind": "decision",
+   "title": "",
+   "content": "L’idée qu’Alice désigne celui qui insiste le moins plaît : les autres comprennent ensuite qu’ils doivent se battre pour rester.",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": "celui qui insiste le moins, oui, ça me plaît, parce qu'après les autres comprennent qu'il faut se battre pour rester."
+  }
+ ],
+ "scenes": [
+  {
+   "id": "5e73dc0fe2ef4fb8b1f3b608e428c3ae",
+   "title": "Le premier départ montré",
+   "origin": "agent_accepted",
+   "summary": "Première gare montrée : Alice doit choisir un passager pour que le train reparte.",
+   "place": "Dans le train, à une gare",
+   "wants": "Alice doit désigner quelqu’un ; les passagers ont chacun une raison de rester.",
+   "changes": "Une personne descend sur décision d’Alice et le train repart sans elle.",
+   "sequence": "",
+   "notes": "",
+   "who": [
+    "Alice",
+    "Les passagers"
+   ],
+   "act": null,
+   "choices": []
+  },
+  {
+   "id": "db93f9e8c61f4b3cb67dd72f979455ad",
+   "title": "Seule à bord",
+   "origin": "agent_accepted",
+   "summary": "Plus tard, piste de fin : Alice se retrouve seule à bord, sans que la gare soit nécessairement la dernière.",
+   "place": "Dans le train",
+   "wants": "Le dernier passager a une raison de rester ; Alice doit choisir pour que le train reparte.",
+   "changes": "Le passager descend ; Alice reste seule dans le train.",
+   "sequence": "",
+   "notes": "",
+   "who": [
+    "Alice",
+    "Le dernier passager"
+   ],
+   "act": null,
+   "choices": []
+  }
+ ],
+ "proposals": [
+  {
+   "id": "49ffb4fc188d4c5eb128729a40cede93",
+   "turn_id": "802da1ed160a422d91d026d99385d055",
+   "kind": "scene",
+   "title": "",
+   "content": "À la première gare montrée, Alice écoute et compare les raisons des passagers, puis désigne celui qui insiste le moins.",
+   "scene": {
+    "title": "Le premier départ montré",
+    "place": "Dans le train, à une gare",
+    "who": [
+     "Alice",
+     "Les passagers"
+    ],
+    "wants": "Alice essaie de choisir justement ; les passagers veulent rester.",
+    "changes": "Le passager qui insiste le moins descend, et le train repart sans lui.",
+    "act": null,
+    "sequence": null,
+    "choices": []
+   },
+   "before": null
+  },
+  {
+   "id": "34af465e5ff647d7a6634dbb87e45890",
+   "turn_id": "802da1ed160a422d91d026d99385d055",
+   "kind": "scene",
+   "title": "",
+   "content": "À la gare suivante, les passagers ont compris qu’ils doivent se battre pour rester. Leur façon de le faire reste à choisir.",
+   "scene": {
+    "title": "La gare suivante",
+    "place": "Dans le train, à une autre gare",
+    "who": [
+     "Alice",
+     "Les passagers restants"
+    ],
+    "wants": "Alice doit choisir à nouveau ; les passagers cherchent à ne pas être désignés.",
+    "changes": "La manière dont les passagers s’adressent à Alice n’est plus la même.",
+    "act": null,
+    "sequence": null,
+    "choices": []
+   },
+   "before": null
+  }
+ ],
+ "turns": [
+  {
+   "id": "d724a6d7b29f4a24b430ae997d302299",
+   "author": "person",
+   "text": "Ben film, je reste là-dessus, la série j'ai peur que ça fasse un passager viré par épisode, comme un jeu télé. Par contre le truc de la dernière gare, non, j'ai dit qu'il y en avait pas forcément.",
+   "status": "answered",
+   "error_code": null,
+   "question": "",
+   "noted_group": null,
+   "created_at": "2026-12-24T16:02:22.516429+00:00",
+   "leads": [],
+   "noted": [],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "8aa082bf625b43948e09cecb2212c1f9",
+   "author": "agent",
+   "text": "Le film évite le rythme « un départ par épisode » que tu redoutes. Et la solitude reste une possibilité, sans imposer de dernière gare.",
+   "status": "answered",
+   "error_code": null,
+   "question": "À la première gare montrée, sur quoi Alice s’appuie-t-elle pour désigner quelqu’un ?",
+   "noted_group": "b49b6c94168944e6950a1d4146ce2a72",
+   "created_at": "2026-12-24T16:02:22.519648+00:00",
+   "leads": [
+    "Elle choisit au hasard, puis doit regarder la personne partir.",
+    "Elle désigne le passager le plus proche de la porte : sa facilité devient une décision.",
+    "Elle choisit celui qui insiste le moins : sa discrétion se retourne contre lui."
+   ],
+   "noted": [
+    "ac0138a8f07a4073be1d7da5bf646947",
+    "ab59679b7fb947b9a0d1392a2007ecf3"
+   ],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "09703d28620d46888533c8a2f9589afc",
+   "author": "person",
+   "text": "Sur quoi elle s'appuie... je crois qu'au début elle essaie d'être juste, genre elle les écoute et elle compare, et c'est ça le piège. Pas au hasard, non, et la porte c'est trop mécanique ; celui qui insiste le moins, oui, ça me plaît, parce qu'après les autres comprennent qu'il faut se battre pour rester.",
+   "status": "answered",
+   "error_code": null,
+   "question": "",
+   "noted_group": null,
+   "created_at": "2026-12-24T16:02:22.549282+00:00",
+   "leads": [],
+   "noted": [],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "802da1ed160a422d91d026d99385d055",
+   "author": "agent",
+   "text": "En voulant être juste, Alice crée une incitation à se battre pour rester : les passagers peuvent alors lui parler autrement, sans en faire leur confidente.",
+   "status": "answered",
+   "error_code": null,
+   "question": "À la gare suivante, comment les passagers réagissent-ils quand Alice doit choisir de nouveau ?",
+   "noted_group": "fa2d8da6785144dfac8ef9c094c45c45",
+   "created_at": "2026-12-24T16:02:22.552399+00:00",
+   "leads": [
+    "Ils parlent tous en même temps : Alice ne peut plus comparer leurs raisons.",
+    "Ils défendent chacun leur voisin : Alice ne sait plus qui veut vraiment rester.",
+    "Ils attendent leur tour très sagement : Alice reconnaît la même insistance chez tous."
+   ],
+   "noted": [
+    "98fe5305127f49c498aca73f5fe5652a",
+    "338ca529d7cd49ab8f33a486c28182e0",
+    "9aea23e02ebe43bd9e65909413e679d0"
+   ],
+   "warnings": [],
+   "advice": null
+  }
+ ],
+ "ideas": [
+  {
+   "id": "1e6e06020d2f4a868a23ada6881e9534",
+   "text": "un train de nuit, à chaque gare quelqu'un doit descendre",
+   "created_at": "2026-12-24T16:02:22.512663+00:00"
+  }
+ ]
+}

@@ -20,6 +20,7 @@ import budget_tools
 import legal_pages
 import memory_validations
 import phone_images
+import story.relay
 import tdah_routes
 import tdah_tools
 from aether_observation import ObservationBodyLimit
@@ -92,6 +93,10 @@ def _purge_all() -> dict:
         result["tdah_change_log"] = tdah_tools.default_tools().store.purge_change_log()
     except Exception as exc:  # an unreachable tdah file must not stop the relay either
         log_event("tdah_purge_failed", logging.WARNING, error=type(exc).__name__)
+    try:
+        result["story_change_log"] = story.relay.purge()
+    except Exception as exc:  # nor an unreachable stories file
+        log_event("story_purge_failed", logging.WARNING, error=type(exc).__name__)
     return result
 
 
@@ -1961,3 +1966,4 @@ app.include_router(budget_routes.router_for(client_ip, enforce_not_blocked, note
                                              authenticate_admin_request))
 app.include_router(tdah_routes.router_for(client_ip, enforce_not_blocked, note_auth_failure,
                                            authenticate_admin_request))
+story.relay.install(app, client_ip, enforce_not_blocked, note_auth_failure, authenticate_admin_request)

@@ -1,0 +1,1227 @@
+{
+ "source": "ecrivain profile, gpt-6.1-terra, atelier-histoire 0.2, invented stories, 2026-12-24; notes whose quote was not found had already been appended to proposals",
+ "answers": [
+  {
+   "story": "train",
+   "stage": "core",
+   "answer": {
+    "reply": "À chaque gare, le trajet impose un départ : la tension peut changer selon ce qu’Alice cherche à protéger. La première piste me paraît forte : son travail l’oblige à agir contre son but.",
+    "question": "Qu’est-ce qu’Alice veut empêcher pendant ce voyage ?",
+    "leads": [
+     "Elle cache un passager pour qu’il atteigne sa destination, quitte à laisser les autres désigner quelqu’un.",
+     "Elle veut descendre elle-même, mais le train a besoin d’une contrôleuse pour repartir.",
+     "Elle refuse qu’un passager soit sacrifié et cherche à immobiliser le train pour de bon."
+    ],
+    "notes": [
+     {
+      "kind": "place",
+      "content": "L’histoire se déroule dans un train de nuit.",
+      "quote": "une histoire dans un train de nuit",
+      "certainty": "sure"
+     },
+     {
+      "kind": "character",
+      "content": "Alice est contrôleuse.",
+      "quote": "Alice est contrôleuse",
+      "certainty": "sure"
+     },
+     {
+      "kind": "rule",
+      "content": "À chaque gare, quelqu’un doit descendre pour que le train reparte.",
+      "quote": "à chaque gare il faut que quelqu'un descende sinon le train repart pas",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Alice cache un passager pour qu’il atteigne sa destination, quitte à laisser les autres désigner quelqu’un.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice veut descendre elle-même, mais le train a besoin d’une contrôleuse pour repartir.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice refuse qu’un passager soit sacrifié et cherche à immobiliser le train pour de bon.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Ben... je sais pas si elle veut empêcher un truc. Ce qui compte c'est que c'est elle qui choisit qui descend, pas les autres, et ils ont tous une bonne raison de rester."
+  },
+  {
+   "story": "train",
+   "stage": "core",
+   "answer": {
+    "reply": "Le choix appartient à Alice, alors qu’aucun passager ne descendrait volontiers : c’est elle qui porte la responsabilité de chaque départ. Une piste forte serait qu’elle cherche à rendre ses choix justes, même si les passagers contestent sa méthode.",
+    "question": "Quand Alice doit choisir qui descend, qu’essaie-t-elle d’obtenir pour elle-même ?",
+    "leads": [
+     "Sauver une personne précise, quitte à condamner les autres.",
+     "Appliquer une règle juste, quitte à faire descendre quelqu’un qu’elle aime.",
+     "Découvrir pourquoi le train exige ces départs, quitte à perdre la confiance des passagers."
+    ],
+    "notes": [
+     {
+      "kind": "rule",
+      "content": "Alice choisit qui descend ; les autres ne décident pas.",
+      "quote": "c'est elle qui choisit qui descend, pas les autres",
+      "certainty": "sure"
+     },
+     {
+      "kind": "character",
+      "content": "Tous les passagers ont une bonne raison de rester.",
+      "quote": "ils ont tous une bonne raison de rester",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Alice cherche à sauver une personne précise, au détriment des autres.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice cherche à appliquer une règle juste, même à quelqu’un qu’elle aime.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice cherche à comprendre pourquoi le train exige ces départs, au risque de perdre la confiance des passagers.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Ben aucune vraiment... sauver quelqu'un en particulier ça fait un peu déjà vu. Elle, elle veut pas vraiment obtenir un truc, c'est plus que chaque fois qu'elle en fait descendre un, après c'est plus pareil dans le train, et elle doit vivre avec ça."
+  },
+  {
+   "story": "train",
+   "stage": "core",
+   "answer": {
+    "reply": "Le cœur est peut-être moins dans ce qu’Alice cherche que dans ce que ses choix font au train. La troisième piste me semble forte : elle lui laisse une responsabilité même quand les passagers cessent de la regarder.",
+    "question": "Après un départ, qu’est-ce qui change entre Alice et les passagers restants ?",
+    "leads": [
+     "Ils lui confient leurs secrets pour ne pas être les suivants : elle devient leur dépositaire malgré elle.",
+     "Ils se mettent à occuper la place du disparu : Alice voit ses choix remodeler le groupe.",
+     "Ils cessent de lui parler et organisent leur vie sans elle : elle choisit désormais parmi des inconnus."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice ne cherche pas vraiment à obtenir quelque chose ; chaque départ change la vie dans le train et elle doit vivre avec les conséquences.",
+      "quote": "Elle, elle veut pas vraiment obtenir un truc, c'est plus que chaque fois qu'elle en fait descendre un, après c'est plus pareil dans le train, et elle doit vivre avec ça.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "Sauver une personne en particulier paraît déjà vu.",
+      "quote": "sauver quelqu'un en particulier ça fait un peu déjà vu",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Les passagers confient leurs secrets à Alice pour éviter de descendre ; elle devient leur dépositaire malgré elle.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Les passagers prennent la place du disparu ; Alice voit ses choix remodeler le groupe.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Les passagers cessent de parler à Alice et organisent leur vie sans elle ; elle choisit désormais parmi des inconnus.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Euh... je sais pas. Je sens que c'est plus pareil après, mais comment exactement, j'arrive pas à le voir."
+  },
+  {
+   "story": "train",
+   "stage": "core",
+   "answer": {
+    "reply": "On laisse ouvert ce qui change après les départs. Le format peut aider à trouver comment le montrer : dans un film, ce serait surtout par les gestes et les rapports visibles, au risque de perdre une partie de la vie intérieure d’Alice.",
+    "question": "Tu imagines déjà une forme pour cette histoire ?",
+    "leads": [
+     "Un film : voir le groupe se transformer à chaque gare.",
+     "Un roman : suivre ce qu’Alice se dit après chaque choix.",
+     "Une série : retrouver le train changé à chaque épisode."
+    ],
+    "notes": [
+     {
+      "kind": "gap",
+      "content": "Ce qui change exactement après les départs reste à trouver.",
+      "quote": "Je sens que c'est plus pareil après, mais comment exactement, j'arrive pas à le voir.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Ben un film, oui, je voyais ça comme un film... Par contre les secrets pour pas descendre, bof, elle est pas leur confesseur. Et qu'ils lui parlent plus du tout, je sais pas, c'est trop net, ils ont encore besoin qu'elle les épargne."
+  },
+  {
+   "story": "train",
+   "stage": "core",
+   "answer": {
+    "reply": "Le film permet de montrer les conséquences par les gestes et les rapports entre passagers, mais laisse moins de place aux pensées d’Alice. La fin pourrait donner une direction sans décider tout de suite ce qui change après chaque départ. À la dernière gare, quel choix oblige Alice à faire le bilan de ses décisions ?",
+    "question": "À la dernière gare, quel choix oblige Alice à faire le bilan de ses décisions ?",
+    "leads": [
+     "Elle choisit de descendre elle-même : elle abandonne les autres à la règle.",
+     "Elle désigne le dernier passager : le train repart, mais elle reste seule.",
+     "Elle refuse de choisir : le train s’arrête avec tout le monde à bord."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "La forme envisagée est un film.",
+      "quote": "Ben un film, oui, je voyais ça comme un film...",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "Alice n’est pas la confidente des passagers.",
+      "quote": "Par contre les secrets pour pas descendre, bof, elle est pas leur confesseur.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "Les passagers ont encore besoin qu’Alice les épargne ; leur silence total paraît trop net.",
+      "quote": "Et qu'ils lui parlent plus du tout, je sais pas, c'est trop net, ils ont encore besoin qu'elle les épargne.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "À la dernière gare, Alice choisit de descendre elle-même et abandonne les autres à la règle.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "À la dernière gare, Alice désigne le dernier passager ; le train repart et elle reste seule.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "À la dernière gare, Alice refuse de choisir et le train s’arrête avec tout le monde à bord.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [
+     "Un silence total des passagers serait trop net : ils ont encore besoin qu’Alice les épargne."
+    ],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Mmh... descendre elle-même, ça fait un peu le sacrifice héroïque, j'aime pas, et s'arrêter avec tout le monde c'est trop facile. Qu'elle finisse seule avec le dernier désigné... non plutôt elle reste seule, je crois, mais je vois pas encore pourquoi ce serait un bilan, y a pas forcément de dernière gare d'ailleurs."
+  },
+  {
+   "story": "train",
+   "stage": "format",
+   "answer": {
+    "reply": "Le film rend visibles les conséquences des choix d’Alice, mais laisse moins de place à ses pensées. La série permettrait de suivre leurs effets plus longtemps, au risque de rendre les départs répétitifs. La solitude finale reste une possibilité, sans dernière gare imposée.",
+    "question": "Tu confirmes le film, ou tu préfères une autre forme ?",
+    "leads": [
+     "Film : un seul trajet resserré.",
+     "Série : du temps pour voir évoluer le groupe.",
+     "Une autre forme, ou pas encore décidé."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Le sacrifice héroïque d’Alice ne plaît pas.",
+      "quote": "descendre elle-même, ça fait un peu le sacrifice héroïque, j'aime pas",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "Arrêter le train avec tout le monde à bord paraît trop facile.",
+      "quote": "s'arrêter avec tout le monde c'est trop facile",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Alice pourrait finir seule.",
+      "quote": "elle reste seule, je crois",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "gap",
+      "content": "La solitude finale ne constitue pas forcément un bilan, et il n’y a pas forcément de dernière gare.",
+      "quote": "je vois pas encore pourquoi ce serait un bilan, y a pas forcément de dernière gare d'ailleurs",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [],
+    "warnings": [
+     "La fin proposée imposait une dernière gare et un bilan qu’aucun élément du carnet ne justifie encore."
+    ],
+    "core_ready": true,
+    "format_advice": {
+     "format": "film",
+     "why": "Les choix d’Alice et leurs conséquences sur le groupe peuvent se voir pendant un trajet resserré ; sa vie intérieure sera moins directement accessible.",
+     "second": "série",
+     "why_second": "Les départs successifs peuvent faire évoluer les rapports entre passagers sur la durée, mais risquent de devenir répétitifs."
+    }
+   },
+   "person": "Ben film, je reste là-dessus, la série j'ai peur que ça fasse un passager viré par épisode, comme un jeu télé. Par contre le truc de la dernière gare, non, j'ai dit qu'il y en avait pas forcément."
+  },
+  {
+   "story": "train",
+   "stage": "plan",
+   "answer": {
+    "reply": "Le film évite le rythme « un départ par épisode » que tu redoutes. Et la solitude reste une possibilité, sans imposer de dernière gare.",
+    "question": "À la première gare montrée, sur quoi Alice s’appuie-t-elle pour désigner quelqu’un ?",
+    "leads": [
+     "Elle choisit au hasard, puis doit regarder la personne partir.",
+     "Elle désigne le passager le plus proche de la porte : sa facilité devient une décision.",
+     "Elle choisit celui qui insiste le moins : sa discrétion se retourne contre lui."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Le format reste le film ; une série risque de ressembler à un jeu télé avec un passager renvoyé par épisode.",
+      "quote": "Ben film, je reste là-dessus, la série j'ai peur que ça fasse un passager viré par épisode, comme un jeu télé.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "Une dernière gare n’est pas nécessairement prévue.",
+      "quote": "Par contre le truc de la dernière gare, non, j'ai dit qu'il y en avait pas forcément.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Première gare montrée : Alice doit choisir un passager pour que le train reparte.",
+      "replaces": null,
+      "after": null,
+      "scene": {
+       "title": "Le premier départ montré",
+       "place": "Dans le train, à une gare",
+       "who": [
+        "Alice",
+        "Les passagers"
+       ],
+       "wants": "Alice doit désigner quelqu’un ; les passagers ont chacun une raison de rester.",
+       "changes": "Une personne descend sur décision d’Alice et le train repart sans elle.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Plus tard, piste de fin : Alice se retrouve seule à bord, sans que la gare soit nécessairement la dernière.",
+      "replaces": null,
+      "after": "Le premier départ montré",
+      "scene": {
+       "title": "Seule à bord",
+       "place": "Dans le train",
+       "who": [
+        "Alice",
+        "Le dernier passager"
+       ],
+       "wants": "Le dernier passager a une raison de rester ; Alice doit choisir pour que le train reparte.",
+       "changes": "Le passager descend ; Alice reste seule dans le train.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Sur quoi elle s'appuie... je crois qu'au début elle essaie d'être juste, genre elle les écoute et elle compare, et c'est ça le piège. Pas au hasard, non, et la porte c'est trop mécanique ; celui qui insiste le moins, oui, ça me plaît, parce qu'après les autres comprennent qu'il faut se battre pour rester."
+  },
+  {
+   "story": "train",
+   "stage": "plan",
+   "answer": {
+    "reply": "En voulant être juste, Alice crée une incitation à se battre pour rester : les passagers peuvent alors lui parler autrement, sans en faire leur confidente.",
+    "question": "À la gare suivante, comment les passagers réagissent-ils quand Alice doit choisir de nouveau ?",
+    "leads": [
+     "Ils parlent tous en même temps : Alice ne peut plus comparer leurs raisons.",
+     "Ils défendent chacun leur voisin : Alice ne sait plus qui veut vraiment rester.",
+     "Ils attendent leur tour très sagement : Alice reconnaît la même insistance chez tous."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Au début, Alice essaie peut-être d’être juste en écoutant et en comparant les raisons des passagers ; cela pourrait être le piège.",
+      "quote": "je crois qu'au début elle essaie d'être juste, genre elle les écoute et elle compare, et c'est ça le piège.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "decision",
+      "content": "Le hasard et la proximité de la porte ne plaisent pas comme critères de choix.",
+      "quote": "Pas au hasard, non, et la porte c'est trop mécanique",
+      "certainty": "sure"
+     },
+     {
+      "kind": "decision",
+      "content": "L’idée qu’Alice désigne celui qui insiste le moins plaît : les autres comprennent ensuite qu’ils doivent se battre pour rester.",
+      "quote": "celui qui insiste le moins, oui, ça me plaît, parce qu'après les autres comprennent qu'il faut se battre pour rester.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "À la première gare montrée, Alice écoute et compare les raisons des passagers, puis désigne celui qui insiste le moins.",
+      "replaces": null,
+      "after": null,
+      "scene": {
+       "title": "Le premier départ montré",
+       "place": "Dans le train, à une gare",
+       "who": [
+        "Alice",
+        "Les passagers"
+       ],
+       "wants": "Alice essaie de choisir justement ; les passagers veulent rester.",
+       "changes": "Le passager qui insiste le moins descend, et le train repart sans lui.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "À la gare suivante, les passagers ont compris qu’ils doivent se battre pour rester. Leur façon de le faire reste à choisir.",
+      "replaces": null,
+      "after": "Le premier départ montré",
+      "scene": {
+       "title": "La gare suivante",
+       "place": "Dans le train, à une autre gare",
+       "who": [
+        "Alice",
+        "Les passagers restants"
+       ],
+       "wants": "Alice doit choisir à nouveau ; les passagers cherchent à ne pas être désignés.",
+       "changes": "La manière dont les passagers s’adressent à Alice n’est plus la même.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Ils parlent pas tous en même temps, non... je pense qu'ils viennent la voir un par un, en douce, et certains commencent à débiner leur voisin. Ça devient moche, et c'est elle qui a provoqué ça en voulant être juste."
+  },
+  {
+   "story": "train",
+   "stage": "plan",
+   "answer": {
+    "reply": "En voulant être juste, Alice rend les coups bas utiles. Pour le film, ces visites discrètes peuvent montrer le piège sans faire d’elle une confidente. Après ces visites, sur quoi Alice s’appuie-t-elle pour choisir à la gare suivante ?",
+    "question": "Après ces visites, sur quoi Alice s’appuie-t-elle pour choisir à la gare suivante ?",
+    "leads": [
+     "Elle écarte un délateur : se défendre devient risqué.",
+     "Elle vérifie une accusation : les passagers se surveillent.",
+     "Elle refuse d’en tenir compte : ses entretiens ne lui servent plus."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Les passagers ne parlent pas tous en même temps.",
+      "quote": "Ils parlent pas tous en même temps, non...",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Les passagers viennent peut-être voir Alice un par un et en douce ; certains commencent à débiner leur voisin.",
+      "quote": "je pense qu'ils viennent la voir un par un, en douce, et certains commencent à débiner leur voisin.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "core",
+      "content": "Alice a provoqué cette dégradation en voulant être juste.",
+      "quote": "Ça devient moche, et c'est elle qui a provoqué ça en voulant être juste.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Entre deux gares, des passagers viennent discrètement trouver Alice ; certains débinent leur voisin. Alice doit désormais choisir en ayant entendu ces accusations.",
+      "replaces": null,
+      "after": "Le premier départ montré",
+      "scene": {
+       "title": "Les visites en douce",
+       "place": "Dans le train, entre deux gares",
+       "who": [
+        "Alice",
+        "Des passagers"
+       ],
+       "wants": "Les passagers veulent échapper au prochain choix ; Alice cherche à choisir justement.",
+       "changes": "Alice a entendu des accusations contre certains passagers avant de devoir choisir à nouveau.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Elle vire un de ceux qui balancent, je pense... et là pour la première fois ça lui fait du bien, parce qu'elle a l'impression qu'il le mérite, et c'est ça qui est grave. Vérifier les accusations non, elle mène pas une enquête."
+  },
+  {
+   "story": "train",
+   "stage": "plan",
+   "answer": {
+    "reply": "Le soulagement d’Alice est inquiétant : elle ne cherche plus seulement à être juste, elle goûte au pouvoir de punir. Le prochain changement peut se voir entre les passagers, sans transformer Alice en enquêtrice.",
+    "question": "Après ce départ, qu’est-ce que les passagers font des accusations qu’ils n’osent plus adresser à Alice ?",
+    "leads": [
+     "Ils se les glissent entre eux : la méfiance circule sans atteindre Alice.",
+     "Ils les affichent anonymement : personne ne peut être puni comme délateur.",
+     "Ils défendent bruyamment leurs voisins devant Alice : la solidarité devient suspecte."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice désigne peut-être un passager qui débine les autres ; cela lui fait du bien parce qu’elle a l’impression qu’il le mérite.",
+      "quote": "Elle vire un de ceux qui balancent, je pense... et là pour la première fois ça lui fait du bien, parce qu'elle a l'impression qu'il le mérite, et c'est ça qui est grave.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "decision",
+      "content": "Alice ne vérifie pas les accusations et ne mène pas d’enquête.",
+      "quote": "Vérifier les accusations non, elle mène pas une enquête.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "À la gare suivante, Alice désigne un des passagers qui ont débiné leur voisin. Pour la première fois, elle éprouve du soulagement : elle a l’impression de punir quelqu’un qui le mérite.",
+      "replaces": "La gare suivante",
+      "after": "Les visites en douce",
+      "scene": {
+       "title": "La gare suivante",
+       "place": "Dans le train, à une autre gare",
+       "who": [
+        "Alice",
+        "Les passagers restants"
+       ],
+       "wants": "Alice doit choisir ; les passagers cherchent à rester.",
+       "changes": "Un délateur descend et Alice éprouve du soulagement à l’avoir désigné.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Après le départ du délateur, les passagers restants doivent trouver une autre façon de composer avec leurs accusations. Leur réaction reste à choisir.",
+      "replaces": null,
+      "after": "La gare suivante",
+      "scene": {
+       "title": "Après le délateur",
+       "place": "Dans le train, après la gare",
+       "who": [
+        "Alice",
+        "Les passagers restants"
+       ],
+       "wants": "Les passagers cherchent à rester sans risquer le sort du délateur ; Alice doit vivre avec son choix.",
+       "changes": "À décider : la manière dont les accusations circulent entre les passagers.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Les affiches anonymes, non, ça fait trop... Je crois qu'ils disent plus rien, mais ils se mettent d'accord sur un gars : personne s'assoit à côté de lui, personne lui parle, comme s'ils le préparaient pour elle. Et elle, je sais pas si elle s'en rend compte tout de suite."
+  },
+  {
+   "story": "train",
+   "stage": "plan",
+   "answer": {
+    "reply": "L’exclusion permet aux passagers de peser sur le prochain choix sans désigner eux-mêmes quelqu’un. Alice peut ne rien remarquer tout de suite.",
+    "question": "Quand Alice remarque que le passager est mis à l’écart, que fait-elle de ce choix préparé pour elle ?",
+    "leads": [
+     "Elle s’assoit près de lui : les autres voient qu’il a son attention.",
+     "Elle le désigne à la gare suivante : le groupe comprend que sa méthode fonctionne.",
+     "Elle choisit quelqu’un d’autre : les passagers ne savent plus comment l’influencer."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Les affiches anonymes ne plaisent pas.",
+      "quote": "Les affiches anonymes, non, ça fait trop...",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Les passagers pourraient se taire et s’accorder sur un homme qu’ils isolent, comme pour le préparer au choix d’Alice.",
+      "quote": "Je crois qu'ils disent plus rien, mais ils se mettent d'accord sur un gars : personne s'assoit à côté de lui, personne lui parle, comme s'ils le préparaient pour elle.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "gap",
+      "content": "On ne sait pas si Alice remarque immédiatement la mise à l’écart.",
+      "quote": "Et elle, je sais pas si elle s'en rend compte tout de suite.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Après le départ du délateur, les passagers cessent de parler et isolent un homme : personne ne s’assoit près de lui ni ne lui adresse la parole. Reste à décider quand Alice s’en aperçoit.",
+      "replaces": null,
+      "after": "La gare suivante",
+      "scene": {
+       "title": "La place vide",
+       "place": "Dans le train, après la gare",
+       "who": [
+        "Alice",
+        "Les passagers restants",
+        "Le passager isolé"
+       ],
+       "wants": "Les passagers cherchent à orienter le choix d’Alice sans se dénoncer ; le passager isolé veut rester ; Alice doit vivre avec son choix précédent.",
+       "changes": "Un passager se retrouve isolé par le groupe, qui semble le préparer au prochain choix d’Alice.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Je crois qu'elle s'en rend compte au moment de choisir... elle le cherche, et la place vide autour de lui, c'est tellement facile. Alors elle en prend un autre, un de ceux qui s'écartaient, mais par colère, pas par justice, et lui, le type isolé, il la remercie même pas, il reste tout seul."
+  },
+  {
+   "story": "voix",
+   "stage": "core",
+   "answer": {
+    "reply": "Le répondeur crée un lien à sens unique : Alice sait quelque chose que le monsieur ignore. La piste où elle répond à sa place me semble la plus tendue, parce qu’elle rend le malentendu actif.",
+    "question": "Que veut faire Alice de ces messages qui ne lui sont pas destinés ?",
+    "leads": [
+     "Elle rappelle pour corriger l’erreur, mais il raccroche avant qu’elle puisse parler.",
+     "Elle répond comme si elle était sa fille, et entretient le malentendu.",
+     "Elle conserve les messages pour retrouver sa fille, sans rien dire au monsieur."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice reçoit sur son répondeur les messages d’un vieux monsieur qui se trompe de numéro et croit parler à sa fille.",
+      "quote": "c'est Alice, elle reçoit sur son répondeur des messages d'un vieux monsieur qui se trompe de numéro, il croit parler à sa fille",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Alice rappelle pour corriger l’erreur, mais le monsieur raccroche avant qu’elle puisse parler.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice répond comme si elle était sa fille et entretient le malentendu.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice conserve les messages pour retrouver la fille du monsieur sans lui en parler.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Bah non, elle répond pas en se faisant passer pour sa fille, ça fait trop film... et elle mène pas l'enquête non plus. Les messages arrivent le dimanche, elle les garde, elle les réécoute même, mais elle rappelle pas. Je crois qu'elle veut rien en faire, justement, elle ose pas lui dire qu'il se trompe."
+  },
+  {
+   "story": "voix",
+   "stage": "core",
+   "answer": {
+    "reply": "Le fait qu’Alice garde le silence laisse le lien fragile : il peut s’arrêter sans qu’elle ait rien choisi. J’aime cette tension discrète. Si tu imagines déjà une forme, tu peux aussi me la dire.",
+    "question": "Quand un dimanche aucun message n’arrive, que fait Alice ?",
+    "leads": [
+     "Elle efface les anciens messages, puis regrette aussitôt.",
+     "Elle attend le dimanche suivant sans rien écouter d’autre.",
+     "Elle raconte l’histoire à quelqu’un, qui croit reconnaître le monsieur."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Les messages arrivent le dimanche ; Alice les garde et les réécoute, mais ne rappelle pas.",
+      "quote": "Les messages arrivent le dimanche, elle les garde, elle les réécoute même, mais elle rappelle pas.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "character",
+      "content": "Alice ne veut peut-être rien faire des messages et n’ose pas dire au monsieur qu’il se trompe.",
+      "quote": "Je crois qu'elle veut rien en faire, justement, elle ose pas lui dire qu'il se trompe.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "decision",
+      "content": "Alice ne se fait pas passer pour la fille du monsieur et ne mène pas l’enquête.",
+      "quote": "elle répond pas en se faisant passer pour sa fille, ça fait trop film... et elle mène pas l'enquête non plus.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Un dimanche, aucun message n’arrive ; Alice efface les anciens et le regrette.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Un dimanche, aucun message n’arrive ; Alice attend le suivant sans rien écouter d’autre.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Un dimanche, aucun message n’arrive ; Alice en parle à quelqu’un qui croit reconnaître le monsieur.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Hmm... elle efface rien, et personne le reconnaît, ça non. Je crois qu'elle attend, elle regarde le téléphone toute la soirée et ça l'énerve que ça lui fasse ça... parce que son père à elle, elle lui parle plus."
+  },
+  {
+   "story": "voix",
+   "stage": "core",
+   "answer": {
+    "reply": "L’attente agace Alice : ces messages touchent à une relation qu’elle a interrompue. La raison de cette rupture peut donner son poids à son silence.",
+    "question": "Qu’est-ce qui a rendu la parole impossible entre Alice et son père ?",
+    "leads": [
+     "Il a demandé pardon sans jamais dire pour quoi ; elle a cessé de répondre.",
+     "Elle a posé une limite qu’il a franchie, et tient à la maintenir.",
+     "Elle a laissé passer trop de temps après une dispute, et ne sait plus comment reprendre."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Alice n’efface pas les messages, et personne ne reconnaît le monsieur.",
+      "quote": "elle efface rien, et personne le reconnaît, ça non.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Alice attend peut-être en regardant le téléphone toute la soirée ; cela l’énerve parce qu’elle ne parle plus à son père.",
+      "quote": "Je crois qu'elle attend, elle regarde le téléphone toute la soirée et ça l'énerve que ça lui fasse ça... parce que son père à elle, elle lui parle plus.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Son père a demandé pardon sans préciser pour quoi ; Alice a cessé de répondre.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Son père a franchi une limite qu’Alice avait posée ; elle tient à la maintenir.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Après une dispute, Alice a laissé passer du temps et ne sait plus comment reprendre contact.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Euh... je sais pas. Ce qui s'est passé avec son père, j'arrive pas à le voir, et je suis pas sûre qu'il y ait un truc précis."
+  },
+  {
+   "story": "voix",
+   "stage": "core",
+   "answer": {
+    "reply": "La rupture avec son père peut rester sans cause précise : l’histoire n’a pas forcément besoin de l’expliquer. On peut chercher ce que cette attente finit par déplacer chez Alice.",
+    "question": "Après plusieurs dimanches à attendre, qu’est-ce qu’Alice fait qu’elle n’aurait pas fait avant ces messages ?",
+    "leads": [
+     "Elle écoute un ancien message avec quelqu’un : sa solitude devient visible.",
+     "Elle laisse son propre téléphone sonner : elle découvre qu’elle aussi peut manquer un appel.",
+     "Elle appelle son père, puis raccroche avant qu’il réponde : le silence ne lui suffit plus tout à fait."
+    ],
+    "notes": [
+     {
+      "kind": "gap",
+      "content": "La raison de la rupture avec son père est inconnue ; il n’y a peut-être pas d’événement précis.",
+      "quote": "Ce qui s'est passé avec son père, j'arrive pas à le voir, et je suis pas sûre qu'il y ait un truc précis.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Alice fait écouter un ancien message à quelqu’un, ce qui rend sa solitude visible.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice laisse son propre téléphone sonner et découvre qu’elle aussi peut manquer un appel.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Alice appelle son père puis raccroche avant qu’il réponde : le silence ne lui suffit plus tout à fait.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Appeler son père et raccrocher, non, c'est trop, ça fait le moment où tout se débloque... Peut-être juste que le dimanche elle met le son, alors que d'habitude son téléphone est toujours en silencieux. Et elle se le dit pas vraiment."
+  },
+  {
+   "story": "voix",
+   "stage": "core",
+   "answer": {
+    "reply": "Mettre le son rend son attente visible sans lui faire expliquer ce qu’elle ressent. L’appel au père aurait risqué de résoudre trop nettement cette tension.",
+    "question": "Si les messages du monsieur s’arrêtent, comment imagines-tu la fin pour Alice ?",
+    "leads": [
+     "Le dimanche suivant, elle laisse le son : elle attend encore, sans se l’avouer.",
+     "Elle remet le silencieux, mais garde les messages : elle choisit ce qu’il lui reste.",
+     "Un autre appel sonne ; elle répond sans regarder le numéro : quelque chose s’est ouvert, sans qu’on sache quoi."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Alice n’appelle pas son père pour raccrocher : ce serait trop et donnerait l’impression que tout se débloque.",
+      "quote": "Appeler son père et raccrocher, non, c'est trop, ça fait le moment où tout se débloque...",
+      "certainty": "sure"
+     },
+     {
+      "kind": "character",
+      "content": "Le dimanche, Alice met peut-être le son alors que son téléphone est habituellement en silencieux, sans vraiment se le dire.",
+      "quote": "Peut-être juste que le dimanche elle met le son, alors que d'habitude son téléphone est toujours en silencieux. Et elle se le dit pas vraiment.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "core",
+      "content": "Les messages s’arrêtent ; le dimanche suivant, Alice laisse le son et continue d’attendre sans se l’avouer.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Les messages s’arrêtent ; Alice remet le silencieux mais conserve les anciens messages.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     },
+     {
+      "kind": "core",
+      "content": "Après l’arrêt des messages, un autre appel sonne ; Alice répond sans regarder le numéro.",
+      "replaces": null,
+      "after": null,
+      "scene": null
+     }
+    ],
+    "warnings": [],
+    "core_ready": false,
+    "format_advice": null
+   },
+   "person": "Le téléphone qui sonne et elle répond sans regarder, non, ça fait trop « elle s'est ouverte ». Plutôt le dimanche d'après elle laisse le son... et peut-être le suivant aussi, et puis je sais pas, un mercredi elle s'aperçoit qu'elle l'a jamais remis en silencieux."
+  },
+  {
+   "story": "voix",
+   "stage": "format",
+   "answer": {
+    "reply": "Le mercredi où Alice remarque le son laisse le changement discret, sans faire croire que tout est réglé. Je conseille la nouvelle : elle peut tenir autour de cette attente et de son léger déplacement. En film, mon second choix, le téléphone rendrait ce déplacement visible, mais les pensées d’Alice seraient plus difficiles à suggérer sans les expliquer.",
+    "question": "Entre la nouvelle et le film, quelle forme choisis-tu pour cette histoire ?",
+    "leads": [],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "Alice ne répond pas à un appel sans regarder le numéro : cela donnerait trop l’impression qu’elle s’est ouverte.",
+      "quote": "Le téléphone qui sonne et elle répond sans regarder, non, ça fait trop « elle s'est ouverte ».",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Alice laisse peut-être le son les dimanches suivants, puis s’aperçoit un mercredi qu’elle ne l’a jamais remis en silencieux.",
+      "quote": "Plutôt le dimanche d'après elle laisse le son... et peut-être le suivant aussi, et puis je sais pas, un mercredi elle s'aperçoit qu'elle l'a jamais remis en silencieux.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": {
+     "format": "nouvelle",
+     "why": "L’attente des messages et le son laissé par inadvertance peuvent produire un effet unique, sans résoudre la relation au père.",
+     "second": "film",
+     "why_second": "Le son du téléphone et l’attente se montrent facilement, mais rendre perceptible la vie intérieure d’Alice sans trop l’expliquer sera plus difficile."
+    }
+   },
+   "person": "La nouvelle, oui. Un film, faudrait montrer des choses, et là tout est dans sa tête... et je veux que ça reste petit."
+  },
+  {
+   "story": "voix",
+   "stage": "plan",
+   "answer": {
+    "reply": "La nouvelle permet de rester près des pensées d’Alice sans transformer son attente en grand tournant. Deux scènes suffisent pour commencer : l’arrivée des messages, puis leur absence.",
+    "question": "Quand le message n’arrive plus, qu’est-ce qui rend cette absence difficile à ignorer pour Alice ?",
+    "leads": [
+     "Elle réécoute le dernier message, mais il lui paraît soudain trop court.",
+     "Elle vérifie le répondeur plusieurs fois, puis s’agace de l’avoir fait.",
+     "Elle constate qu’elle connaît la voix du monsieur mieux que celle de son père."
+    ],
+    "notes": [
+     {
+      "kind": "decision",
+      "content": "La forme choisie est la nouvelle ; la personne veut que l’histoire reste petite et centrée sur ce qui se passe dans la tête d’Alice.",
+      "quote": "La nouvelle, oui. Un film, faudrait montrer des choses, et là tout est dans sa tête... et je veux que ça reste petit.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Les messages du dimanche installent un lien à sens unique.",
+      "replaces": null,
+      "after": null,
+      "scene": {
+       "title": "Les messages du dimanche",
+       "place": "À préciser",
+       "who": [
+        "Alice",
+        "Le vieux monsieur, sur le répondeur"
+       ],
+       "wants": "Le monsieur veut parler à sa fille ; Alice n’ose peut-être pas lui dire qu’il se trompe.",
+       "changes": "Alice conserve les messages et les réécoute sans rappeler.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Un dimanche sans message rend l’attente perceptible.",
+      "replaces": null,
+      "after": "Les messages du dimanche",
+      "scene": {
+       "title": "Le dimanche sans message",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice attend peut-être un message tout en s’agaçant de cette attente.",
+       "changes": "Le rendez-vous involontaire est rompu ; Alice continue pourtant d’attendre.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Qu'est-ce qui la rend difficile... je crois que c'est l'heure. Elle s'est mise à traîner dans la cuisine vers ce moment-là, et là rien, et elle pense pas « il est mort », elle pense « il a dû enfin avoir le bon numéro », et ça la vexe un peu."
+  },
+  {
+   "story": "voix",
+   "stage": "plan",
+   "answer": {
+    "reply": "L’idée qu’il ait enfin trouvé le bon numéro rend la vexation d’Alice plus discrète qu’une inquiétude pour lui. Le mercredi peut prolonger ce décalage sans tout résoudre.",
+    "question": "Quand Alice remarque le mercredi que le son est resté activé, qu’est-ce que cette découverte change pour elle ?",
+    "leads": [
+     "Elle remet le silencieux, mais garde les messages : elle reprend son habitude sans effacer le lien.",
+     "Elle laisse le son et reprend son activité : elle n’a pas besoin de se l’expliquer.",
+     "Elle laisse le son, agacée de ne pas savoir depuis quand : son attente lui échappe encore."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice traîne peut-être dans la cuisine vers l’heure habituelle du message ; son absence la vexe un peu, car elle pense que le monsieur a enfin trouvé le bon numéro, et non qu’il est mort.",
+      "quote": "je crois que c'est l'heure. Elle s'est mise à traîner dans la cuisine vers ce moment-là, et là rien, et elle pense pas « il est mort », elle pense « il a dû enfin avoir le bon numéro », et ça la vexe un peu.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Dans la cuisine, l’heure habituelle passe sans message ; Alice suppose que le monsieur a trouvé le bon numéro et s’en trouve vexée.",
+      "replaces": "Le dimanche sans message",
+      "after": null,
+      "scene": {
+       "title": "Le dimanche sans message",
+       "place": "La cuisine",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice attend peut-être le message tout en s’agaçant de cette attente.",
+       "changes": "L’absence du message lui fait imaginer que le monsieur a trouvé le bon numéro ; elle en est un peu vexée.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Un mercredi, Alice remarque qu’elle n’a jamais remis son téléphone en silencieux.",
+      "replaces": null,
+      "after": "Le dimanche sans message",
+      "scene": {
+       "title": "Le mercredi",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "À préciser : ce qu’Alice cherche à faire lorsque le son attire son attention.",
+       "changes": "Elle prend conscience que le son est resté activé ; ce qu’elle en fait reste à décider.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Je sais pas si ça change quelque chose... elle va pas se dire « tiens, j'attends ». La troisième, à peu près, mais pas agacée : elle essaie de retrouver depuis quel dimanche, et elle tombe sur la dernière fois qu'elle a eu son père, ça, elle sait pas la dater non plus. Et elle en reste là, elle fait cuire ses pâtes ou un truc."
+  },
+  {
+   "story": "voix",
+   "stage": "plan",
+   "answer": {
+    "reply": "Le rapprochement des deux dates reste discret : Alice ne tire pas de conclusion, elle fait ses pâtes. Avant le dimanche sans message, il manque une scène où son attente s’installe.",
+    "question": "Quand Alice met le son un dimanche, comment évite-t-elle de reconnaître qu’elle attend le message ?",
+    "leads": [
+     "Elle se dit qu’elle pourrait manquer un autre appel : le prétexte vient avant l’attente.",
+     "Elle met le son machinalement et ne remarque son geste qu’après le message : l’habitude l’a devancée.",
+     "Elle se promet de le remettre en silencieux après le message, puis oublie : le dimanche déborde sur le reste de sa semaine."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice essaie de retrouver depuis quel dimanche le son est activé ; elle pense à la dernière fois où elle a eu son père, qu’elle ne sait pas dater non plus, puis fait cuire ses pâtes.",
+      "quote": "elle essaie de retrouver depuis quel dimanche, et elle tombe sur la dernière fois qu'elle a eu son père, ça, elle sait pas la dater non plus. Et elle en reste là, elle fait cuire ses pâtes ou un truc.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "decision",
+      "content": "Alice ne se dit pas qu’elle attend et n’est pas agacée par la découverte.",
+      "quote": "elle va pas se dire « tiens, j'attends ». La troisième, à peu près, mais pas agacée",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Un dimanche, Alice met le son avant l’heure habituelle du message ; la façon dont elle se l’explique reste à décider.",
+      "replaces": null,
+      "after": "Les messages du dimanche",
+      "scene": {
+       "title": "Le son du dimanche",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice met le son sans vraiment se dire qu’elle attend ; ce qu’elle se raconte reste à décider.",
+       "changes": "L’attente commence à modifier une habitude de ses dimanches.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Le mercredi, Alice tente de dater le changement et pense à son père, sans pouvoir dater leur dernier échange non plus. Elle en reste là et fait cuire ses pâtes.",
+      "replaces": "Le mercredi",
+      "after": "Le dimanche sans message",
+      "scene": {
+       "title": "Le mercredi",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice essaie de retrouver depuis quel dimanche elle a laissé le son.",
+       "changes": "Cette recherche lui rappelle qu’elle ne sait pas non plus dater la dernière fois où elle a eu son père ; elle reprend sa journée sans conclure.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Elle se raconte rien, le prétexte de l'autre appel c'est trop fabriqué. Elle a dû monter le son sans y penser, et elle s'en rend compte parce que ça sonne beaucoup trop fort dans la cuisine, ça la fait sursauter. Et elle décroche pas, hein, elle laisse parler."
+  },
+  {
+   "story": "voix",
+   "stage": "plan",
+   "answer": {
+    "reply": "Le sursaut révèle le son sans qu’Alice ait à s’expliquer son geste. Il manque encore le début : la première fois que cette voix entre dans sa vie.",
+    "question": "Au premier message, qu’est-ce qui donne à Alice envie de le garder plutôt que de l’effacer ?",
+    "leads": [
+     "Il parle d’un détail banal : elle reste avec cette voix sans savoir pourquoi.",
+     "Il s’interrompt avant de raccrocher : elle garde aussi ce silence.",
+     "Il s’adresse à sa fille avec une familiarité qui lui est étrangère : elle le réécoute malgré elle."
+    ],
+    "notes": [
+     {
+      "kind": "character",
+      "content": "Alice ne se raconte rien pour justifier le son ; elle l’a peut-être monté sans y penser et s’en aperçoit quand le téléphone sonne trop fort dans la cuisine.",
+      "quote": "Elle se raconte rien, le prétexte de l'autre appel c'est trop fabriqué. Elle a dû monter le son sans y penser, et elle s'en rend compte parce que ça sonne beaucoup trop fort dans la cuisine, ça la fait sursauter.",
+      "certainty": "maybe"
+     },
+     {
+      "kind": "decision",
+      "content": "Alice ne décroche pas et laisse le monsieur parler.",
+      "quote": "Et elle décroche pas, hein, elle laisse parler.",
+      "certainty": "sure"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Dans la cuisine, Alice sursaute quand le téléphone sonne trop fort : elle remarque le son, sans avoir pensé à le monter, et laisse le monsieur parler.",
+      "replaces": "Le son du dimanche",
+      "after": null,
+      "scene": {
+       "title": "Le son du dimanche",
+       "place": "La cuisine",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice laisse le monsieur parler sans décrocher ; elle ne se raconte rien au sujet du son.",
+       "changes": "La sonnerie trop forte lui révèle que le son est activé.",
+       "choices": []
+      }
+     },
+     {
+      "kind": "scene",
+      "content": "Alice découvre un premier message destiné à la fille du monsieur et le conserve ; ce qui la pousse à le garder reste à décider.",
+      "replaces": null,
+      "after": null,
+      "scene": {
+       "title": "Le premier message",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice écoute un message qui ne lui est pas destiné ; ce qu’elle cherche en le gardant reste à décider.",
+       "changes": "Elle conserve la voix d’un inconnu qui s’est trompé de numéro.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Elle le garde pas vraiment, elle l'efface juste pas... elle se dit qu'il faut le rappeler pour le prévenir, donc elle le laisse là, pour le numéro. Il parlait d'un truc de rien, des yaourts en promo ou je sais pas, et il dit « bon, c'était papa » à la fin, comme si elle pouvait ne pas avoir reconnu."
+  },
+  {
+   "story": "voix",
+   "stage": "plan",
+   "answer": {
+    "reply": "« Bon, c’était papa » donne à ce message banal une familiarité qu’Alice reçoit sans être sa destinataire. Elle le laisse là pour le numéro, sans pour autant rappeler.",
+    "question": "Quand un autre message arrive le dimanche suivant, qu’est-ce qui empêche Alice de prévenir le monsieur ?",
+    "leads": [
+     "Elle se dit qu’elle le rappellera après avoir écouté, puis laisse passer la journée.",
+     "Elle imagine devoir expliquer pourquoi elle a attendu une semaine, et remet l’appel à plus tard.",
+     "Il parle si naturellement qu’elle ne trouve pas comment lui annoncer son erreur."
+    ],
+    "notes": [
+     {
+      "kind": "core",
+      "content": "Alice n’efface pas le premier message afin de garder le numéro pour prévenir le monsieur qu’il s’est trompé.",
+      "quote": "elle se dit qu'il faut le rappeler pour le prévenir, donc elle le laisse là, pour le numéro.",
+      "certainty": "sure"
+     },
+     {
+      "kind": "core",
+      "content": "Le monsieur parle peut-être d’une chose banale, comme des yaourts en promotion, et termine par « bon, c’était papa ».",
+      "quote": "Il parlait d'un truc de rien, des yaourts en promo ou je sais pas, et il dit « bon, c'était papa » à la fin, comme si elle pouvait ne pas avoir reconnu.",
+      "certainty": "maybe"
+     }
+    ],
+    "proposals": [
+     {
+      "kind": "scene",
+      "content": "Alice écoute le premier message, qui se termine par « bon, c’était papa ». Elle ne l’efface pas : elle veut garder le numéro pour prévenir le monsieur.",
+      "replaces": "Le premier message",
+      "after": null,
+      "scene": {
+       "title": "Le premier message",
+       "place": "À préciser",
+       "who": [
+        "Alice"
+       ],
+       "wants": "Alice veut garder le numéro pour prévenir le monsieur de son erreur.",
+       "changes": "Le message reste sur son répondeur, sans qu’elle rappelle.",
+       "choices": []
+      }
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   },
+   "person": "Ben elle veut le prévenir, hein, c'est juste que le deuxième dimanche il dit un truc genre « je sais que t'as pas envie de me parler, c'est pas grave ». Là elle peut plus juste dire « vous vous êtes trompé », parce que... ça voudrait dire que sa fille a rien entendu du tout."
+  }
+ ]
+}
