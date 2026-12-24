@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -84,11 +86,10 @@ fun ColumnScope.Discussion(vm: AtelierViewModel, book: Notebook) {
                 if (step.turn.text.isNotBlank()) Text(step.turn.text, style = Type.Large, color = palette.ink)
             }
             Bottom {
-                Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(Shapes.Item).background(palette.inverse)) {
-                    Middle {
-                        Text("Noté dans le carnet", style = Type.SmallStrong, color = palette.onInverse)
-                        step.entries.forEach { Text(it.content + if (it.certainty == "maybe") " (à confirmer)" else "", style = Type.Body, color = palette.onInverse) }
-                    }
+                Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(Shapes.Item).background(palette.inverse)
+                    .verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Noté dans le carnet", style = Type.SmallStrong, color = palette.onInverse)
+                    step.entries.forEach { Text(it.content + if (it.certainty == "maybe") " (à confirmer)" else "", style = Type.Body, color = palette.onInverse) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     step.turn.notedGroup?.let { Tap("Annuler", { vm.undoNote(step.turn.id, it) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy) }
