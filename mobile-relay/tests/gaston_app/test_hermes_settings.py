@@ -15,7 +15,7 @@ def test_the_key_file_is_enough(tmp_path):
     settings = HermesSettings.from_environment({"GASTON_SECRETS_DIR": str(tmp_path)})
     assert settings.enabled
     assert settings.api_key == "from-file"
-    assert settings.base_url == "http://hermes-agent:8642/p/gaston"
+    assert settings.base_url == "http://hermes-agent:8642/p/intendant"
 
 
 def test_the_environment_wins_over_the_file(tmp_path):

@@ -72,7 +72,7 @@ class WeeklyPlanningOutputError(RuntimeError):
         self.reason = reason
 
 
-DEFAULT_URL = "http://hermes-agent:8642/p/gaston"  # the shared gateway, on the private network of the stack
+DEFAULT_URL = "http://hermes-agent:8642/p/intendant"  # the shared gateway, on the private network of the stack
 KEY_FILE = "gaston_hermes.key"
 
 
