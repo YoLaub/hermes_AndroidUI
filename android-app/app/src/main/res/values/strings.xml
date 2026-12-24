@@ -694,4 +694,11 @@
     <string name="chat_goal_replace_message">Objectif en cours : « %1$s ».\n\nEnvoyer ce /goal le remplacerait par « %2$s ». Pour poursuivre l\'objectif en cours, choisis Reprendre.</string>
     <string name="chat_goal_replace_resume">Reprendre l\'objectif</string>
     <string name="chat_goal_replace_confirm">Remplacer l\'objectif</string>
+
+    <!-- Agents' notices -->
+    <string name="notice_channel_waiting">Un agent t\'attend</string>
+    <string name="notice_channel_jobs">Tâches planifiées terminées</string>
+    <string name="notice_locked">Hermes a quelque chose pour toi</string>
+    <string name="job_result_title">Résultat de la tâche</string>
+    <string name="job_result_empty">Cette tâche n\'a laissé aucun résultat.</string>
 </resources>

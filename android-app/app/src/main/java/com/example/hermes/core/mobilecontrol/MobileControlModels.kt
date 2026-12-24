@@ -69,6 +69,8 @@ data class MobileScreenData(
 @Serializable
 data class MobileCommandArguments(
     @SerialName("image_path") val imagePath: String? = null,
+    /** image_save only: the single-use id to fetch the image from the relay with. */
+    @SerialName("image_id") val imageId: String? = null,
     @SerialName("element_ref") val elementRef: String? = null,
     val text: String? = null,
     val direction: String? = null, // "up", "down", "left", "right"

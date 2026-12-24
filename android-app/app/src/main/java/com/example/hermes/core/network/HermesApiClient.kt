@@ -313,10 +313,15 @@ class HermesApiClient(
         executeRequest(request)
     }
 
-    suspend fun getSessions(baseUrl: String, allProfiles: Boolean = false): Result<SessionsResponse> = withContext(Dispatchers.IO) {
+    /** [profile] set: read as that agent without touching the current one, for calls made in the background. */
+    private fun Request.Builder.asProfile(profile: String?) =
+        apply { if (profile != null) tag(RequestProfile::class.java, RequestProfile(profile)) }
+
+    suspend fun getSessions(baseUrl: String, allProfiles: Boolean = false, profile: String? = null): Result<SessionsResponse> = withContext(Dispatchers.IO) {
         val url = if (allProfiles) "$baseUrl/api/sessions?all_profiles=1" else "$baseUrl/api/sessions"
         val request = Request.Builder()
             .url(url)
+            .asProfile(profile)
             .get()
             .build()
         executeRequest(request)
@@ -465,13 +470,14 @@ class HermesApiClient(
         executeEmptyResponse(request)
     }
 
+    /** false: the server no longer waits for this answer (expired, or answered elsewhere). */
     suspend fun respondApproval(baseUrl: String, sessionId: String, approvalId: String, approved: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
         val body = json.encodeToString(ApprovalRespondRequest(sessionId, approvalId, approved)).toRequestBody(jsonMediaType)
         val request = Request.Builder()
             .url("$baseUrl/api/approval/respond")
             .post(body)
             .build()
-        executeEmptyResponse(request)
+        executeRequest<ApprovalRespondResponse>(request).map { it.accepted }
     }
 
     suspend fun respondClarify(baseUrl: String, sessionId: String, answer: String): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -518,8 +524,26 @@ class HermesApiClient(
         executeEmptyResponse(request)
     }
 
-    suspend fun getCrons(baseUrl: String): Result<CronsResponse> = withContext(Dispatchers.IO) {
-        executeRequest(Request.Builder().url("$baseUrl/api/crons").get().build())
+    suspend fun getCrons(baseUrl: String, allProfiles: Boolean = false, profile: String? = null): Result<CronsResponse> = withContext(Dispatchers.IO) {
+        val url = if (allProfiles) "$baseUrl/api/crons?all_profiles=1" else "$baseUrl/api/crons"
+        executeRequest(Request.Builder().url(url).asProfile(profile).get().build())
+    }
+
+    /** The latest result of a job, read from the agent that owns it. */
+    suspend fun getCronOutput(baseUrl: String, jobId: String, ownerProfile: String): Result<CronOutputResponse> = withContext(Dispatchers.IO) {
+        executeRequest(Request.Builder().url("$baseUrl/api/crons/output?job_id=$jobId&limit=1").asProfile(ownerProfile).get().build())
+    }
+
+    /** The approval this conversation waits for, or null. */
+    suspend fun getPendingApproval(baseUrl: String, sessionId: String): Result<ApprovalPayload?> = withContext(Dispatchers.IO) {
+        executeRequest<PendingApprovalResponse>(Request.Builder().url("$baseUrl/api/approval/pending?session_id=$sessionId").get().build())
+            .map { it.pending }
+    }
+
+    /** The question this conversation waits for an answer to, or null. */
+    suspend fun getPendingClarify(baseUrl: String, sessionId: String): Result<ClarifyPayload?> = withContext(Dispatchers.IO) {
+        executeRequest<PendingClarifyResponse>(Request.Builder().url("$baseUrl/api/clarify/pending?session_id=$sessionId").get().build())
+            .map { it.pending }
     }
 
     suspend fun getWorkspaces(baseUrl: String): Result<WorkspacesResponse> = withContext(Dispatchers.IO) {

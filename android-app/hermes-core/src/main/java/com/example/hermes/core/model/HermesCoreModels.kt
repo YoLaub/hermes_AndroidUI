@@ -266,8 +266,19 @@ data class SessionSummary(
     @SerialName("last_message_at") val lastMessageAt: Double? = null,
     val pinned: Boolean = false,
     val archived: Boolean = false,
-    val profile: String? = null
+    val profile: String? = null,
+    val attention: SessionAttention? = null
 )
+
+/** Its agent waits for the user: [kind] is "approval" or "clarify". */
+@Serializable
+data class SessionAttention(val kind: String = "", val count: Int = 0)
+
+@Serializable
+data class PendingApprovalResponse(val pending: ApprovalPayload? = null)
+
+@Serializable
+data class PendingClarifyResponse(val pending: ClarifyPayload? = null)
 
 @Serializable
 data class SessionsResponse(
@@ -371,7 +382,9 @@ data class SessionDetail(
     @SerialName("updated_at") val updatedAt: Double = 0.0,
     val messages: List<ChatMessage> = emptyList(),
     val pinned: Boolean = false,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    /** The answer being written, if any. */
+    @SerialName("active_stream_id") val activeStreamId: String? = null
 )
 
 @Serializable
@@ -424,12 +437,26 @@ data class SteerStreamRequest(
     val message: String
 )
 
+/** The server reads only [choice], and takes an answer without it as a refusal. */
 @Serializable
 data class ApprovalRespondRequest(
     @SerialName("session_id") val sessionId: String,
     @SerialName("approval_id") val approvalId: String,
-    val approved: Boolean
-)
+    val choice: String
+) {
+    /** "once": the yes covers this single action, never the next ones. */
+    constructor(sessionId: String, approvalId: String, approved: Boolean) :
+        this(sessionId, approvalId, if (approved) "once" else "deny")
+}
+
+/** [accepted] is false when the request had already expired or been answered elsewhere. */
+@Serializable
+data class ApprovalRespondResponse(
+    val ok: Boolean = true,
+    @SerialName("stale_cleared") val staleCleared: Boolean = false
+) {
+    val accepted: Boolean get() = ok && !staleCleared
+}
 
 @Serializable
 data class ClarifyRespondRequest(
@@ -469,7 +496,7 @@ data class ToolCompletePayload(
 
 @Serializable
 data class ApprovalPayload(
-    val id: String = "",
+    @JsonNames("approval_id") val id: String = "",
     val tool: String? = null,
     val command: String? = null,
     val description: String? = null
@@ -478,7 +505,7 @@ data class ApprovalPayload(
 @Serializable
 data class ClarifyPayload(
     val question: String = "",
-    val options: List<String> = emptyList()
+    @JsonNames("choices_offered") val options: List<String> = emptyList()
 )
 
 @Serializable

@@ -7,7 +7,9 @@ import com.example.hermes.core.model.*
 import com.example.hermes.features.profiles.mandateErrorMessage
 import com.example.hermes.features.profiles.profileErrorMessage
 import com.example.hermes.features.profiles.validationErrorMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,12 +102,15 @@ class ChatViewModel(
 
     private var streamJob: Job? = null
 
+    // Declared before init, which already uses it.
+    private val initialLoads = mutableListOf<Job>()
+
     init {
         loadInitialData()
     }
 
     fun loadInitialData() {
-        viewModelScope.launch {
+        initialLoads += viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
 
             // 0. Load server URL
@@ -186,6 +191,7 @@ class ChatViewModel(
                 }
                 fetchYoloStatus(loadedSession.sessionId)
                 fetchGoalStatus(loadedSession.sessionId)
+                resumeLiveTurn(loadedSession)
             } else {
                 // Only create a new session if no session could be loaded at all
                 createNewSessionInternal()
@@ -280,15 +286,55 @@ class ChatViewModel(
         }
     }
 
+    /** Opens a conversation of any agent, making that agent the current one first. */
+    fun openConversation(sessionId: String, profile: String?) {
+        viewModelScope.launch {
+            // At start-up the app restores the last conversation: it must not replace this one.
+            initialLoads.joinAll()
+            if (profile != null && profile != _uiState.value.activeProfile) {
+                val switched = repository.switchProfile(profile)
+                if (switched.isFailure) {
+                    _uiState.update { it.copy(error = "Impossible de passer à l’agent $profile : ${switched.exceptionOrNull()?.localizedMessage}") }
+                    return@launch
+                }
+                _uiState.update { it.copy(activeProfile = profile) }
+                loadSessions()
+            }
+            selectSession(sessionId)
+        }
+    }
+
+    /** What this conversation was doing without us: a request waiting for the user, an answer being written. */
+    private fun resumeLiveTurn(detail: SessionDetail) {
+        val sid = detail.sessionId
+        viewModelScope.launch {
+            // The live stream may bring the same request meanwhile: "nothing waits" must not erase it.
+            val approval = repository.getPendingApproval(sid).getOrNull()
+            val clarify = repository.getPendingClarify(sid).getOrNull()
+            _uiState.update {
+                if (it.sessionId != sid) it
+                else it.copy(pendingApproval = approval ?: it.pendingApproval, pendingClarify = clarify ?: it.pendingClarify)
+            }
+        }
+        val streamId = detail.activeStreamId?.takeIf { it.isNotBlank() } ?: return
+        _uiState.update { it.copy(isStreaming = true, activeStreamId = streamId) }
+        listenToStream(streamId)
+    }
+
     fun selectSession(sessionId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             val detailResult = repository.getSession(sessionId)
             if (detailResult.isSuccess) {
                 val detail = detailResult.getOrThrow()
+                // The previous conversation's stream must not write into this one.
+                streamJob?.cancel()
                 _uiState.update {
                     it.copy(
                         sessionId = detail.sessionId,
+                        pendingApproval = null,
+                        pendingClarify = null,
+                        activeStreamId = null,
                         sessionTitle = detail.title,
                         messages = detail.messages.let(::normalizeHistory),
                         queuedMessages = emptyList(),
@@ -301,6 +347,7 @@ class ChatViewModel(
                 }
                 fetchYoloStatus(detail.sessionId)
                 fetchGoalStatus(detail.sessionId)
+                resumeLiveTurn(detail)
             } else {
                 val errMsg = detailResult.exceptionOrNull()?.localizedMessage ?: "Erreur inconnue"
                 _uiState.update { it.copy(isLoading = false, error = "Impossible de charger la conversation : $errMsg") }
@@ -988,14 +1035,16 @@ class ChatViewModel(
                         else -> {}
                     }
                 }
+            } catch (e: CancellationException) {
+                // Whoever cancelled settles the screen, which may already show another conversation.
+                throw e
             } catch (e: Exception) {
                 flushBuffers(force = true)
                 _uiState.update { it.copy(isStreaming = false, error = e.localizedMessage) }
-            } finally {
-                flushBuffers(force = true)
-                if (_uiState.value.isStreaming) {
-                    finalizeStreamingMessage()
-                }
+            }
+            flushBuffers(force = true)
+            if (_uiState.value.isStreaming) {
+                finalizeStreamingMessage()
             }
         }
     }
@@ -1076,8 +1125,14 @@ class ChatViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(pendingApproval = null) }
-            repository.respondApproval(sid, appr.id, approved)
+            reportUnanswered(repository.respondApproval(sid, appr.id, approved), approved)
         }
+    }
+
+    /** A yes that did not reach the agent must not look like one that did. */
+    private fun reportUnanswered(result: Result<Boolean>, approved: Boolean) {
+        val message = unansweredApproval(result, approved) ?: return
+        _uiState.update { it.copy(error = message) }
     }
 
     fun respondClarify(answer: String) {
@@ -1159,7 +1214,7 @@ class ChatViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(pendingApproval = null, yoloEnabled = true) }
             repository.setYoloStatus(sid, true)
-            repository.respondApproval(sid, approvalId, true)
+            reportUnanswered(repository.respondApproval(sid, approvalId, true), approved = true)
         }
     }
 

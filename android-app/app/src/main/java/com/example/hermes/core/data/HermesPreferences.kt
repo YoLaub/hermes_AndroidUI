@@ -82,6 +82,7 @@ class HermesPreferences(
         val KEY_MOBILE_DEVICE_TOKEN = stringPreferencesKey("mobile_device_token")
         val KEY_MOBILE_RELAY_URL = stringPreferencesKey("mobile_relay_url")
         val KEY_MEMORY_OWNER_TOKEN = stringPreferencesKey("memory_owner_token")
+        val KEY_AGENT_NOTICES = stringPreferencesKey("agent_notices")
         val KEY_VOICE_REPLIES = booleanPreferencesKey("voice_replies")
         const val DEFAULT_SERVER_URL = "https://hermes.john-world.men"
         const val DEFAULT_OPENBAO_URL = "https://hermes-bao.john-world.men"
@@ -93,6 +94,13 @@ class HermesPreferences(
 
     suspend fun setVoiceReplies(on: Boolean) {
         context.dataStore.edit { it[KEY_VOICE_REPLIES] = on }
+    }
+
+    /** What the background check already announced: ids and dates only, never conversation text. */
+    val agentNotices: Flow<String?> = context.dataStore.data.map { it[KEY_AGENT_NOTICES] }
+
+    suspend fun setAgentNotices(encoded: String) {
+        context.dataStore.edit { it[KEY_AGENT_NOTICES] = encoded }
     }
 
     val serverUrl: Flow<String> = context.dataStore.data.map { preferences ->
@@ -269,6 +277,7 @@ class HermesPreferences(
         context.dataStore.edit { preferences ->
             preferences.remove(KEY_SESSION_COOKIE)
             preferences.remove(KEY_LAST_SESSION_ID)
+            preferences.remove(KEY_AGENT_NOTICES)
         }
     }
 }

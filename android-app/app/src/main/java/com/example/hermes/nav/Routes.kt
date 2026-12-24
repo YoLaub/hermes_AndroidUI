@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object AgentRoute : NavKey
 
 // Pushed screens
+@Serializable data class JobResultRoute(val jobId: String, val profile: String, val name: String) : NavKey
 @Serializable data object KanbanRoute : NavKey
 @Serializable data object KanbanTaskRoute : NavKey
 @Serializable data object FilesRoute : NavKey
