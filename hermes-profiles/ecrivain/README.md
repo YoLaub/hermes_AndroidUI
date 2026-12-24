@@ -11,6 +11,8 @@ VPS. Deployed 2026-12-18 (clone of `architecte`, emptied `.env`, own `workspace`
 
 - `SOUL.md`: persona, method, limits.
 - `skills/developper-idee/`: subject → angles → closed questions → episode sheet.
+- `skills/atelier-histoire/`: idea without a format → core, format, plan scene by scene, for the writing app
+  (`app-ecriture-hermes/`). Tested on invented stories, **not deployed**.
 - `skills/bible-serie/`: per-series bible (tone, characters, voices, sets, running gags),
   starting from the empty `references/bible-modele.md`.
 - `skills/export-workflow/`: validated sheet → workflow JSON. All format knowledge lives in
