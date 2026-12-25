@@ -69,7 +69,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import store.johnworld.famille.GastonState
+import store.johnworld.famille.ago
 import store.johnworld.famille.drawing.DrawnShape
+import store.johnworld.famille.parisNow
 import store.johnworld.famille.ui.theme.LocalExtras
 
 /** A surface that stands out of the page: light from the top left, shade at the bottom right. */
@@ -151,11 +154,11 @@ fun EmptyPage(icon: ImageVector, title: String, text: String, action: @Composabl
 }
 
 @Composable
-fun OfflineBanner(onRetry: () -> Unit) {
+fun OfflineBanner(state: GastonState, onRetry: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).inset(RoundedCornerShape(20.dp)).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Icon(Icons.Outlined.CloudOff, null)
-        Text("Gaston ne répond pas. Ce qui est affiché peut dater.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(state.readAt?.let { "Hors ligne, dernière synchro ${ago(it, parisNow())}" } ?: "Hors ligne : Gaston ne répond pas.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         GastonButton("Réessayer", onRetry, tone = Tone.Quiet)
     }
 }

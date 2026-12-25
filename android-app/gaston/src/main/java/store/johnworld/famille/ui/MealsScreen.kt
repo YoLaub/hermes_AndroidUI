@@ -143,7 +143,7 @@ private fun Week(
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { WeekHeader(state, today, act) }
-        if (state.offline) item { OfflineBanner(onRetry) }
+        if (state.offline) item { OfflineBanner(state, onRetry) }
         val job = meals.job
         if (job != null) item { Preparing(LocalDate.parse(job.weekStart), meals.week, act) }
         else if (meals.failedWeek == meals.week) item { Failed(meals.week, !meals.sending) { act { planWeek(meals.week) } } }
@@ -159,7 +159,10 @@ private fun Week(
         }
         val shown = meals.shown
         when {
-            shown == null -> if (!state.offline) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            shown == null -> item {
+                if (!state.offline) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else EmptyPage(Icons.Outlined.EditCalendar, "Semaine pas encore lue", "Elle s’affichera au retour du réseau.")
+            }
             shown.isNotEmpty() -> {
                 item {
                     WeekTable(meals.week, shown, today, selected = setOfNotNull(moving), lockPast = true) { meal, past ->
@@ -295,7 +298,7 @@ private fun Review(proposal: Proposal, state: GastonState, act: Act, onRetry: ()
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { header() }
-            if (state.offline) item { OfflineBanner(onRetry) }
+            if (state.offline) item { OfflineBanner(state, onRetry) }
             item {
                 ProposalFrame {
                     ProposalHeader()

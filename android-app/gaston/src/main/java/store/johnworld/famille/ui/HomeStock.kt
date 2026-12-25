@@ -81,7 +81,7 @@ fun HomeStock(
     val focus = LocalFocusManager.current
     LaunchedEffect(opened != null || form != null) { if (opened != null || form != null) focus.clearFocus() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding) {
-        if (state.offline) item { OfflineBanner(onRetry) }
+        if (state.offline) item { OfflineBanner(state, onRetry) }
         item {
             val new = { if (typed.isNotBlank() && !state.offline) form = StockForm(name = typed.trim()) }
             field("Trouver ou ajouter", new)
@@ -91,6 +91,7 @@ fun HomeStock(
                 else OfferRow("Ajouter « ${typed.trim()} »", null, new)
             }
         }
+        if (state.waiting.isNotEmpty()) item { WaitingCard(state.waiting, act) }
         when {
             stock == null -> if (!state.offline) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 24.dp)) }
             stock.isEmpty() -> item {
@@ -159,7 +160,11 @@ private fun ItemSheet(item: StockItem, offline: Boolean, listed: Boolean, onDism
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             if (offline) {
-                Text("Changer le stock demande une connexion.", style = MaterialTheme.typography.bodyMedium)
+                if (listed) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((status, text) in STATUSES) if (status == "low" || status == "out") Choice(text, item.status == status) { onStatus(status) }
+                }
+                Text(if (listed) "Hors ligne, vous pouvez signaler ce qui manque : l’article rejoint vos courses. Le reste demande une connexion."
+                    else "Changer cet article demande une connexion.", style = MaterialTheme.typography.bodyMedium)
                 return@Column
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

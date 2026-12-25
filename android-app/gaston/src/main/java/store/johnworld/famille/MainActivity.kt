@@ -16,13 +16,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import store.johnworld.famille.data.KeystoreTokenStore
 import store.johnworld.famille.data.PhoneDraftStore
+import store.johnworld.famille.data.PhoneKeptStore
 import store.johnworld.famille.relay.GastonApi
 import store.johnworld.famille.ui.GastonApp
 import store.johnworld.famille.ui.theme.GastonTheme
 
 /** Keeps the store alive across rotations; the rules live in [GastonStore]. */
 class GastonViewModel(application: Application) : AndroidViewModel(application) {
-    val store = GastonStore(KeystoreTokenStore(application), { GastonApi(BuildConfig.RELAY_URL, it) }, viewModelScope, PhoneDraftStore(application))
+    val store = GastonStore(KeystoreTokenStore(application), { GastonApi(BuildConfig.RELAY_URL, it) }, viewModelScope, PhoneDraftStore(application),
+        PhoneKeptStore(application))
 
     /** A receipt shared by another app, until it is taken up. */
     val shared = MutableStateFlow<Uri?>(null)

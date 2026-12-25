@@ -16,7 +16,7 @@ private val PlanningJob.running get() = status == "queued" || status == "running
 private fun GastonStore.meals(change: MealsState.() -> MealsState) = current.update { it.copy(meals = it.meals.change()) }
 private fun GastonState.withMeals(change: MealsState.() -> MealsState) = copy(meals = meals.change())
 
-/** Reads the week on screen, the plan in progress and the book. */
+/** Reads the week on screen, the plan in progress and the book; then next week, to have it at the shop without a network. */
 suspend fun GastonStore.refreshMeals() {
     val week = current.value.meals.week
     attempt(onFailure = { current.update { it.copy(offline = true) } }) { api ->
@@ -24,6 +24,11 @@ suspend fun GastonStore.refreshMeals() {
         val job = api.planInProgress()
         val book = api.book();
         { state: GastonState -> state.withMeals { copy(weeks = weeks + (week to meals), job = job, book = book) } }
+    }
+    val next = mondayOf(clock().toLocalDate()).plusWeeks(1)
+    if (next != week) attempt(onFailure = {}) { api ->
+        val meals = api.week(next.toString());
+        { state: GastonState -> state.withMeals { copy(weeks = weeks + (next to meals)) } }
     }
     loadDrawings()
 }
