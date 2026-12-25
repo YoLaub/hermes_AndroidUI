@@ -95,8 +95,10 @@ fun ShoppingScreen(
             return@Column
         }
         LazyColumn(Modifier.weight(1f), contentPadding = pagePadding) {
-            if (state.offline) item { OfflineBanner(onRetry) }
+            if (state.offline) item { OfflineBanner(state, onRetry) }
             item { AddField(state, typed, { typed = it }, field, onAdd) }
+            if (state.waiting.isNotEmpty()) item { WaitingCard(state.waiting, act) }
+            if (state.offline) item { OfflineHelp() }
             if (state.listAsked) item {
                 Row(Modifier.padding(top = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     GastonMark(32.dp, mood = Mood.Thinking)

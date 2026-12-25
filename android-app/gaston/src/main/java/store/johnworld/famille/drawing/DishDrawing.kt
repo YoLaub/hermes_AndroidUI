@@ -2,12 +2,15 @@ package store.johnworld.famille.drawing
 
 import java.io.ByteArrayInputStream
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.serialization.Serializable
 import org.w3c.dom.Element
 
 /** translate, rotate or scale, in the order written. */
+@Serializable
 data class Move(val kind: String, val values: List<Float>)
 
 /** One shape of a dish, on a 100 x 100 square. Colours are 0xAARRGGBB; null means not painted. */
+@Serializable
 data class DrawnShape(
     val path: String,
     val fill: Long?,

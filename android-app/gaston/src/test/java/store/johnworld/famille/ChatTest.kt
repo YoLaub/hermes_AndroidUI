@@ -25,7 +25,7 @@ class ChatTest {
         on("GET /weekly-planning-jobs/active", "list_none")
     }
 
-    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, MemoryDrafts(),
+    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, MemoryDrafts(), MemoryKept(),
         UnconfinedTestDispatcher(testScheduler)) { LocalDateTime.parse("2026-12-24T10:00") }.apply { start() }
 
     private fun run(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { test() }

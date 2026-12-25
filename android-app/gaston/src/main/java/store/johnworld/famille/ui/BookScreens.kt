@@ -76,7 +76,7 @@ private fun String.titled() = replaceFirstChar(Char::uppercase)
 fun Book(state: GastonState, act: Act, onRetry: () -> Unit, onOpen: (String) -> Unit) {
     if (state.meals.book?.isEmpty() == true && state.meals.draft == null) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            if (state.offline) OfflineBanner(onRetry)
+            if (state.offline) OfflineBanner(state, onRetry)
             EmptyPage(Icons.AutoMirrored.Outlined.MenuBook, "Votre carnet est vide",
                 "Ajoutez une première recette : écrivez-la vous-même, ou collez-la, et Gaston la met en forme.") {
                 GastonButton("Ajouter une recette", { onOpen(NEW_RECIPE_PAGE) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Add)
@@ -87,7 +87,7 @@ fun Book(state: GastonState, act: Act, onRetry: () -> Unit, onOpen: (String) -> 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             RecipeList(state, onPick = { onOpen(bookPage(it)) }) {
-                if (state.offline) OfflineBanner(onRetry)
+                if (state.offline) OfflineBanner(state, onRetry)
                 state.meals.draft?.let { draft ->
                     ProposalFrame {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -114,7 +114,10 @@ fun RecipeList(state: GastonState, onPick: (Recipe) -> Unit, top: @Composable ()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding) {
         item { top() }
         if (book == null) {
-            if (!state.offline) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            item {
+                if (!state.offline) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else EmptyPage(Icons.AutoMirrored.Outlined.MenuBook, "Carnet pas encore lu", "Vos recettes s’afficheront au retour du réseau.")
+            }
             return@LazyColumn
         }
         val used = RECIPE_CATEGORIES.filter { category -> book.any { category in it.categories } }
