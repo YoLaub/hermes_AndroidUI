@@ -34,6 +34,7 @@ import store.johnworld.famille.GastonState
 import store.johnworld.famille.count
 import store.johnworld.famille.dayText
 import store.johnworld.famille.drawing.DrawnShape
+import store.johnworld.famille.durationText
 import store.johnworld.famille.nextMeal
 import store.johnworld.famille.relay.WeekMeal
 import store.johnworld.famille.slot
@@ -91,7 +92,7 @@ private fun MealCard(meal: WeekMeal, drawing: List<DrawnShape>, onOpen: () -> Un
             else Icon(Icons.Outlined.Restaurant, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            meal.sheet?.durationTotal?.takeIf(String::isNotEmpty)?.let { Fact(Icons.Outlined.Schedule, it) }
+            meal.sheet?.durationTotal?.let(::durationText)?.takeIf(String::isNotEmpty)?.let { Fact(Icons.Outlined.Schedule, it) }
             meal.sheet?.portions?.let { Fact(Icons.Outlined.Group, count(it, "portion")) }
         }
         if (meal.sheet?.preparation?.any(String::isNotBlank) == true) GastonButton("Cuisiner", onOpen, Modifier.fillMaxWidth(), icon = Icons.Outlined.Restaurant)
