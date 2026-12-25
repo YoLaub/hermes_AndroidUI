@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from pydantic import ValidationError
@@ -74,6 +75,7 @@ class WeeklyPlanningOutputError(RuntimeError):
 
 DEFAULT_URL = "http://hermes-agent:8642/p/intendant"  # the shared gateway, on the private network of the stack
 KEY_FILE = "gaston_hermes.key"
+_ERASE_TIMEOUT = 10.0
 
 
 @dataclass(frozen=True)
@@ -781,10 +783,24 @@ def _output_text(response: dict[str, object]) -> str:
     raise RuntimeError("Hermes response has no output text")
 
 
+def _forget(url: str, conversation: str, headers: dict[str, str]) -> None:
+    """`store: false` still leaves the exchange in the profile: the family's data must live in the relay only."""
+    address = f"{url.removesuffix('/v1/responses')}/api/sessions/{quote(conversation, safe='')}"
+    try:
+        with urlopen(Request(address, headers=headers, method="DELETE"), timeout=_ERASE_TIMEOUT):
+            pass
+    except (OSError, ValueError) as error:  # its text may hold an address
+        logging.getLogger("gaston.hermes").warning("event=gaston_conversation_left detail=%s", type(error).__name__)
+
+
 def _post_json(method: str, url: str, *, headers: dict[str, str], json: dict[str, object], timeout: float) -> dict[str, object]:
     request = Request(url, data=json_module.dumps(json).encode(), headers=headers, method=method)
     with urlopen(request, timeout=timeout) as response:
-        payload: Any = json_module.loads(response.read().decode())
+        conversation = response.headers.get("X-Hermes-Session-Id")
+        content = response.read()
+    if conversation:
+        _forget(url, conversation, headers)
+    payload: Any = json_module.loads(content.decode())
     if not isinstance(payload, dict):
         raise RuntimeError("Hermes response is not an object")
     return payload

@@ -64,4 +64,13 @@ class TextsTest {
         assertNull(parseDrawing("<svg"))
         assertNull(parseDrawing("<!DOCTYPE svg><svg/>"))
     }
+
+    @Test
+    fun `a duration written without a unit is in minutes`() {
+        assertEquals("35 min", durationText("35"))
+        assertEquals("4 min", durationText(" 4 "))
+        assertEquals("1 heure 30 minutes", durationText("1 heure 30 minutes"))
+        assertEquals("2 h 15 min", durationText("2 h 15 min"))
+        assertEquals("", durationText(" "))
+    }
 }
