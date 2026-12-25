@@ -142,3 +142,15 @@ def test_every_task_goes_into_a_project_the_agent_picks_itself():
 
 def test_each_line_of_a_list_is_its_own_item():
     assert "one item per line" in " ".join(SOUL.split())
+
+
+def test_the_repeat_rule_names_its_fields_and_waits_for_the_day():
+    rule = " ".join(_paragraph_with("repeat_every").split())
+    assert "repeat_fixed" in rule and "chaque semaine" in rule
+    assert "never add a repetition he did not" in rule
+    assert "before its `due_at`" in " ".join(_paragraph_with("How to choose").split())
+
+
+def test_a_task_noted_for_someone_else_is_delegated_never_his_next_action():
+    rule = " ".join(_paragraph_with("delegated_to").split())
+    assert "never his next action" in rule

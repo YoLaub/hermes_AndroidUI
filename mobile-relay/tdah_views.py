@@ -19,7 +19,9 @@ def home(store: TdahStore) -> dict:
     if current is not None:
         current["alternatives"] = alternatives_view(store, current)
     open_items = store.rows("item", state="open")
-    dated = sorted((i for i in open_items if i["due_at"]), key=lambda i: i["due_at"])
+    today = store.today().isoformat()  # a repeating task shows from its day only, so chores do not fill the list
+    dated = sorted((i for i in open_items if i["due_at"] and not (i["repeat_every"] and i["due_at"][:10] > today)),
+                   key=lambda i: i["due_at"])
     return {
         "next_action": current,
         "to_triage": len(store.rows("capture", status="new")),
