@@ -2,7 +2,10 @@
 
 The kitchen steward behind the Gaston app (`app-gaston-hermes/`). It plans meals, writes recipes, draws up shopping lists
 and reads receipts for the relay. Source of truth for `SOUL.md` in `/home/hermeswebui/.hermes/profiles/intendant/` on
-the VPS. **Not deployed yet, and not tried on a real model yet.**
+the VPS. Deployed on 2026-12-25 (Hermes v1.0.4, `openai-codex`, the default profile's login).
+
+First check from the relay's container: no toolset enabled, a household rule respected against the request, a printed test
+receipt read, and its key refused by another profile (401).
 
 ## Why its own profile
 
@@ -26,8 +29,10 @@ cat SOUL.public.md regles-foyer.md > SOUL.md
 
 ## Profile settings
 
-- Created without skills, on the model of `ecrivain`: `platform_toolsets.api_server` empty, `memory.memory_enabled` and
-  `memory.user_profile_enabled` set to `false`, `.env` emptied, own `workspace`, no messaging channel.
+- Cloned from `ecrivain`, then `skills/` and `memories/` emptied (`--no-skills` is refused with `--clone-from`). The clone
+  also copies the default profile's API keys into `.env`: replace the whole file.
+- As in `ecrivain`: `platform_toolsets.api_server` empty, `memory.memory_enabled` and
+  `memory.user_profile_enabled` set to `false`, own `workspace`, every plugin off except the `google` model provider, no messaging channel.
 - `API_SERVER_KEY` in the profile's `.env`: a new value, also stored in `/data/secrets/gaston_hermes.key` for the relay.
 - The model must read pictures (receipts).
 - After any Hermes upgrade: `GET /p/intendant/v1/toolsets` must show no enabled toolset.

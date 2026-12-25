@@ -59,6 +59,7 @@ import store.johnworld.famille.count
 import store.johnworld.famille.deleteRecipe
 import store.johnworld.famille.discardDraft
 import store.johnworld.famille.draftFrom
+import store.johnworld.famille.durationText
 import store.johnworld.famille.edit
 import store.johnworld.famille.editRecipe
 import store.johnworld.famille.relay.Ingredient
@@ -133,7 +134,7 @@ fun RecipeList(state: GastonState, onPick: (Recipe) -> Unit, top: @Composable ()
                 }
                 Column(Modifier.weight(1f)) {
                     Text(recipe.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    Text(listOf(recipe.categories.joinToString(", ").titled(), recipe.planning.durationTotal, count(recipe.portions, "portion")).joinToString(" · "),
+                    Text(listOf(recipe.categories.joinToString(", ").titled(), durationText(recipe.planning.durationTotal), count(recipe.portions, "portion")).joinToString(" · "),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -165,7 +166,7 @@ fun RecipeScreen(dish: Dish, state: GastonState, act: Act, onBack: () -> Unit, m
             Text("Gaston n’a pas gardé la recette de ce plat.", style = MaterialTheme.typography.bodyMedium)
             return@Column
         }
-        val facts = listOf(sheet.durationTotal, sheet.difficulty.titled(), dish.categories.joinToString(", ").titled()).filter(String::isNotEmpty)
+        val facts = listOf(durationText(sheet.durationTotal), sheet.difficulty.titled(), dish.categories.joinToString(", ").titled()).filter(String::isNotEmpty)
         if (facts.isNotEmpty()) Fact(Icons.Outlined.Schedule, facts.joinToString(" · "))
         Stepper(portions, Modifier.padding(top = 16.dp)) { portions = it }
         SectionLabel("Ingrédients")

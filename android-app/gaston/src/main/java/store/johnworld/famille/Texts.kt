@@ -108,7 +108,7 @@ fun proposalText(proposal: Proposal): String? {
         return "${count(lines.size, "article")} ${if (lines.size > 1) "reconnus" else "reconnu"}${if (doubtful > 0) ", dont $doubtful à vérifier" else ""}."
     }
     val slot = proposedSlot(proposal)?.let { "${dayText(LocalDate.parse(it.date))}, ${it.mealType}" }
-    val duration = dishOf(proposal)?.sheet?.durationTotal?.ifEmpty { null }
+    val duration = dishOf(proposal)?.sheet?.durationTotal?.let(::durationText)?.ifEmpty { null }
     return listOfNotNull(slot, duration).joinToString(" · ").ifEmpty { proposal.itemLabels().joinToString(", ") }.ifEmpty { null }
 }
 
@@ -117,6 +117,9 @@ fun confirmedText(proposal: Proposal): String = weekPlan(proposal)
     ?: if (isShoppingList(proposal)) "${added(articles(proposal).size)} à vos courses" else "C’est validé"
 
 fun added(number: Int): String = "${count(number, "article")} ${if (number > 1) "ajoutés" else "ajouté"}"
+
+/** Some older recipes hold a bare number: it is in minutes. */
+fun durationText(written: String): String = written.trim().let { if (it.isNotEmpty() && it.all(Char::isDigit)) "$it min" else it }
 
 fun count(number: Int, word: String): String = "$number $word${if (number > 1) "s" else ""}"
 

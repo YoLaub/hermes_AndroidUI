@@ -8,7 +8,8 @@ import os
 import sqlite3
 import threading
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -22,6 +23,7 @@ from gaston.app_routes import family_router
 from gaston.domain.intents import Proposal
 from gaston.domain.principals import ParentPrincipal
 from gaston.security.receipt_upload_limit import ReceiptUploadLimitMiddleware
+from gaston.services.backup import daily_backup
 from gaston.services.devices import SQLiteDeviceStore
 from gaston.services.dish_drawings import draw_next_dish
 from gaston.services.family_context import (
@@ -30,7 +32,7 @@ from gaston.services.family_context import (
     bounded_inventory,
 )
 from gaston.services.gestures import gesture_store
-from gaston.services.lazy import LazyStore
+from gaston.services.lazy import LazyStore, database_path
 from gaston.services.notifications import (
     dispatch_pending_validation,
     notify_weekly_planning_failed,
@@ -140,6 +142,8 @@ def install(app: FastAPI, client_ip, enforce_not_blocked, note_auth_failure, aut
 
 
 def purge() -> int:
+    """Hourly, with the relay's other purges. The day's copy comes first: it must not depend on the purge."""
+    daily_backup(Path(database_path()), now=datetime.now(timezone.utc))
     return gesture_store.purge()
 
 

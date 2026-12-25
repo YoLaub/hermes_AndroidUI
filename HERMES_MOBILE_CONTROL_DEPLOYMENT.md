@@ -127,6 +127,7 @@ Spécification : `app-ecriture-hermes/SPEC-ecriture-hermes.md`. **En ligne depui
 - Profil `ecrivain` : `memory_enabled` et `user_profile_enabled` à `false`, aucun outil sur `api_server`. Après l'ajout d'une
   extension au profil, vérifier que `GET /p/ecrivain/v1/toolsets` n'en montre toujours aucun d'activé.
 - Histoires : `/data/stories.db`, copiées chaque jour dans `/data/story-backups` (7 copies, sur le même serveur).
+- Gaston : `/data/gaston.db`, copiée chaque jour dans `/data/gaston-backups` (7 copies, sur le même serveur).
 - Code d'accès de l'app : `POST /api/story/app-token` avec le token d'administration.
 - Relais recréé à la main avec `docker compose` : le rebrancher ensuite avec `docker network connect coolify <conteneur>`.
 
