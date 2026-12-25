@@ -22,6 +22,10 @@ extend-exclude = [
 [lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]
 
+[lint.flake8-bugbear]
+# FastAPI declares its dependencies in parameter defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Query"]
+
 [lint.per-file-ignores]
 # Tests insert the project into sys.path before importing it and use a compact style.
 "**/tests/**" = ["E402", "E701", "E702"]

@@ -1,0 +1,47 @@
+{
+ "name": "Cake aux lardons",
+ "categories": [
+  "collation"
+ ],
+ "portions": 6,
+ "planning": {
+  "preparation_active": "15 min",
+  "cooking_or_waiting": "40 min",
+  "duration_total": "55 min",
+  "difficulty": "facile",
+  "essential_equipment": [
+   "moule à cake"
+  ]
+ },
+ "ingredients": [
+  {
+   "name": "Farine",
+   "quantity": "200",
+   "unit": "g",
+   "note": ""
+  },
+  {
+   "name": "Lardons",
+   "quantity": "150",
+   "unit": "g",
+   "note": ""
+  },
+  {
+   "name": "Œufs",
+   "quantity": "3",
+   "unit": "",
+   "note": ""
+  }
+ ],
+ "preparation": [
+  "Mélanger la farine et les œufs.",
+  "Ajouter les lardons.",
+  "Enfourner 40 minutes."
+ ],
+ "attention_points": "",
+ "estimated_fields": [
+  "categories",
+  "portions",
+  "duration_total"
+ ]
+}

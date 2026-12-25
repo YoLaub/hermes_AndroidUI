@@ -1,0 +1,78 @@
+{
+ "proposal_id": "47c8304c-9003-4610-ad32-be123337b087",
+ "status": "confirmed",
+ "confirmed_by": "p1",
+ "effect": "Mettre une recette du book au menu",
+ "details": {
+  "recipe": {
+   "name": "Pizza maison",
+   "status": "approuvée",
+   "type_repas": "déjeuner, dîner",
+   "portions": 4,
+   "objective": "repas familial",
+   "source": "famille",
+   "description": "Pizza maison",
+   "planning": {
+    "preparation_active": "15 min",
+    "cooking_or_waiting": "30 min",
+    "duration_total": "45 min",
+    "difficulty": "facile",
+    "essential_equipment": [
+     "Saladier",
+     "Plat à gratin"
+    ]
+   },
+   "compatibility": {},
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "shopping_impact": {},
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes.",
+   "service_and_variants": {},
+   "conservation": {},
+   "traceability": {
+    "proposed_by": "parent"
+   }
+  },
+  "menu_slot": {
+   "date": "2026-12-25",
+   "meal_type": "dîner",
+   "timezone": "Europe/Paris"
+  },
+  "shopping_added": [
+   "Courgettes",
+   "Œufs",
+   "Sel"
+  ]
+ },
+ "durable_change_applied": true,
+ "change_id": "680bad65-d2af-488e-84eb-2bd15105c487"
+}

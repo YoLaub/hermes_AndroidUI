@@ -1,0 +1,85 @@
+{
+ "items": [
+  {
+   "item_id": "0c4d4a97-ca7e-4d1b-85be-ea98ecef1e09",
+   "label": "poulet",
+   "location": "congélateur",
+   "status": "confirmed",
+   "quantity_text": null,
+   "observed_at": "2026-12-24T15:17:19.775678+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "436bedb6-35ad-46e9-ab75-d64a199c5a6b",
+   "label": "crème",
+   "location": "frigo",
+   "status": "use_soon",
+   "quantity_text": null,
+   "observed_at": "2026-12-24T15:17:19.777289+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "fcc653b3-aa8d-4368-885e-82dc84a35933",
+   "label": "lait demi-écrémé",
+   "location": "frigo",
+   "status": "low",
+   "quantity_text": "1 L",
+   "observed_at": "2026-12-24T15:17:19.842577+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "4db72b9b-a0fb-47e3-a879-2cb5e0a0c3bf",
+   "label": "œufs",
+   "location": "frigo",
+   "status": "confirmed",
+   "quantity_text": "6",
+   "observed_at": "2026-12-24T15:17:19.844860+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "b9c26601-1b13-495f-a5ee-10ba8641275b",
+   "label": "riz basmati",
+   "location": "cellier",
+   "status": "out",
+   "quantity_text": null,
+   "observed_at": "2026-12-24T15:17:19.846653+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "b6c71d4c-f6bf-483e-8160-62f33e458e91",
+   "label": "lentilles corail",
+   "location": "cellier",
+   "status": "confirmed",
+   "quantity_text": "500 g",
+   "observed_at": "2026-12-24T15:17:19.848346+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "b597f5de-22be-4428-a536-3720fc3e0a12",
+   "label": "beurre",
+   "location": "frigo",
+   "status": "confirmed",
+   "quantity_text": "250 g",
+   "observed_at": "2026-12-24T15:17:19.850154+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "6e4b75e5-3ea7-4475-8287-4485a0f4b560",
+   "label": "beurre",
+   "location": "congélateur",
+   "status": "confirmed",
+   "quantity_text": "1",
+   "observed_at": "2026-12-24T15:17:19.851997+00:00",
+   "source": "parent_report"
+  },
+  {
+   "item_id": "4e2dfdd6-fda4-4576-b778-d13d54dbab3e",
+   "label": "éponges",
+   "location": "maison",
+   "status": "confirmed",
+   "quantity_text": "3",
+   "observed_at": "2026-12-24T15:17:19.853709+00:00",
+   "source": "parent_report"
+  }
+ ]
+}

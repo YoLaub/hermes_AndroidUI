@@ -1,0 +1,162 @@
+[
+ {
+  "recipe_id": "b2",
+  "name": "Cake aux olives",
+  "categories": [
+   "collation"
+  ],
+  "portions": 4,
+  "planning": {
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "55 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ]
+  },
+  "ingredients": [
+   {
+    "name": "Courgettes",
+    "quantity": "800",
+    "unit": "g",
+    "note": ""
+   },
+   {
+    "name": "Crème fraîche",
+    "quantity": "20",
+    "unit": "cl",
+    "note": ""
+   },
+   {
+    "name": "Œufs",
+    "quantity": "2",
+    "unit": "",
+    "note": ""
+   },
+   {
+    "name": "Sel",
+    "quantity": "une pincée",
+    "unit": "",
+    "note": ""
+   }
+  ],
+  "preparation": [
+   "Couper les légumes.",
+   "Mélanger la crème et les œufs.",
+   "Enfourner 30 minutes."
+  ],
+  "attention_points": "Bien éponger les légumes.",
+  "revision": 1,
+  "updated_at": "2026-12-24T14:47:04.374337+00:00",
+  "drawing_id": null
+ },
+ {
+  "recipe_id": "b0",
+  "name": "Gratin de courgettes",
+  "categories": [
+   "dîner"
+  ],
+  "portions": 4,
+  "planning": {
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "50 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ]
+  },
+  "ingredients": [
+   {
+    "name": "Courgettes",
+    "quantity": "800",
+    "unit": "g",
+    "note": ""
+   },
+   {
+    "name": "Crème fraîche",
+    "quantity": "20",
+    "unit": "cl",
+    "note": ""
+   },
+   {
+    "name": "Œufs",
+    "quantity": "2",
+    "unit": "",
+    "note": ""
+   },
+   {
+    "name": "Sel",
+    "quantity": "une pincée",
+    "unit": "",
+    "note": ""
+   }
+  ],
+  "preparation": [
+   "Couper les légumes.",
+   "Mélanger la crème et les œufs.",
+   "Enfourner 30 minutes."
+  ],
+  "attention_points": "Bien éponger les légumes.",
+  "revision": 1,
+  "updated_at": "2026-12-24T14:47:04.373728+00:00",
+  "drawing_id": "47dddd4f5bb4e1d739e9bcf055d8b6b7"
+ },
+ {
+  "recipe_id": "b1",
+  "name": "Pizza maison",
+  "categories": [
+   "déjeuner",
+   "dîner"
+  ],
+  "portions": 4,
+  "planning": {
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ]
+  },
+  "ingredients": [
+   {
+    "name": "Courgettes",
+    "quantity": "800",
+    "unit": "g",
+    "note": ""
+   },
+   {
+    "name": "Crème fraîche",
+    "quantity": "20",
+    "unit": "cl",
+    "note": ""
+   },
+   {
+    "name": "Œufs",
+    "quantity": "2",
+    "unit": "",
+    "note": ""
+   },
+   {
+    "name": "Sel",
+    "quantity": "une pincée",
+    "unit": "",
+    "note": ""
+   }
+  ],
+  "preparation": [
+   "Couper les légumes.",
+   "Mélanger la crème et les œufs.",
+   "Enfourner 30 minutes."
+  ],
+  "attention_points": "Bien éponger les légumes.",
+  "revision": 1,
+  "updated_at": "2026-12-24T14:47:04.374046+00:00",
+  "drawing_id": null
+ }
+]

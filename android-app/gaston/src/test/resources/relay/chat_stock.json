@@ -1,0 +1,23 @@
+{
+ "kind": "proposal",
+ "message": "Je note que le lait manque.",
+ "proposal": {
+  "proposal_id": "2ea1a830-9b90-49f5-9e8f-c1b35d925712",
+  "status": "pending_confirmation",
+  "effect": "Retenir la proposition de Gaston pour examen parental",
+  "durable_change_applied": false,
+  "details": {
+   "type": "report_stock",
+   "label": "lait",
+   "status": "out",
+   "location": "frigo"
+  }
+ },
+ "suggested_domains": [
+  "meals"
+ ],
+ "understood": [
+  "Lait",
+  "Manque"
+ ]
+}

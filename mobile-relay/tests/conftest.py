@@ -20,6 +20,12 @@ def _tdah_file_in_tmp(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _gaston_file_in_tmp(tmp_path, monkeypatch):
+    """The relay's weekly plan worker opens the family file: keep every test off /data/gaston.db."""
+    monkeypatch.setenv("GASTON_DB_PATH", str(tmp_path / "gaston-default.db"))
+
+
+@pytest.fixture(autouse=True)
 def _story_file_in_tmp(tmp_path, monkeypatch):
     """The relay purges the stories file at startup: keep every test off the production path /data/stories.db."""
     monkeypatch.setenv("STORY_DB_PATH", str(tmp_path / "stories-default.db"))
