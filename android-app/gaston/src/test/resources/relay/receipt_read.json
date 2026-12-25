@@ -1,0 +1,41 @@
+{
+ "proposal_id": "effe01b4-e8a0-4d2a-b4f2-e6cb2869329e",
+ "status": "pending_confirmation",
+ "effect": "Enregistrer 5 achats estimés",
+ "durable_change_applied": false,
+ "details": {
+  "type": "receipt_purchase_batch",
+  "items": [
+   {
+    "label": "Lait demi-écrémé",
+    "quantity_text": "1 L",
+    "needs_review": false,
+    "confidence": 0.0
+   },
+   {
+    "label": "Œufs",
+    "quantity_text": "12",
+    "needs_review": false,
+    "confidence": 0.0
+   },
+   {
+    "label": "Beurre doux",
+    "quantity_text": "250 g",
+    "needs_review": false,
+    "confidence": 0.0
+   },
+   {
+    "label": "Crème fraîche épaisse",
+    "quantity_text": "20 cl",
+    "needs_review": true,
+    "confidence": 0.0
+   },
+   {
+    "label": "Gruyère râpé",
+    "quantity_text": null,
+    "needs_review": true,
+    "confidence": 0.0
+   }
+  ]
+ }
+}

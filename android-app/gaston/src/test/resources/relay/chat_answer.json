@@ -1,0 +1,12 @@
+{
+ "kind": "answer",
+ "message": "Comptez 60 g de riz cru par personne, soit 240 g pour vous quatre.",
+ "proposal": null,
+ "suggested_domains": [
+  "meals"
+ ],
+ "understood": [
+  "Riz",
+  "4 personnes"
+ ]
+}

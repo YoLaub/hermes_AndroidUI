@@ -81,7 +81,7 @@ The 50 % figure is a starting target, not a measurement. It is revised after the
 │              │                │      │          │                     │
 │              ▼                │ HTTPS│          ▼                     │
 │ Hermes WebUI ─────────────────┼──────┼─ merge, filter, remember       │
-│  /api/crons/recent            │ pull │          │                     │
+│  /api/crons?all_profiles=1    │ pull │          │                     │
 │  /api/sessions (`attention`)  │      │          ▼                     │
 │  /api/session                 │      │  notification + "Open          │
 └───────────────────────────────┘      │  subjects" list                │
@@ -115,8 +115,9 @@ The app checks the server periodically with WorkManager, as the Budget and TDAH 
 
 Consequence: Android decides the exact moment. The shortest period is 15 minutes, and a sleeping
 phone can delay it further. That is acceptable for proposals. For approvals, which expire, it is a
-known weakness: _to decide_ after measuring the real delay on the phone against the approval timeout
-of the server.
+known weakness: the server waits 60 seconds for an answer (`approvals.timeout`, read on 2026-12-24), so
+a check every 15 minutes almost always comes too late. _to decide_ by the user: a longer timeout for the
+agents concerned. Until then, approval notices only work by luck.
 
 ### 2.3 Stock server first
 
@@ -127,7 +128,6 @@ later, which brings `cron.proactive` and the consent rules for jobs proposed by 
 
 | Point | Settled by |
 |---|---|
-| Does `/api/crons/recent` cover every agent, or only the active one? | A request against the live server with two agents that have jobs |
 | Does `attention` in `/api/sessions` report approvals for conversations that are not open? Seen in the source, not run. | A pending approval on the live server, with the conversation closed |
 | Does the WebUI show the consent card of v1.1.0? If not, the agent asks in plain text and creates the job only after a yes in the conversation. | The server upgrade |
 | Cost of one review per agent and per day | Token usage of the first 7 runs |
@@ -165,7 +165,7 @@ recognised as the same kind: _to decide_ after the trial of phase 0 (§7).
 
 - A finished job gives one notification, which opens its result. Jobs that ended with nothing to say
   give none. The review jobs themselves are never announced.
-- An approval waiting in any conversation gives one notification, which opens that conversation. It
+- An approval or a question waiting in any conversation gives one notification, which opens that conversation. It
   disappears once the approval is answered elsewhere.
 
 ### 3.5 Settings

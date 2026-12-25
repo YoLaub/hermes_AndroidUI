@@ -1,0 +1,51 @@
+[
+ {
+  "proposal_id": "102d9131-714d-420d-b4d3-3a113d45920c",
+  "status": "pending_confirmation",
+  "effect": "Retenir la proposition de Gaston pour examen parental",
+  "durable_change_applied": false,
+  "details": {
+   "recipe": {
+    "name": "Curry de lentilles corail",
+    "status": "proposée",
+    "type_repas": "dîner",
+    "portions": 4,
+    "objective": "repas familial",
+    "source": "proposition Gaston",
+    "description": "Un plat simple.",
+    "planning": {
+     "preparation_active": "15 min",
+     "cooking_or_waiting": "40 min",
+     "duration_total": "35 min",
+     "difficulty": "facile",
+     "essential_equipment": [
+      "sauteuse"
+     ]
+    },
+    "compatibility": {},
+    "ingredients": [
+     {
+      "name": "lentilles corail",
+      "quantity": 300,
+      "unit": "g",
+      "status": "disponible",
+      "note": ""
+     }
+    ],
+    "shopping_impact": {},
+    "preparation": [
+     "Cuire les lentilles 20 minutes."
+    ],
+    "attention_points": "",
+    "service_and_variants": {},
+    "conservation": {},
+    "traceability": {}
+   },
+   "menu_slot": {
+    "date": "2026-12-25",
+    "meal_type": "dîner",
+    "timezone": "Europe/Paris"
+   }
+  }
+ }
+]

@@ -1,0 +1,50 @@
+{
+ "detail": {
+  "message": "recipe was changed by the other parent since you last read it",
+  "current": {
+   "recipe_id": "fa96ddd0-ec42-48d7-97c8-5f1df3858c03",
+   "name": "Cake",
+   "categories": [
+    "collation"
+   ],
+   "portions": 6,
+   "planning": {
+    "preparation_active": "15 min",
+    "cooking_or_waiting": "40 min",
+    "duration_total": "55 min",
+    "difficulty": "facile",
+    "essential_equipment": [
+     "moule à cake"
+    ]
+   },
+   "ingredients": [
+    {
+     "name": "Farine",
+     "quantity": "200",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Lardons",
+     "quantity": "150",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "3",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Mélanger la farine et les œufs.",
+    "Ajouter les lardons.",
+    "Enfourner 40 minutes."
+   ],
+   "attention_points": "",
+   "revision": 2,
+   "updated_at": "2026-12-24T14:47:06.903599+00:00"
+  }
+ }
+}

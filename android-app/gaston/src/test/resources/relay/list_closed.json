@@ -1,0 +1,38 @@
+{
+ "list_id": "eeaf8e3f-0dde-481e-978c-86212b786901",
+ "title": "Liste de courses",
+ "status": "active",
+ "items": [
+  {
+   "item_id": "37a963c3-0cdf-496e-96a8-0852c340f188",
+   "label": "Haricots verts",
+   "quantity_text": "500 g",
+   "category": null,
+   "reason": null,
+   "aisle": "Fruits et légumes",
+   "checked": false
+  },
+  {
+   "item_id": "2926325d-d544-4534-b827-1f66435078f9",
+   "label": "Brioche",
+   "quantity_text": "1",
+   "category": null,
+   "reason": null,
+   "aisle": "Boulangerie",
+   "checked": false
+  },
+  {
+   "item_id": "b6756009-0011-425b-a923-cf93ee562c93",
+   "label": "Lentilles corail",
+   "quantity_text": "500 g",
+   "category": null,
+   "reason": null,
+   "aisle": "Épicerie",
+   "checked": false
+  }
+ ],
+ "change_id": "528401e7-73c5-45e1-b959-4340d6d64ecb",
+ "restocked": [
+  "Courgettes"
+ ]
+}

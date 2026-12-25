@@ -1,0 +1,660 @@
+[
+ {
+  "date": "2026-12-21",
+  "meal_type": "déjeuner",
+  "recipe_name": "Salade de lentilles",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": "66ac55b1be13f54a418198df55f135c6"
+ },
+ {
+  "date": "2026-12-21",
+  "meal_type": "dîner",
+  "recipe_name": "Soupe de potimarron",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-22",
+  "meal_type": "déjeuner",
+  "recipe_name": "Pâtes aux champignons",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-22",
+  "meal_type": "dîner",
+  "recipe_name": "Omelette et salade",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-23",
+  "meal_type": "déjeuner",
+  "recipe_name": "Riz sauté aux légumes",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-23",
+  "meal_type": "dîner",
+  "recipe_name": "Quiche au brocoli",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-24",
+  "meal_type": "déjeuner",
+  "recipe_name": "Curry de lentilles",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-24",
+  "meal_type": "dîner",
+  "recipe_name": "Gratin de courgettes",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "35 min",
+   "duration_total": "50 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "four"
+   ],
+   "ingredients": [
+    {
+     "name": "poulet",
+     "quantity": "800",
+     "unit": "g",
+     "note": "morceaux"
+    }
+   ],
+   "preparation": [
+    "Préchauffer le four."
+   ],
+   "attention_points": "Vérifier la cuisson complète."
+  },
+  "drawing_id": "47dddd4f5bb4e1d739e9bcf055d8b6b7"
+ },
+ {
+  "date": "2026-12-25",
+  "meal_type": "déjeuner",
+  "recipe_name": "Poulet rôti et haricots verts",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-25",
+  "meal_type": "dîner",
+  "recipe_name": "Gratin de courgettes",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "35 min",
+   "duration_total": "50 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "four"
+   ],
+   "ingredients": [
+    {
+     "name": "poulet",
+     "quantity": "800",
+     "unit": "g",
+     "note": "morceaux"
+    }
+   ],
+   "preparation": [
+    "Préchauffer le four."
+   ],
+   "attention_points": "Vérifier la cuisson complète."
+  },
+  "drawing_id": "47dddd4f5bb4e1d739e9bcf055d8b6b7"
+ },
+ {
+  "date": "2026-12-26",
+  "meal_type": "déjeuner",
+  "recipe_name": "Pizza maison",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-26",
+  "meal_type": "dîner",
+  "recipe_name": "Croque-monsieur et salade",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-27",
+  "meal_type": "déjeuner",
+  "recipe_name": "Pot-au-feu",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ },
+ {
+  "date": "2026-12-27",
+  "meal_type": "dîner",
+  "recipe_name": "Œufs brouillés et brioche",
+  "technical_sheet": {
+   "contract": "family.recipe-technical-sheet/v1",
+   "portions": 4,
+   "preparation_active": "15 min",
+   "cooking_or_waiting": "30 min",
+   "duration_total": "45 min",
+   "difficulty": "facile",
+   "essential_equipment": [
+    "Saladier",
+    "Plat à gratin"
+   ],
+   "ingredients": [
+    {
+     "name": "Courgettes",
+     "quantity": "800",
+     "unit": "g",
+     "note": ""
+    },
+    {
+     "name": "Crème fraîche",
+     "quantity": "20",
+     "unit": "cl",
+     "note": ""
+    },
+    {
+     "name": "Œufs",
+     "quantity": "2",
+     "unit": "",
+     "note": ""
+    },
+    {
+     "name": "Sel",
+     "quantity": "une pincée",
+     "unit": "",
+     "note": ""
+    }
+   ],
+   "preparation": [
+    "Couper les légumes.",
+    "Mélanger la crème et les œufs.",
+    "Enfourner 30 minutes."
+   ],
+   "attention_points": "Bien éponger les légumes."
+  },
+  "drawing_id": null
+ }
+]

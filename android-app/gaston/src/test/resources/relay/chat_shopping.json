@@ -1,0 +1,31 @@
+{
+ "kind": "proposal",
+ "message": "Voici ce qu’il manque.",
+ "proposal": {
+  "proposal_id": "32445b3a-73fe-4ffe-b5c3-c595ac45c994",
+  "status": "pending_confirmation",
+  "effect": "Retenir la proposition de Gaston pour examen parental",
+  "durable_change_applied": false,
+  "details": {
+   "type": "shopping_list",
+   "contract": "family.shopping-proposal/v1",
+   "title": "Courses",
+   "items": [
+    {
+     "label": "Riz",
+     "quantity_text": "1 kg"
+    },
+    {
+     "label": "Citron",
+     "quantity_text": "2"
+    }
+   ]
+  }
+ },
+ "suggested_domains": [
+  "meals"
+ ],
+ "understood": [
+  "Courses"
+ ]
+}
