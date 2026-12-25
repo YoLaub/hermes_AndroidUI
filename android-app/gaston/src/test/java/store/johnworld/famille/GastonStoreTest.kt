@@ -24,7 +24,7 @@ class GastonStoreTest {
     }
     private val tokens = MemoryTokens("a-token")
     private fun TestScope.store(tokens: MemoryTokens = this@GastonStoreTest.tokens) =
-        GastonStore(tokens, relay::api, backgroundScope, MemoryDrafts(), UnconfinedTestDispatcher(testScheduler)) { LocalDateTime.parse("2026-12-24T10:00") }
+        GastonStore(tokens, relay::api, backgroundScope, MemoryDrafts(), MemoryKept(), UnconfinedTestDispatcher(testScheduler)) { LocalDateTime.parse("2026-12-24T10:00") }
 
     private fun run(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { test() }
     private val GastonStore.now get() = state.value
@@ -103,33 +103,13 @@ class GastonStoreTest {
         assertNull(store.now.notice)
     }
 
-    @Test fun `a tick the relay did not take is put back`() = run {
-        val store = store().apply { start() }
-        relay.offline = true
+    @Test fun `a tick the relay refuses is put back`() = run {
+        val store = store().apply { start() } // the fake relay answers 404
 
         store.setChecked(store.item("Courgettes"), true)
 
         assertTrue(!store.item("Courgettes").checked)
         assertNull("nothing to undo", store.now.notice!!.undo)
-    }
-
-    @Test fun `adding again after a lost answer sends the same key`() = run {
-        val store = store().apply { start() }
-        relay.offline = true
-        assertTrue(!store.add("Lait", "1 L"))
-        relay.offline = false
-        relay.on("POST /shopping-lists/active/items", "item_added")
-
-        assertTrue(store.add("Lait", "1 L"))
-
-        val sent = relay.asked.filter { it.method == "POST" }
-        assertEquals("""{"label":"Lait","quantity_text":"1 L"}""", FakeRelay.bodyOf(sent.last()))
-        assertEquals(sent.first().header("Idempotency-Key"), sent.last().header("Idempotency-Key"))
-        assertNotNull(sent.last().header("Idempotency-Key"))
-
-        store.add("Lait", "1 L")
-        assertTrue("a second real add is a new gesture",
-            relay.asked.last { it.method == "POST" }.header("Idempotency-Key") != sent.last().header("Idempotency-Key"))
     }
 
     @Test fun `closing keeps what is left and undoes through the relay`() = run {

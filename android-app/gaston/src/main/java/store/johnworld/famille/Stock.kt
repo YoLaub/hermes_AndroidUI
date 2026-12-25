@@ -1,6 +1,5 @@
 package store.johnworld.famille
 
-import java.util.UUID
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -64,9 +63,16 @@ fun keptOnce(item: StockItem, stock: List<StockItem>?): Boolean = stock.orEmpty(
 suspend fun GastonStore.setStatus(item: StockItem, status: String) {
     if (item.status == status) return
     if (keptOnce(item, state.value.stock) && (status == "out" || status == "low")) {
-        val key = UUID.randomUUID().toString()
-        stockGesture("${item.name} : sur la liste de courses") { it.reportShortage(item.name, status, key) }
+        val gesture = Waiting.Shortage(newKey(), item.name, clock().toString(), status)
+        val done = "${item.name} : sur la liste de courses"
+        if (mustWait) return putAside(gesture, done)
+        val applied = attempt(onFailure = { unanswered(gesture, done) }, onRefusal = { if (passing(it)) unanswered(gesture, done) else say(STOCK_GONE) }) { api ->
+            val change = api.reportShortage(item.name, status, gesture.key);
+            { state: GastonState -> state.copy(notice = Notice(done, Undo.Change(change))) }
+        }
+        if (applied) refresh()
     } else {
+        sendWaiting() // a shortage said earlier must not come after
         stockGesture("${item.name} : ${statusText(status).lowercase()}") { it.changeStock(item.itemId, JsonObject(mapOf("status" to JsonPrimitive(status)))) }
     }
 }

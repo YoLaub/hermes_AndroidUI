@@ -32,7 +32,7 @@ class MealsTest {
     }
     private val drafts = MemoryDrafts()
 
-    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, drafts,
+    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, drafts, MemoryKept(),
         UnconfinedTestDispatcher(testScheduler)) { LocalDateTime.parse("2026-12-24T10:00") }.apply { start() }
 
     private fun run(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { test() }

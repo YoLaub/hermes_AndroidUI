@@ -3,17 +3,17 @@ package store.johnworld.famille.ui
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -48,7 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import store.johnworld.famille.GastonStore
 import store.johnworld.famille.Notice
@@ -91,6 +94,7 @@ fun GastonApp(store: GastonStore, shared: Uri? = null, onShared: () -> Unit = {}
         }
         Session.SignedIn -> {
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { act { refresh() } }
+            RetryWhileCutOff(state.offline || state.waiting.isNotEmpty()) { act { retry() } }
             BackHandler(over == null && tab != Tab.Today) { tab = Tab.Today }
             BackHandler(over != null) { over = null }
             val editing = state.meals.editing
@@ -117,7 +121,7 @@ fun GastonApp(store: GastonStore, shared: Uri? = null, onShared: () -> Unit = {}
                         cooked != null -> CookingScreen(cooked, onKeep = { cooking = it }, onLeave = { atStove = false },
                             onFinish = { atStove = false; over = null; tab = Tab.Today })
                         editing != null -> RecipeEditor(editing, state, act)
-                        over == SETTINGS_PAGE -> SettingsScreen(back, onSignOut = { act { signOut() } })
+                        over == SETTINGS_PAGE -> SettingsScreen(state.waiting.size, back, onSignOut = { act { signOut() } })
                         over == NEW_RECIPE_PAGE -> NewRecipeScreen(state, act, back)
                         ticket != null -> TicketScreen(ticket, state, act, back)
                         dish != null -> {
@@ -159,6 +163,21 @@ fun GastonApp(store: GastonStore, shared: Uri? = null, onShared: () -> Unit = {}
                             onShopping = { over = null; tab = Tab.Shopping; store.dismissNotice() }, onDone = { store.dismissNotice() })
                     }
                 }
+            }
+        }
+    }
+}
+
+/** While the app is on screen only: nothing is sent behind the parent's back. */
+@Composable
+private fun RetryWhileCutOff(cutOff: Boolean, onRetry: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val again by rememberUpdatedState(onRetry)
+    LaunchedEffect(owner, cutOff) {
+        if (cutOff) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(15_000)
+                again()
             }
         }
     }

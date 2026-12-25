@@ -24,7 +24,7 @@ class StockTest {
         on("POST /inventory", "stock_written", 201)
     }
 
-    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, MemoryDrafts(),
+    private suspend fun TestScope.store() = GastonStore(MemoryTokens("t"), relay::api, backgroundScope, MemoryDrafts(), MemoryKept(),
         UnconfinedTestDispatcher(testScheduler)) { LocalDateTime.parse("2026-12-24T10:00") }.apply { start() }
 
     private fun run(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) { test() }
@@ -116,12 +116,11 @@ class StockTest {
         assertEquals(emptyList<Any>(), stockMatching(" ", stock))
     }
 
-    @Test fun `without a network the stock stays as it was`() = run {
+    @Test fun `without a network only a shortage can be said`() = run {
         val store = store()
-        val eggs = store.item("œufs")
         relay.offline = true
-        store.setStatus(eggs, "low")
-        assertEquals(eggs, store.item("œufs"))
+        store.setStatus(store.item("riz basmati"), "confirmed")
+        assertEquals("out", store.item("riz basmati").status)
         assertNull(store.state.value.notice!!.undo)
     }
 }

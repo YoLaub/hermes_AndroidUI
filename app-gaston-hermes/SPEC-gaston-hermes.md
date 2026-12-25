@@ -120,6 +120,10 @@ Aujourd'hui gathers what still waits. Cooking mode, offline cache, widget and re
 
 - Offline, three gestures are queued and shown at once: add an item, report a shortage, check an item (Decided in the
   mock-ups). Each can be cancelled and expires after 24 h. Closing the list and confirming need the network.
+  They leave oldest first, only while the app is on screen: at opening, then every 15 s while the relay is out of reach.
+  The phone keeps the last day, list, stock and recipe book read, the menus from this week on (next week's is read without
+  being opened), the dish pictures, and the queue, in the app's private storage; signing out erases them.
+  Proposals are not kept: the other parent may have decided meanwhile.
 - The ingredients of a cooking step are found in its text by the app; step timers are read the same way, as today.
 - Cooking mode listens on the phone itself: the French speech model (Vosk, Apache 2.0) is downloaded at build time,
   checked against its SHA-256 and shipped in the APK, which weighs about 80 MB because of it. No sound leaves the phone,

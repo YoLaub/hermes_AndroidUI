@@ -27,9 +27,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import store.johnworld.famille.count
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit) {
+fun SettingsScreen(waiting: Int, onBack: () -> Unit, onSignOut: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding), Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -50,7 +51,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit) {
             Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = colors.error)
             Text("Se déconnecter", color = colors.error, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         }
-        Text("Vous devrez coller votre jeton de nouveau.", Modifier.fillMaxWidth(), color = colors.onSurfaceVariant,
+        Text("Vous devrez coller votre jeton de nouveau." + if (waiting > 0) " ${count(waiting, "changement")} pas encore ${if (waiting > 1) "envoyés seront perdus" else "envoyé sera perdu"}." else "", Modifier.fillMaxWidth(), color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
 }

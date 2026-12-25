@@ -48,7 +48,7 @@ fun TodayScreen(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { PageTitle("Aujourd’hui", onSettings) }
-        if (state.offline) item { OfflineBanner(onRetry) }
+        if (state.offline) item { OfflineBanner(state, onRetry) }
         val today = state.today
         if (today == null) {
             if (!state.offline) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }

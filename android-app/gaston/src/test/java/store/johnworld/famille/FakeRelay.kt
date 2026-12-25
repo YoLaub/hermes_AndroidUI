@@ -15,6 +15,8 @@ import store.johnworld.famille.relay.GastonApi
 class FakeRelay : Interceptor {
     val asked = mutableListOf<Request>()
     var offline = false
+    /** What the parent does while a call is on its way. */
+    var meanwhile: ((Request) -> Unit)? = null
     private val answers = mutableMapOf("GET /inventory" to (200 to recorded("inventory")))
 
     fun on(call: String, fixture: String? = null, code: Int = 200) {
@@ -24,6 +26,7 @@ class FakeRelay : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         asked += request
+        meanwhile?.invoke(request)
         if (offline) throw IOException("offline")
         val path = request.url.encodedPath.removePrefix("/api/gaston")
         val (code, body) = answers["${request.method} $path"] ?: (404 to """{"detail": "not found"}""")
