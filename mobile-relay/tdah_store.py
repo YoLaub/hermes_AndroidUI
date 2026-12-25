@@ -14,8 +14,10 @@ import secrets
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
+
+from tdah_repeat import local_day
 
 TDAH_DB_PATH = os.environ.get("TDAH_DB_PATH", "/data/tdah.db")
 
@@ -71,6 +73,8 @@ CREATE TABLE IF NOT EXISTS item (
     review_hint TEXT,
     remind_at TEXT,
     duration_min INTEGER CHECK (duration_min IS NULL OR duration_min BETWEEN 1 AND 480),
+    repeat_every TEXT,
+    repeat_fixed INTEGER NOT NULL DEFAULT 0 CHECK (repeat_fixed IN (0, 1)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK (due_uncertain = 0 OR due_at IS NULL)
@@ -278,6 +282,12 @@ class TdahStore:
             # And the project an item belongs to (spec §12.7).
             if "project_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
                 conn.execute("ALTER TABLE item ADD COLUMN project_id TEXT REFERENCES project(id)")
+            # And how a task comes back once done (spec §12.8).
+            if "repeat_every" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN repeat_every TEXT")
+            if "repeat_fixed" not in {row["name"] for row in conn.execute("PRAGMA table_info(item)")}:
+                conn.execute("ALTER TABLE item ADD COLUMN repeat_fixed INTEGER NOT NULL DEFAULT 0"
+                             " CHECK (repeat_fixed IN (0, 1))")
             self._columns = {
                 entity: {row["name"] for row in conn.execute(f"PRAGMA table_info({entity})")} for entity in ENTITIES
             }
@@ -290,6 +300,10 @@ class TdahStore:
 
     def _now(self) -> str:
         return _iso(self._clock())
+
+    def today(self) -> date:
+        """The person's current day."""
+        return local_day(self._clock())
 
     # ── Reads ────────────────────────────────────────────────────────────────
 

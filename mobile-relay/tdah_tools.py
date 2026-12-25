@@ -16,6 +16,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from tdah_photos import PhotoStore
+from tdah_repeat import INTERVAL, next_occurrence
 from tdah_store import (
     CALENDAR_CANCELLED_REASON,
     CALENDAR_CLAIMED_REASON,
@@ -46,6 +47,7 @@ _DAY_FORMAT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 ItemKind = Literal["task", "deadline", "thought", "idea"]
 ItemState = Literal["open", "done", "delegated", "postponed", "abandoned"]
+NEXT_ACTION_KINDS = ("task", "deadline")  # an idea or a thought is never the next action (spec §12.1)
 ProjectKind = Literal["idea", "real_world", "digital"]
 ProjectState = Literal["exploring", "planned", "delegated", "done", "abandoned"]
 _MISSING = "Autorisation manquante : "
@@ -75,6 +77,13 @@ class Args(BaseModel):
     def _reminder(cls, value):
         return value if value is None else _local_wall_clock(value)
 
+    @field_validator("repeat_every", check_fields=False)
+    @classmethod
+    def _interval(cls, value):
+        if value is not None and not INTERVAL.match(value):
+            raise ValueError("expected a number from 1 to 99 and day, week or month, ex. '1 week'")
+        return value
+
 
 def _local_wall_clock(value: str) -> str:
     message = "expected local wall-clock time YYYY-MM-DDTHH:MM, with no offset"
@@ -96,6 +105,15 @@ _REMIND_AT = (
 _DURATION_MIN = (
     "How long the item takes, in whole minutes from 1 to 480. Only when it is plain (« un message suffit ») or the "
     "person said it; never a guess dressed as a fact: leave it out when unsure.")
+
+
+_REPEAT_EVERY = (
+    "Only for a task or a deadline the person said comes back: how often, a number and day, week or month ('1 day', "
+    "'1 week', '3 month'). Once done, the relay creates the next one by itself, in the same change: never create it "
+    "yourself. Abandoning it stops the repetition.")
+_REPEAT_FIXED = (
+    "true when the day itself matters (« les poubelles chaque mardi »): it needs due_at, the first such day, and comes "
+    "back on that day even when done late. false: the interval counts from the day it is done (housework).")
 
 
 def _no_invented_date(args) -> None:
@@ -143,10 +161,21 @@ class NewItem(Args):
     remind_at: Optional[str] = Field(None, description=_REMIND_AT)
     duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN)
     project_id: Optional[str] = Field(None, **ID, description=_PROJECT_ID)
+    repeat_every: Optional[str] = Field(None, description=_REPEAT_EVERY)
+    repeat_fixed: bool = Field(False, description=_REPEAT_FIXED)
+    delegated_to: Optional[str] = Field(None, max_length=300, description=(
+        "Only for a task or a deadline noted for someone else: their name. It is stored delegated to them, never the "
+        "person's next action."))
 
     @model_validator(mode="after")
     def _date_rule(self):
         _no_invented_date(self)
+        if self.kind not in NEXT_ACTION_KINDS and (self.repeat_every or self.delegated_to is not None):
+            raise ValueError("only a task or a deadline repeats or is someone else's")
+        if self.repeat_fixed and not (self.repeat_every and self.due_at):
+            raise ValueError("repeat_fixed needs repeat_every and due_at, the first day")
+        if self.delegated_to is not None and not self.delegated_to.strip():
+            raise ValueError("give a real name in delegated_to")
         return self
 
 
@@ -204,6 +233,8 @@ class UpdateItem(Args):
     remind_at: Optional[str] = Field(None, description=_REMIND_AT + " Give null to clear it.")
     duration_min: Optional[int] = Field(None, **MINUTES, description=_DURATION_MIN + " Give null to clear it.")
     project_id: Optional[str] = Field(None, **ID, description=_PROJECT_ID + " Give null to take it out.")
+    repeat_every: Optional[str] = Field(None, description=_REPEAT_EVERY + " Give null to stop it.")
+    repeat_fixed: Optional[bool] = Field(None, description=_REPEAT_FIXED)
     mission_id: Optional[str] = Field(None, **ID, description=(
         "Only when you act for a mission: its id. The relay then checks that the person granted items.write to this "
         "mission; if not, nothing is written and the mission is blocked."))
@@ -700,6 +731,12 @@ def _bools_as_ints(values: dict) -> dict:
     return {k: int(v) if isinstance(v, bool) else v for k, v in values.items()}
 
 
+def _new_item(args: NewItem, *exclude: str) -> dict:
+    """The row of a new item; one noted for someone else starts delegated to them."""
+    values = _bools_as_ints(args.model_dump(exclude_none=True, exclude=set(exclude)))
+    return {**values, "state": "delegated"} if args.delegated_to is not None else values
+
+
 class TdahTools:
     def __init__(self, store: TdahStore, actor: str = ACTOR, photos: Optional[PhotoStore] = None):
         self.store = store
@@ -889,7 +926,7 @@ class TdahTools:
         created: dict = {}
         for item in args.items:
             self._require_item_project(item.project_id)
-            values = _bools_as_ints(item.model_dump(exclude_none=True, exclude={"project_title"}))
+            values = _new_item(item, "project_title")
             if item.project_title is not None:
                 values["project_id"], project_ops = self._titled_project(item.project_title, created)
                 ops += project_ops
@@ -909,7 +946,7 @@ class TdahTools:
         guard = self._checked(args.mission_id, "items.write")
         self._require("capture", args.capture_id)
         self._require_item_project(args.project_id)
-        values = {**_bools_as_ints(args.model_dump(exclude_none=True, exclude={"mission_id"})), "source": self.actor}
+        values = {**_new_item(args, "mission_id"), "source": self.actor}
         return self._write([Op.insert("item", values)], f"{args.kind} created", guard)
 
     def _update_item(self, args: UpdateItem) -> dict:
@@ -922,7 +959,15 @@ class TdahTools:
         self._require("item", args.id)
         self._require_item_project(args.project_id)
         values = _bools_as_ints(args.model_dump(exclude_unset=True, exclude={"id", "mission_id"}))
-        return self._write([Op.update("item", args.id, values)], "item updated", guard)
+        before = self.store.get("item", args.id)
+        after = {**before, **values}
+        if after["repeat_every"] and after["kind"] not in NEXT_ACTION_KINDS:
+            raise TdahError("INVALID_ARGUMENTS", "only a task or a deadline repeats")
+        ops = [Op.update("item", args.id, values)]
+        if args.state == "done" and before["state"] != "done" and after["repeat_every"]:
+            following = next_occurrence({**after, "state": before["state"]}, self.store.today())
+            ops.append(Op.insert("item", {**following, "source": before["source"]}))
+        return self._write(ops, "item updated", guard)
 
     def _set_due(self, args: SetDue) -> dict:
         item = self.store.get("item", args.item_id)
@@ -955,6 +1000,8 @@ class TdahTools:
 
     def _set_next_action(self, args: SetNextAction) -> dict:
         self._require("item", args.item_id)
+        if args.item_id is not None and self.store.get("item", args.item_id)["state"] == "delegated":
+            raise TdahError("INVALID_ARGUMENTS", "this item is someone else's: it is not the person's next action")
         for alternative in args.alternatives:
             if not _may_come_next(self.store.get("item", alternative.item_id)):
                 raise TdahError("INVALID_ARGUMENTS",
@@ -1390,9 +1437,6 @@ class TdahTools:
             return {"next_action": None}
         item = self.store.get("item", current["item_id"]) if current["item_id"] else None
         return {"next_action": {**current, "item": item, "alternatives": alternatives_view(self.store, current)}}
-
-
-NEXT_ACTION_KINDS = ("task", "deadline")  # an idea or a thought is never the next action (spec §12.1)
 
 
 def _may_come_next(item: Optional[dict]) -> bool:
