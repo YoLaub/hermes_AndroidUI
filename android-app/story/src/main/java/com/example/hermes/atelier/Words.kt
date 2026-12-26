@@ -1,5 +1,6 @@
 package com.example.hermes.atelier
 
+import com.example.hermes.atelier.data.Advice
 import com.example.hermes.atelier.data.Story
 import com.example.hermes.atelier.data.StoryApi
 
@@ -20,6 +21,17 @@ fun formatName(format: String?): String = when (format) {
     "game" -> "Jeu"
     else -> "Format à trouver"
 }
+
+/** The size offered first for a form: the agent's if it gave one, else a usual one. The person changes it. */
+fun firstSize(format: String, advice: Advice?): Int = when (format) {
+    advice?.format -> advice.size
+    advice?.second -> advice.sizeSecond
+    else -> null
+} ?: when (format) { "short_story" -> 5; "novel" -> 30; "film" -> 40; else -> 15 }
+
+/** One scene more or less up to twenty, then five at a time. */
+fun nextSize(size: Int, way: Int): Int =
+    (if (way > 0) (if (size < 20) size + 1 else size / 5 * 5 + 5) else if (size <= 20) size - 1 else (size - 1) / 5 * 5).coerceIn(1, 300)
 
 /** Every trouble in plain words, never a code. */
 fun troubleText(error: Throwable): String = when (error) {

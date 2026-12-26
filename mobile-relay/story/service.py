@@ -8,13 +8,15 @@ from typing import Callable, Optional
 
 from story import contract
 from story.gateway import AgentUnreachable
-from story.store import ENTRY_KINDS, FORMATS, STATES, Change, NotFound, StoryStore
+from story.progress import progress_of
+from story.store import ENTRY_KINDS, FORMATS, MAX_SCENES, STATES, Change, NotFound, StoryStore
+from story.text import normalise
 
 logger = logging.getLogger("story")
 MAX_TEXT = 20_000
 _SCENE_TEXTS = ("summary", "place", "wants", "changes", "sequence", "notes")
 _EMPTY_SCENE = {**dict.fromkeys(_SCENE_TEXTS, ""), "who": [], "act": None, "choices": []}
-_STORY_FIELDS = {"title", "pitch", "state", "format"}
+_STORY_FIELDS = {"title", "pitch", "state", "format", "target"}
 
 
 class Invalid(ValueError):
@@ -85,7 +87,7 @@ class StoryService:
         for story in self.store.rows("story"):
             turns = self.store.rows("turn", story_id=story["id"])
             question = next((t["question"] for t in reversed(turns) if t["author"] == "agent"), None)
-            result.append({**_story_view(story), "question": question,
+            result.append({**_story_view(story), "question": question, "progress_line": self._progress_line(story),
                            "touched_at": max([story["updated_at"]] + [t["created_at"] for t in turns[-1:]])})
         return sorted(result, key=lambda item: item["touched_at"], reverse=True)
 
@@ -100,6 +102,7 @@ class StoryService:
                    for e in self.store.rows("entry", story_id=story_id)]
         scenes = [_scene_view(node) for node in self.store.rows("plan_node", story_id=story_id, archived=0)]
         return {"story": _story_view(story), "entries": entries, "scenes": scenes,
+                "progress": progress_of(story, entries, scenes),
                 "proposals": [self._proposal_view(p, entries, scenes)
                               for p in self.store.rows("proposal", story_id=story_id, status="open")],
                 "turns": [_turn_view(t) for t in self.store.rows("turn", story_id=story_id)],
@@ -109,7 +112,7 @@ class StoryService:
     def update_story(self, story_id: str, values: dict) -> dict:
         """Renames, pauses, finishes, or chooses the format. A new format archives the plan of the old one (§3.3)."""
         if not isinstance(values, dict) or not values or not set(values) <= _STORY_FIELDS:
-            raise Invalid("only title, pitch, state and format can be set")
+            raise Invalid("only title, pitch, state, format and target can be set")
         if "title" in values:
             _text(values["title"], "title", limit=200)
         if "pitch" in values:
@@ -118,10 +121,14 @@ class StoryService:
             raise Invalid("unknown state")
         if "format" in values and values["format"] not in FORMATS:
             raise Invalid("unknown format")
+        target = values.get("target")
+        if target is not None and (type(target) is not int or not 1 <= target <= MAX_SCENES):
+            raise Invalid(f"target: a number of scenes up to {MAX_SCENES} expected")
         self._story(story_id)
         with self.store.change(story_id) as change:
             previous = change.get("story", story_id)["format"]
             if "format" in values and values["format"] != previous:
+                values = {"target": None, **values}  # a size makes sense for one format
                 for node in _live(change, "plan_node", story_id, "archived = 0"):
                     change.update("plan_node", node["id"], {"archived": 1})
                 for proposal in _live(change, "proposal", story_id, "status = 'open' AND kind = 'scene'"):
@@ -212,7 +219,8 @@ class StoryService:
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
                 "warnings": json.dumps(answer.warnings, ensure_ascii=False),
                 "advice": json.dumps({"format": advised, "why": advice.why, "second": contract.advised_format(advice.second),
-                                      "why_second": advice.why_second}, ensure_ascii=False) if advised else None,
+                                      "why_second": advice.why_second,
+                                      "size": advice.size, "size_second": advice.size_second}, ensure_ascii=False) if advised else None,
                 "noted_group": change.group if notes else None, "noted": json.dumps(noted)}, logged=False)
             for position, proposal in enumerate([*answer.proposals, *moved]):
                 change.insert("proposal", {
@@ -268,6 +276,7 @@ class StoryService:
         old = _find(scenes, "title", proposal["replaces"])
         if old:
             change.update("plan_node", old["id"], values)
+            _relink(change, story_id, old["title"], title)
         else:
             change.insert("plan_node", {"story_id": story_id, "position": _position(scenes, proposal["after"]), **values})
 
@@ -299,7 +308,20 @@ class StoryService:
                 old = change.get("plan_node", scene_id)
                 title, fields = _scene_values({"title": old["title"], **values}, json.loads(old["fields"]))
                 node = change.update("plan_node", scene_id, {"title": title, "fields": json.dumps(fields, ensure_ascii=False)})
+                _relink(change, story_id, old["title"], title)
         return {"id": node["id"], "change_group": change.group}
+
+    def link(self, story_id: str, to: str, scene_id: str) -> dict:
+        """The paths of a game that lead to `to`, a scene that does not exist, now lead to an existing one."""
+        _text(to, "to", limit=300)
+        self._story(story_id)
+        with self.store.change(story_id) as change:
+            scene = change.get("plan_node", scene_id)
+            if scene["archived"] or _find(_live(change, "plan_node", story_id, "archived = 0"), "title", to):
+                raise Invalid("only missing scenes can be replaced, by a scene of the plan")
+            if not _relink(change, story_id, to, scene["title"]):
+                raise Invalid("no path leads there")
+        return {"change_group": change.group}
 
     def reorder(self, story_id: str, scene_ids: list) -> dict:
         self._story(story_id)
@@ -320,6 +342,10 @@ class StoryService:
         return {"change_group": change.group}
 
     # ── Views ────────────────────────────────────────────────────────────────
+
+    def _progress_line(self, story: dict) -> str:
+        scenes = [_scene_view(node) for node in self.store.rows("plan_node", story_id=story["id"], archived=0)]
+        return progress_of(story, self.store.rows("entry", story_id=story["id"]), scenes)["line"]
 
     def _story(self, story_id: str) -> dict:
         story = self.store.get("story", story_id)
@@ -343,8 +369,23 @@ def _live(change: Change, entity: str, story_id: str, condition: str = "1") -> l
 
 def _find(rows: list, name: str, wanted: Optional[str]) -> Optional[dict]:
     """The agent names what it revises by its title or its text, not by an id it would have to copy."""
-    key = contract.normalise(wanted or "")
-    return next((row for row in rows if key and contract.normalise(row[name]) == key), None)
+    key = normalise(wanted or "")
+    return next((row for row in rows if key and normalise(row[name]) == key), None)
+
+
+def _relink(change: Change, story_id: str, old: str, new: str) -> int:
+    """A choice names the scene it leads to by its title: when the title changes, the choices follow."""
+    key, changed = normalise(old), 0
+    nodes = _live(change, "plan_node", story_id, "archived = 0")
+    if key == normalise(new) or _find(nodes, "title", old):  # another scene may have the old title
+        return 0
+    for node in nodes:
+        fields = json.loads(node["fields"])
+        followed = [{**c, "to": new} if normalise(c["to"]) == key else c for c in fields.get("choices", [])]
+        if followed != fields.get("choices", []):
+            change.update("plan_node", node["id"], {"fields": json.dumps({**fields, "choices": followed}, ensure_ascii=False)})
+            changed += 1
+    return changed
 
 
 def _position(scenes: list, after: Optional[str]) -> float:
@@ -389,7 +430,7 @@ def _scene_values(values: dict, base: dict) -> tuple[str, dict]:
 
 
 def _story_view(story: dict) -> dict:
-    return {**{k: story[k] for k in ("id", "title", "pitch", "state", "format", "mark", "created_at")},
+    return {**{k: story[k] for k in ("id", "title", "pitch", "state", "format", "mark", "target", "created_at")},
             "core_ready": bool(story["core_ready"])}
 
 

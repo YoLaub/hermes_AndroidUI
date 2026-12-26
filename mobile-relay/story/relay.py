@@ -84,6 +84,12 @@ def _decide(s: StoryService, p: dict, b: dict) -> dict:
     return s.decide(p["story_id"], p["proposal_id"], b["accepted"], b.get("edits"))
 
 
+def _link(s: StoryService, p: dict, b: dict) -> dict:
+    if not isinstance(b.get("scene_id"), str):
+        raise Invalid("scene_id: a scene of the plan expected")
+    return s.link(p["story_id"], b.get("to"), b["scene_id"])
+
+
 def _idea(drop: dict) -> dict:
     return {"id": drop["id"], "text": drop["raw_text"], "source": drop["source"], "created_at": drop["created_at"],
             "story_id": drop["story_id"]}
@@ -113,6 +119,7 @@ _ROUTES = [
     ("PATCH", _ONE + "/entries/{entry_id}", "any", lambda s, p, b: s.save_entry(p["story_id"], p["entry_id"], b), 200),
     ("DELETE", _ONE + "/entries/{entry_id}", None, lambda s, p, b: s.remove(p["story_id"], "entry", p["entry_id"]), 200),
     ("POST", _ONE + "/scenes", "any", lambda s, p, b: s.save_scene(p["story_id"], None, b), 201),
+    ("POST", _ONE + "/links", {"to", "scene_id"}, _link, 200),
     ("PUT", _ONE + "/scenes/order", {"ids"}, lambda s, p, b: s.reorder(p["story_id"], b.get("ids")), 200),
     ("PATCH", _ONE + "/scenes/{scene_id}", "any", lambda s, p, b: s.save_scene(p["story_id"], p["scene_id"], b), 200),
     ("DELETE", _ONE + "/scenes/{scene_id}", None, lambda s, p, b: s.remove(p["story_id"], "plan_node", p["scene_id"]), 200),

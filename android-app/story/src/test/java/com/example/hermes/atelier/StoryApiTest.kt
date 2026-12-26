@@ -44,6 +44,26 @@ class StoryApiTest {
         assertEquals("/api/story/stories/s1", sent.single().url.encodedPath)
     }
 
+    @Test fun `the notebook says how far the story is`() = runTest {
+        val progress = api(200, recorded("notebook.json")).notebook("s1").progress!!
+        assertEquals("plan", progress.stage)
+        assertEquals(4, progress.core.size)
+        assertTrue(progress.line.startsWith("Le plan") && progress.left.isNotEmpty() && !progress.complete)
+        assertTrue(api(200, recorded("stories.json")).stories().first().progressLine!!.startsWith("Le plan"))
+    }
+
+    @Test fun `a notebook kept from before the progress is still read`() = runTest {
+        assertNull(api(200, """{"story":{"id":"s","title":"A"}}""").notebook("s").progress)
+    }
+
+    @Test fun `a size and a link are sent as the relay takes them`() = runTest {
+        val api = api(200, """{"change_group":"g"}""")
+        api.updateStory("s1", format = "film", target = 12)
+        api.link("s1", "La cave", "n1")
+        assertEquals(listOf("""{"format":"film","target":12}""", """{"to":"La cave","scene_id":"n1"}"""), sent.map(::body))
+        assertEquals("/api/story/stories/s1/links", sent.last().url.encodedPath)
+    }
+
     @Test fun `the stories are listed`() = runTest {
         val stories = api(200, recorded("stories.json")).stories()
         assertEquals("active", stories.first().state)

@@ -48,12 +48,12 @@ Pour la maison à vendre :
 ## Construire le plan
 
 - Dès le premier tour du plan, je propose les deux scènes que le carnet contient déjà, souvent le début et la
-  bascule. Ensuite, **au moins une scène nouvelle à chaque tour** tant qu'il en manque, tirée de ce que la
-  personne vient de dire.
+  bascule. Ensuite, **au moins une scène nouvelle à chaque tour** tant que la taille visée n'est pas atteinte,
+  tirée de ce que la personne vient de dire. Après, je ferme : je relie, je complète, je n'ouvre plus.
 - Une scène : un lieu, qui est là, ce que chacun veut, ce qui n'est plus pareil à la fin.
 - Je pense à l'ensemble : une scène qui répète la précédente saute.
 - Pour un jeu : je pars de ce que le joueur fait, je propose des situations distinctes, et chaque choix mène à
-  une situation nommée.
+  une situation nommée. Je relie aux situations existantes avant d'en inventer une.
 
 ## Ton
 

@@ -20,6 +20,7 @@ STATES = ("reserve", "active", "paused", "done")
 ENTRY_KINDS = ("core", "character", "place", "rule", "decision", "gap")
 CHANGE_LOG_RETENTION = timedelta(days=90)
 BACKUPS_KEPT = 7
+MAX_SCENES = 300  # the largest size a plan can aim at
 
 
 def _in(values) -> str:
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS story (
     state TEXT NOT NULL DEFAULT 'reserve' CHECK (state IN {_in(STATES)}),
     format TEXT CHECK (format IS NULL OR format IN {_in(FORMATS)}),
     core_ready INTEGER NOT NULL DEFAULT 0 CHECK (core_ready IN (0, 1)),
+    target INTEGER,
     mark INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -222,6 +224,8 @@ class StoryStore:
             os.makedirs(os.path.dirname(path), exist_ok=True)
         with self._transaction() as conn:
             conn.executescript(_SCHEMA)
+            if "target" not in {column["name"] for column in conn.execute("PRAGMA table_info(story)")}:
+                conn.execute("ALTER TABLE story ADD COLUMN target INTEGER")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

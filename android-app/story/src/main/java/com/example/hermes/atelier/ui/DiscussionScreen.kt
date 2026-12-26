@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import com.example.hermes.atelier.Tab
 import com.example.hermes.atelier.data.Advice
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Proposal
+import com.example.hermes.atelier.firstSize
 import com.example.hermes.atelier.formatName
 
 @Composable
@@ -99,12 +101,12 @@ fun ColumnScope.Discussion(vm: AtelierViewModel, book: Notebook) {
         }
         is Step.Propose -> Propose(vm, step)
         is Step.ChooseFormat -> FormatChoice(vm, book, step.turn.advice)
-        is Step.Ask -> Ask(vm, step)
+        is Step.Ask -> Ask(vm, step, finished = book.progress?.complete == true && book.story.state != "done", storyId = book.story.id)
     }
 }
 
 @Composable
-private fun ColumnScope.Ask(vm: AtelierViewModel, step: Step.Ask) {
+private fun ColumnScope.Ask(vm: AtelierViewModel, step: Step.Ask, finished: Boolean, storyId: String) {
     val turn = step.turn
     var text by rememberSaveable(turn.id) { mutableStateOf("") }
     var fromLead by rememberSaveable(turn.id) { mutableStateOf(false) }
@@ -131,6 +133,7 @@ private fun ColumnScope.Ask(vm: AtelierViewModel, step: Step.Ask) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fromLead) Tap("Autres pistes", { text = ""; fromLead = false }, Modifier.weight(1f), Look.Outline)
+            if (finished) Tap("Terminer l'histoire", { vm.setState(storyId, "done") }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy)
             Tap("Je ne sais pas", { vm.say("Je ne sais pas.") { } }, Modifier.weight(1f), Look.Soft, enabled = !vm.busy)
         }
     }
@@ -207,6 +210,7 @@ private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
 fun ColumnScope.FormatChoice(vm: AtelierViewModel, book: Notebook, advice: Advice?) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val current = book.story.format
+    var size by rememberSaveable(chosen) { mutableIntStateOf(chosen?.let { firstSize(it, advice) } ?: 1) }
     Middle {
         if (advice != null && current == null) {
             AgentLine("Mon conseil")
@@ -222,7 +226,8 @@ fun ColumnScope.FormatChoice(vm: AtelierViewModel, book: Notebook, advice: Advic
         }
     }
     Bottom {
-        chosen?.takeIf { it != current }?.let { Tap("Choisir ${formatName(it)}", { vm.chooseFormat(it) }, Modifier.fillMaxWidth(), enabled = !vm.busy) }
+        chosen?.takeIf { it != current }?.let { SizePicker(size) { new -> size = new } }
+        chosen?.takeIf { it != current }?.let { Tap("Choisir ${formatName(it)}", { vm.chooseFormat(it, size) }, Modifier.fillMaxWidth(), enabled = !vm.busy) }
         if (vm.screen != Screen.ChooseFormat) Tap("En parler encore", { vm.say("Je ne sais pas encore quelle forme choisir.") { } }, Modifier.fillMaxWidth(), Look.Soft, enabled = !vm.busy)
     }
 }

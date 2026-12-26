@@ -1,16 +1,18 @@
 {
  "stories": [
   {
-   "id": "1afccd7b8a7042ef9e89941cb403c976",
-   "title": "un train de nuit, à chaque gare quelqu'un doit descendre",
+   "id": "9c8b509d9d4c4493a53b969e0bf396f3",
+   "title": "Un train de nuit, à chaque gare quelqu'un…",
    "pitch": "un train de nuit, à chaque gare quelqu'un doit descendre",
    "state": "active",
    "format": "film",
    "mark": 0,
-   "created_at": "2026-12-24T16:02:22.513889+00:00",
+   "target": null,
+   "created_at": "2026-12-26T17:21:05.417593+00:00",
    "core_ready": true,
    "question": "À la gare suivante, comment les passagers réagissent-ils quand Alice doit choisir de nouveau ?",
-   "touched_at": "2026-12-24T16:02:22.552399+00:00"
+   "progress_line": "Le plan · 2 scènes, taille à choisir",
+   "touched_at": "2026-12-26T17:21:05.461105+00:00"
   }
  ]
 }
