@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The last exported story only, handed to the app the person picks. -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

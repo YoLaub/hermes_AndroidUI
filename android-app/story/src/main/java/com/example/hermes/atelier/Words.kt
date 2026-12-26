@@ -33,6 +33,18 @@ fun firstSize(format: String, advice: Advice?): Int = when (format) {
 fun nextSize(size: Int, way: Int): Int =
     (if (way > 0) (if (size < 20) size + 1 else size / 5 * 5 + 5) else if (size <= 20) size - 1 else (size - 1) / 5 * 5).coerceIn(1, 300)
 
+/** Where a story can be developed: the id the relay knows, a name, and what the export holds. */
+fun supportsFor(format: String?): List<Triple<String, String, String>> {
+    val document = Triple("document", "Document à lire", "toute l'histoire, sans fichier technique")
+    return if (format == "game") listOf(
+        Triple("unity", "Unity", "les scènes et leurs choix, avec le code C# pour les lire"),
+        Triple("godot", "Godot", "les scènes et leurs choix dans un fichier de données"),
+        Triple("web", "Site web ou application", "les scènes et leurs choix dans un fichier de données"),
+        Triple("twine", "Twine", "une carte jouable, à importer dans Twine"),
+        document,
+    ) else listOf(document, Triple("web", "Document et données", "avec un fichier qu'un programme peut lire"))
+}
+
 /** Every trouble in plain words, never a code. */
 fun troubleText(error: Throwable): String = when (error) {
     is StoryApi.TokenRejected -> "Le code d'accès n'est plus valable. Change-le dans les réglages."

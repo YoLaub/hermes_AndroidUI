@@ -64,6 +64,17 @@ class StoryApiTest {
         assertEquals("/api/story/stories/s1/links", sent.last().url.encodedPath)
     }
 
+    @Test fun `an export is a file, whatever its name says`() = runTest {
+        val file = api(200, """{"name":"../le-phare-unity.zip","data":"UEsFBg=="}""").export("s1", "unity")
+        assertEquals("le-phare-unity.zip", file.name)
+        assertEquals("PK", String(file.bytes, 0, 2))
+        assertEquals("/api/story/stories/s1/export/unity", sent.single().url.encodedPath)
+    }
+
+    @Test fun `an unreadable export fails like the network`() {
+        assertThrows(IOException::class.java) { runTest { api(200, """{"name":"a.zip","data":"%"}""").export("s1", "web") } }
+    }
+
     @Test fun `the stories are listed`() = runTest {
         val stories = api(200, recorded("stories.json")).stories()
         assertEquals("active", stories.first().state)

@@ -1,6 +1,7 @@
 package com.example.hermes.atelier.data
 
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+class ExportedFile(val name: String, val bytes: ByteArray)
+
 /** The relay's /api/story (SPEC-ecriture-hermes §6.1). Every call fails with an [IOException] and nothing else. */
 class StoryApi(private val connection: Connection, transport: Interceptor? = null) {
     class TokenRejected : IOException("story token rejected")
@@ -28,6 +31,7 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
     /** The relay said no, with one of the spec's codes, or `HTTP_<status>` when it was not the relay that answered. */
     class Refused(val code: String, val status: Int) : IOException(code)
 
+    @Serializable private data class ExportBody(val name: String, val data: String)
     @Serializable private data class Ideas(val ideas: List<Idea>)
     @Serializable private data class Stories(val stories: List<Story>)
     @Serializable private data class ErrorBody(@SerialName("error_code") val code: String)
@@ -58,6 +62,13 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
     /** The paths of a game that lead to the missing scene [to] now lead to [sceneId]. */
     suspend fun link(storyId: String, to: String, sceneId: String): Done =
         send("POST", "/stories/$storyId/links", Done.serializer(), body("to" to to, "scene_id" to sceneId))
+
+    /** The story as a zip file for one support. */
+    suspend fun export(storyId: String, support: String): ExportedFile {
+        val made = send("GET", "/stories/$storyId/export/$support", ExportBody.serializer())
+        val bytes = try { Base64.getDecoder().decode(made.data) } catch (error: IllegalArgumentException) { throw IOException("unreadable file", error) }
+        return ExportedFile(made.name.substringAfterLast('/'), bytes)
+    }
 
     suspend fun deleteStory(storyId: String) { send("DELETE", "/stories/$storyId", Done.serializer()) }
 

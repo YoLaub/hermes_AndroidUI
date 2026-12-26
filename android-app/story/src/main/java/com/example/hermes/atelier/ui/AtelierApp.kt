@@ -72,6 +72,7 @@ fun AtelierApp(vm: AtelierViewModel) {
                 is Screen.EditEntry -> EntryScreen(vm, screen)
                 is Screen.EditScene -> SceneScreen(vm, screen)
                 Screen.ChooseFormat -> vm.book?.let { Header("Changer de format", it.story.title, it.story, vm::back); FormatChoice(vm, it, null) }
+                Screen.Export -> vm.book?.let { ExportScreen(vm, it) }
                 Screen.Progress -> vm.book?.let { ProgressScreen(vm, it) }
                 is Screen.MissingScene -> vm.book?.let { MissingSceneScreen(vm, it, screen.left) }
                 Screen.History -> vm.book?.let { HistoryScreen(vm, it) }
@@ -151,6 +152,7 @@ private fun StoryMenu(vm: AtelierViewModel, book: Notebook, close: () -> Unit) {
                 else -> {
                     Text(story.title, style = Type.Heading, color = palette.ink)
                     Tap("Échanges passés", { close(); vm.go(Screen.History) }, Modifier.fillMaxWidth(), Look.Soft)
+                    Tap("Exporter", { close(); vm.go(Screen.Export) }, Modifier.fillMaxWidth(), Look.Soft)
                     Tap("Renommer", { renaming = true }, Modifier.fillMaxWidth(), Look.Soft)
                     if (story.state == "active") Tap("Mettre en pause", { close(); vm.setState(story.id, "paused") }, Modifier.fillMaxWidth(), Look.Soft)
                     else Tap("Reprendre", { close(); vm.setState(story.id, "active") }, Modifier.fillMaxWidth(), Look.Soft)

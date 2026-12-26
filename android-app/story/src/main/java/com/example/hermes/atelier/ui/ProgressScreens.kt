@@ -97,6 +97,7 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
         }
     }
     if (progress.complete && story.state != "done") Bottom {
+        Tap("Exporter", { vm.go(Screen.Export) }, Modifier.fillMaxWidth(), Look.Soft)
         Tap("Terminer l'histoire", { vm.setState(story.id, "done") { vm.back() } }, Modifier.fillMaxWidth(), enabled = !vm.busy)
         Tap("Continuer à approfondir", vm::back, Modifier.fillMaxWidth(), Look.Soft)
     }

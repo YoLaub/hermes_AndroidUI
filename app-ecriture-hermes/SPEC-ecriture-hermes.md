@@ -130,10 +130,21 @@ proposal. If the story holds text written by the person, the agent uses it as th
 - No answer means no: that story sends nothing more until the person has worked on it again.
 - At most one notification a day for the whole app (Proposal).
 
-### 3.8 Exports (Proposal)
+### 3.8 Exports (Decided 2026-12-26)
 
-Markdown and Word for every format. Fountain, a plain-text screenplay format, for film and series. For the game, the
-map as a Twine file: `_to decide_`, after a real import into Twine during phase 4.
+The app asks what the story will be developed with, then shares or saves one zip file made by the relay
+(`story/export.py`). A story that is not complete can be exported: what is left is listed.
+
+| Support | Beside the document to read (Markdown) |
+|---|---|
+| Unity | `story.json` and the C# classes that load it, in an `Assets` folder to copy into the project |
+| Godot, web site or app | `story.json` |
+| Twine | `story.twee` (Twee 3) |
+| Document | nothing more |
+
+Scenes are linked by id. The ids stay the same from one export to the next, so a new `story.json` can replace the old one.
+The Unity export was loaded in Unity 6000.6.8 and the Twine file read by a Twee parser, not by Twine itself. Godot was not tried.
+Word, and Fountain for film and series, are not done.
 
 ### 3.9 Knowing how far, and when to stop (Decided 2026-12-26)
 

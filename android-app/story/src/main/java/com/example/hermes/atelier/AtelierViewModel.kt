@@ -1,9 +1,11 @@
 package com.example.hermes.atelier
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hermes.atelier.data.Connection
@@ -17,11 +19,14 @@ import com.example.hermes.atelier.data.Settings
 import com.example.hermes.atelier.data.Story
 import com.example.hermes.atelier.data.StoryApi
 import com.example.hermes.atelier.data.connectionFrom
+import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
@@ -39,6 +44,7 @@ sealed interface Screen {
     data object ChooseFormat : Screen
     data object History : Screen
     data object Progress : Screen
+    data object Export : Screen
     /** Paths of a game lead to [to], a scene that does not exist. */
     data class MissingScene(val left: Left) : Screen
 }
@@ -267,6 +273,28 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
     fun link(to: String, sceneId: String) = change("Chemins reliés.") { api, story -> api.link(story, to, sceneId).also { back() } }
 
     fun chooseSize(size: Int) = change("Taille changée.") { api, story -> api.updateStory(story, target = size) }
+
+    // ── Out of the app ──
+
+    /** Writes the export where another app can be allowed to read it; the previous one is erased. */
+    fun export(support: String, ready: (Uri, String) -> Unit) = act { api ->
+        val id = book?.story?.id ?: return@act
+        val made = api.export(id, support)
+        val file = withContext(Dispatchers.IO) {
+            val folder = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
+            folder.listFiles()?.forEach { it.delete() }
+            File(folder, made.name).apply { writeBytes(made.bytes) }
+        }
+        ready(FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.files", file), made.name)
+    }
+
+    fun copyTo(from: Uri, to: Uri) = act {
+        withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            resolver.openInputStream(from)!!.use { source -> (resolver.openOutputStream(to) ?: throw IOException("no file")).use(source::copyTo) }
+        }
+        notice = Notice("Enregistré sur le téléphone.")
+    }
 
     // ── The notebook, by hand ──
 
