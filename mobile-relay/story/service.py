@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
 from story import contract
+from story.export import SUPPORTS, export
 from story.gateway import AgentUnreachable
 from story.progress import progress_of
 from story.store import ENTRY_KINDS, FORMATS, MAX_SCENES, STATES, Change, NotFound, StoryStore
@@ -108,6 +109,12 @@ class StoryService:
                 "turns": [_turn_view(t) for t in self.store.rows("turn", story_id=story_id)],
                 "ideas": [{"id": d["id"], "text": d["raw_text"], "created_at": d["created_at"]}
                           for d in self.store.rows("idea_drop", story_id=story_id)]}
+
+    def export(self, story_id: str, support: str) -> dict:
+        """The story as files for the tool it will be developed with, finished or not."""
+        if support not in SUPPORTS:
+            raise Invalid("support: one of " + ", ".join(SUPPORTS))
+        return export(self.notebook(story_id), support)
 
     def update_story(self, story_id: str, values: dict) -> dict:
         """Renames, pauses, finishes, or chooses the format. A new format archives the plan of the old one (§3.3)."""

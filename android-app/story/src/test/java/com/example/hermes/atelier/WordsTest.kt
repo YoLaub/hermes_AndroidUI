@@ -41,6 +41,11 @@ class WordsTest {
         assertEquals(300, nextSize(300, 1))
     }
 
+    @Test fun `only a game asks for a game tool`() {
+        assertEquals(listOf("unity", "godot", "web", "twine", "document"), supportsFor("game").map { it.first })
+        assertEquals(listOf("document", "web"), supportsFor("film").map { it.first })
+    }
+
     @Test fun `a fourth active story is announced, not forbidden`() {
         val three = List(3) { Story("$it", "x", state = "active") }
         assertTrue(tooMany(three))
