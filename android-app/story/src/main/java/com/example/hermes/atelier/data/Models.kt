@@ -19,6 +19,10 @@ data class Story(
     @SerialName("created_at") val createdAt: String = "",
     /** The agent's last question, in the list of stories only. */
     val question: String? = null,
+    /** How many scenes the plan aims at, once chosen. */
+    val target: Int? = null,
+    /** How far the story is, in one line, in the list of stories only. */
+    @SerialName("progress_line") val progressLine: String? = null,
 )
 
 /** One element of the notebook; [quote] holds the person's own words when they said it. */
@@ -69,6 +73,8 @@ data class Advice(
     val why: String = "",
     val second: String? = null,
     @SerialName("why_second") val whySecond: String? = null,
+    val size: Int? = null,
+    @SerialName("size_second") val sizeSecond: Int? = null,
 )
 
 /** A message of the person (`pending`, `answered`, `failed`) or an answer of the agent. */
@@ -90,6 +96,27 @@ data class Turn(
 )
 
 @Serializable
+data class CorePoint(val name: String, val text: String, val known: Boolean = false)
+
+/** One thing left before the plan is complete. [to]: the title of a missing scene that paths of a game lead to. */
+@Serializable
+data class Left(val kind: String, val text: String, @SerialName("scene_id") val sceneId: String? = null, val to: String? = null)
+
+/** How far the story is; counted by the relay (story/progress.py). */
+@Serializable
+data class Progress(
+    val stage: String,
+    val complete: Boolean = false,
+    val line: String,
+    val core: List<CorePoint> = emptyList(),
+    val scenes: Int = 0,
+    val target: Int? = null,
+    val paths: Int = 0,
+    @SerialName("paths_closed") val pathsClosed: Int = 0,
+    val left: List<Left> = emptyList(),
+)
+
+@Serializable
 data class Notebook(
     val story: Story,
     val entries: List<Entry> = emptyList(),
@@ -97,6 +124,8 @@ data class Notebook(
     val proposals: List<Proposal> = emptyList(),
     val turns: List<Turn> = emptyList(),
     val ideas: List<Idea> = emptyList(),
+    /** Null in a copy kept from an older version. */
+    val progress: Progress? = null,
 )
 
 /** What a write answers: the change to undo, and the row or story it made. */

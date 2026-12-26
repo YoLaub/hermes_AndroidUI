@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.hermes.atelier.data.Connection
 import com.example.hermes.atelier.data.Done
 import com.example.hermes.atelier.data.Idea
+import com.example.hermes.atelier.data.Left
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.PendingIdea
 import com.example.hermes.atelier.data.Scene
@@ -37,6 +38,9 @@ sealed interface Screen {
     data class EditScene(val scene: Scene) : Screen
     data object ChooseFormat : Screen
     data object History : Screen
+    data object Progress : Screen
+    /** Paths of a game lead to [to], a scene that does not exist. */
+    data class MissingScene(val left: Left) : Screen
 }
 
 enum class Tab(val label: String) { Discussion("Discussion"), Notebook("Carnet"), Plan("Plan") }
@@ -246,9 +250,23 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
         change(if (accepted) "Gardé." else "Jeté.") { api, id -> api.decide(id, proposalId, accepted, edits) }
     }
 
-    fun chooseFormat(format: String) = change("${formatName(format)}. Le plan est ouvert.") { api, id ->
-        api.updateStory(id, format = format).also { if (screen == Screen.ChooseFormat) back() }
+    fun chooseFormat(format: String, size: Int) = change("${formatName(format)}. Le plan est ouvert.") { api, id ->
+        api.updateStory(id, format = format, target = size).also { if (screen == Screen.ChooseFormat) back() }
     }
+
+    // ── What is left ──
+
+    /** The next exchange is about this point. */
+    fun discuss(left: Left) = act { api ->
+        val id = book?.story?.id ?: return@act
+        send(id, "Travaillons ce point : ${left.text}")
+        val open = stack.indexOfLast { it is Screen.OpenStory }
+        if (open >= 0) stack = stack.take(open) + Screen.OpenStory(id)
+    }
+
+    fun link(to: String, sceneId: String) = change("Chemins reliés.") { api, story -> api.link(story, to, sceneId).also { back() } }
+
+    fun chooseSize(size: Int) = change("Taille changée.") { api, story -> api.updateStory(story, target = size) }
 
     // ── The notebook, by hand ──
 

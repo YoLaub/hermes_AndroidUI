@@ -1,5 +1,6 @@
 package com.example.hermes.atelier
 
+import com.example.hermes.atelier.data.Advice
 import com.example.hermes.atelier.data.Story
 import com.example.hermes.atelier.data.StoryApi
 import java.net.UnknownHostException
@@ -25,6 +26,19 @@ class WordsTest {
         assertEquals("L'histoire a changé depuis : je ne peux plus annuler.", troubleText(StoryApi.Refused("STORY_UNDO_REFUSED", 409)))
         for (code in listOf("STORY_BUSY", "STORY_NOT_FOUND", "STORY_UNAVAILABLE", "HTTP_502", "other"))
             assertFalse(troubleText(StoryApi.Refused(code, 500)).contains("_"))
+    }
+
+    @Test fun `the first size is the agent's, for the form it speaks of`() {
+        val advice = Advice("film", second = "game", size = 30, sizeSecond = null)
+        assertEquals(30, firstSize("film", advice))
+        assertEquals(firstSize("game", null), firstSize("game", advice))
+        assertTrue(firstSize("short_story", null) < firstSize("novel", null))
+    }
+
+    @Test fun `a size moves by one, then by five`() {
+        assertEquals(6, nextSize(5, 1)); assertEquals(1, nextSize(1, -1))
+        assertEquals(25, nextSize(20, 1)); assertEquals(20, nextSize(23, -1)); assertEquals(19, nextSize(20, -1))
+        assertEquals(300, nextSize(300, 1))
     }
 
     @Test fun `a fourth active story is announced, not forbidden`() {

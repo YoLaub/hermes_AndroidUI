@@ -113,6 +113,7 @@ private fun StoryCard(story: Story, onClick: () -> Unit) = Column(
         Column {
             Text(story.title, style = Type.Large.copy(fontWeight = Type.Strong.fontWeight), color = palette.ink)
             Text(formatName(story.format), style = Type.Small, color = palette.muted)
+            story.progressLine?.let { Text(it, style = Type.SmallStrong, color = palette.accent) }
         }
     }
     if (story.pitch.isNotBlank() && story.pitch != story.title)

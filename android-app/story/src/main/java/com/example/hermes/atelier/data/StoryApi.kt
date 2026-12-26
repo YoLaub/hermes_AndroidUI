@@ -51,8 +51,13 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
 
     suspend fun notebook(storyId: String): Notebook = send("GET", "/stories/$storyId", Notebook.serializer())
 
-    suspend fun updateStory(storyId: String, title: String? = null, state: String? = null, format: String? = null): Done =
-        send("PATCH", "/stories/$storyId", Done.serializer(), body("title" to title, "state" to state, "format" to format))
+    suspend fun updateStory(storyId: String, title: String? = null, state: String? = null, format: String? = null, target: Int? = null): Done =
+        send("PATCH", "/stories/$storyId", Done.serializer(),
+            JsonObject(body("title" to title, "state" to state, "format" to format) + listOfNotNull(target?.let { "target" to JsonPrimitive(it) })))
+
+    /** The paths of a game that lead to the missing scene [to] now lead to [sceneId]. */
+    suspend fun link(storyId: String, to: String, sceneId: String): Done =
+        send("POST", "/stories/$storyId/links", Done.serializer(), body("to" to to, "scene_id" to sceneId))
 
     suspend fun deleteStory(storyId: String) { send("DELETE", "/stories/$storyId", Done.serializer()) }
 

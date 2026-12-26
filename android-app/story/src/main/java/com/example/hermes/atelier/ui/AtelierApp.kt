@@ -72,6 +72,8 @@ fun AtelierApp(vm: AtelierViewModel) {
                 is Screen.EditEntry -> EntryScreen(vm, screen)
                 is Screen.EditScene -> SceneScreen(vm, screen)
                 Screen.ChooseFormat -> vm.book?.let { Header("Changer de format", it.story.title, it.story, vm::back); FormatChoice(vm, it, null) }
+                Screen.Progress -> vm.book?.let { ProgressScreen(vm, it) }
+                is Screen.MissingScene -> vm.book?.let { MissingSceneScreen(vm, it, screen.left) }
                 Screen.History -> vm.book?.let { HistoryScreen(vm, it) }
             }
         }
@@ -112,8 +114,11 @@ private fun ColumnScope.StoryScreen(vm: AtelierViewModel, screen: Screen.OpenSto
     }
     Header(book.story.title, formatName(book.story.format), book.story, vm::back) { IconTap(Icons.Rounded.MoreVert, "Menu de l'histoire", { menu = true }) }
     // With the keyboard open the tabs leave their place to the question (spec §7.4).
-    if (!WindowInsets.isImeVisible) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Tab.entries.forEach { tab -> TabTap(tab.label, tab == screen.tab, Modifier.weight(1f)) { vm.showTab(tab) } }
+    if (!WindowInsets.isImeVisible) {
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Tab.entries.forEach { tab -> TabTap(tab.label, tab == screen.tab, Modifier.weight(1f)) { vm.showTab(tab) } }
+        }
+        book.progress?.let { ProgressLine(it) { vm.go(Screen.Progress) } }
     }
     when (screen.tab) {
         Tab.Discussion -> Discussion(vm, book)
