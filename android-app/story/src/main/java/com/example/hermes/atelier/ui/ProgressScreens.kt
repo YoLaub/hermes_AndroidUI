@@ -91,7 +91,7 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
 
         if (story.format != null) {
             var size by rememberSaveable(progress.target) { mutableIntStateOf(progress.target ?: maxOf(firstSize(story.format, null), progress.scenes)) }
-            SectionTitle(if (progress.target == null) "Choisir une taille" else "Changer la taille")
+            SectionTitle(if (progress.target != null) "Changer la taille" else if (story.format == "game") "Viser une taille, si tu veux" else "Choisir une taille")
             SizePicker(size) { size = it }
             if (size != progress.target) Tap("Viser $size ${if (size > 1) "scènes" else "scène"}", { vm.chooseSize(size) }, Modifier.fillMaxWidth(), Look.Soft, enabled = !vm.busy)
         }

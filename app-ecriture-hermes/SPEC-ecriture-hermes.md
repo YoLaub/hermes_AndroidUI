@@ -135,6 +135,20 @@ proposal. If the story holds text written by the person, the agent uses it as th
 Markdown and Word for every format. Fountain, a plain-text screenplay format, for film and series. For the game, the
 map as a Twine file: `_to decide_`, after a real import into Twine during phase 4.
 
+### 3.9 Knowing how far, and when to stop (Decided 2026-12-26)
+
+In real use the discussion felt endless, and it was: nothing told the agent when to stop, and each new scene of a game
+opened new paths. The relay now counts what is left (`story/progress.py`); the agent is told, it never decides.
+
+- **Stages:** the core (4 points), the format, the plan. One line under the tabs of a story says where it stands; it opens
+  the screen « Avancement », where each point left can be touched to settle it. No percentage: only things counted.
+- **Size:** a number of scenes, advised with the format, chosen and changed by the person. Changing format drops it.
+- **Complete:** the size is reached, every scene has its fields and, for a game, every choice leads to a scene and an end
+  is reachable from the first scene. A game may have no size; any other format needs one.
+- **The agent** gets the first eight points left and treats the first one. Once the size is reached it opens nothing new
+  unless the person asks. When the plan is complete it says so.
+- Paths to a missing scene can be led to an existing one in one gesture. A renamed scene keeps the paths that lead to it.
+
 ## 4. Technical choices (Proposal)
 
 | Area | Choice | Why |
@@ -161,7 +175,7 @@ cover the rest.
 
 ### 4.1 Data
 
-- `story`: title, one-line pitch, state, format (null until chosen), reminders on or off
+- `story`: title, one-line pitch, state, format (null until chosen), target (number of scenes, or null), reminders on or off
 - `drop`: raw text, source (`text` | `voice`), `story_id` (null while in the inbox)
 - `entry`: `story_id`, kind (core, character, place, rule, decision, gap), content, certainty (`sure` | `maybe`), origin, quote
 - `plan_node`: `story_id`, parent, position, kind, fields, archived
