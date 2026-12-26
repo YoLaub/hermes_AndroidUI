@@ -195,6 +195,35 @@ class MealsTest {
         assertNotNull(store.meals.editing)
     }
 
+    @Test fun `closing a changed recipe asks first, an untouched one just closes`() = run {
+        val store = store()
+        val recipe = store.meals.book!!.first { it.recipeId == "b2" }
+        store.editRecipe(recipe)
+        store.stopEditing()
+        assertNull("nothing to lose", store.meals.editing)
+
+        store.editRecipe(recipe)
+        store.edit(store.meals.editing!!.copy(name = "Autre nom"))
+        store.stopEditing()
+        assertTrue(store.meals.leaving)
+        store.keepEditing()
+        assertFalse(store.meals.leaving)
+        assertEquals("Autre nom", store.meals.editing!!.name)
+
+        store.edit(store.meals.editing!!.copy(name = recipe.name))
+        store.stopEditing()
+        assertNull("typed, then put back", store.meals.editing)
+
+        store.editRecipe(recipe)
+        store.edit(store.meals.editing!!.copy(name = "Autre nom"))
+        store.stopEditing()
+        store.dropChanges()
+        assertNull(store.meals.editing)
+        assertFalse(store.meals.leaving)
+        store.editRecipe(recipe)
+        assertEquals(recipe.name, store.meals.editing!!.name)
+    }
+
     @Test fun `deleting a recipe can be undone`() = run {
         val store = store()
         relay.on("DELETE /recipe-book/b2", "recipe_deleted")

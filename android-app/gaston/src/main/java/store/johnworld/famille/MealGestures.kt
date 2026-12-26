@@ -151,7 +151,10 @@ fun GastonStore.writeRecipe() = edit(RecipeForm(key = UUID.randomUUID().toString
 
 fun GastonStore.resumeDraft() = meals { copy(editing = draft) }
 
-fun GastonStore.editRecipe(recipe: Recipe) = edit(RecipeForm(recipe))
+fun GastonStore.editRecipe(recipe: Recipe) = RecipeForm(recipe).let { form ->
+    meals { copy(opened = form, leaving = false) }
+    edit(form)
+}
 
 /** True once Gaston's draft is open in the editor. Nothing is in the book yet. */
 suspend fun GastonStore.draftFrom(words: String): Boolean {
@@ -176,7 +179,12 @@ fun GastonStore.edit(form: RecipeForm) {
     if (form.isNew) scope.launch { drafts.keepDraft(form.takeIf { it.started }) }
 }
 
-fun GastonStore.stopEditing() = meals { copy(editing = null) }
+/** Closes the editor, or asks first when changes would be lost. */
+fun GastonStore.stopEditing() = meals { if (changed) copy(leaving = true) else copy(editing = null) }
+
+fun GastonStore.keepEditing() = meals { copy(leaving = false) }
+
+fun GastonStore.dropChanges() = meals { copy(editing = null, leaving = false) }
 
 suspend fun GastonStore.discardDraft() {
     meals { copy(editing = null, draft = null) }

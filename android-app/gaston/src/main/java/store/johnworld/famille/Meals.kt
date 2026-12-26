@@ -60,10 +60,17 @@ data class MealsState(
     /** The recipe open in the editor, and the new one waiting to be finished. */
     val editing: RecipeForm? = null,
     val draft: RecipeForm? = null,
+    /** The book's recipe as the editor opened it. */
+    val opened: RecipeForm? = null,
+    /** Asked to close the editor while it holds changes: the parent has to say. */
+    val leaving: Boolean = false,
     /** Gaston is putting the parent's words in order. */
     val reading: Boolean = false,
 ) {
     val shown: List<WeekMeal>? get() = weeks[week]
+
+    /** Closing would lose something. A new recipe never does: it is kept as a draft. */
+    val changed: Boolean get() = editing != null && !editing.isNew && editing.copy(estimated = emptySet()) != opened?.copy(estimated = emptySet())
 }
 
 val RECIPE_CATEGORIES = listOf("petit-déjeuner", "déjeuner", "dîner", "collation", "accompagnement", "dessert", "batch-cooking")
