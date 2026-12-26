@@ -154,8 +154,9 @@ opened new paths. The relay now counts what is left (`story/progress.py`); the a
 - **Stages:** the core (4 points), the format, the plan. One line under the tabs of a story says where it stands; it opens
   the screen « Avancement », where each point left can be touched to settle it. No percentage: only things counted.
 - **Size:** a number of scenes, advised with the format, chosen and changed by the person. Changing format drops it.
-- **Complete:** the size is reached, every scene has its fields and, for a game, every choice leads to a scene and an end
-  is reachable from the first scene. A game may have no size; any other format needs one.
+- **Complete:** the size is reached, every scene has its fields and, for a game, every choice leads to a scene, an end
+  is reachable from the first scene, and so is every scene (added after a real story was called complete with 32 of its
+  44 scenes out of reach). A scene lost with others after it counts as one point: one path to write. A game may have no size; any other format needs one.
 - **The agent** gets the first eight points left and treats the first one. Once the size is reached it opens nothing new
   unless the person asks. When the plan is complete it says so.
 - Paths to a missing scene can be led to an existing one in one gesture. A renamed scene keeps the paths that lead to it.

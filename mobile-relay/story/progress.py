@@ -32,7 +32,8 @@ def progress_of(story: dict, entries: list, scenes: list) -> dict:
         left = _left(story, scenes, links)
         line = _line(story, scenes, links, left)
     return {"stage": stage, "complete": stage == "plan" and not left, "line": line, "core": core, "scenes": len(scenes),
-            "target": story["target"], "paths": len(links), "paths_closed": sum(end is not None for _, _, end in links), "left": left}
+            "target": story["target"], "paths": len(links), "paths_closed": sum(end is not None for _, _, end in links),
+            "reachable": len(_reached(links, {0})) if story["format"] == "game" and scenes else None, "left": left}
 
 
 def _links(scenes: list) -> list[tuple]:
@@ -75,22 +76,39 @@ def _broken_paths(scenes: list, links: list) -> list[dict]:
              for names in missing.values()]
     if len(scenes) > 1 and not scenes[0].get("choices"):
         found.append(_item("start", f"La première scène, « {scenes[0]['title']} », ne mène à aucune autre.", scenes[0].get("id")))
-    elif not missing and not _reaches_an_end(scenes, links):
+        return found
+    if not missing and all(scenes[index].get("choices") for index in _reached(links, {0})):
         found.append(_item("ending", "Aucune fin n'est atteignable depuis la première scène."))
-    return found
+    return found + _orphans(scenes, links)
 
 
-def _reaches_an_end(scenes: list, links: list) -> bool:
-    seen, todo = {0}, [0]
+def _reached(links: list, start: set) -> set:
+    """The scenes that can be played from these ones, themselves included."""
+    seen, todo = set(start), list(start)
     while todo:
         here = todo.pop()
-        if not scenes[here].get("choices"):
-            return True
-        for start, _, end in links:
-            if start == here and end is not None and end not in seen:
+        for leaves, _, end in links:
+            if leaves == here and end is not None and end not in seen:
                 seen.add(end)
                 todo.append(end)
-    return False
+    return seen
+
+
+def _orphans(scenes: list, links: list) -> list[dict]:
+    """Scenes nobody can reach, one point per path to write: those that follow a lost scene come with it."""
+    seen = _reached(links, {0})
+    led_to = {end for start, _, end in links if start != end}
+    found = []
+    # A scene no choice names comes first; what is left after them only goes round in circles.
+    for index in sorted(range(len(scenes)), key=lambda i: i in led_to):
+        if index in seen:
+            continue
+        lost = _reached(links, {index}) - seen
+        seen |= lost
+        after = f", ni à {_count(len(lost) - 1, 'scène')} qui la {'suivent' if len(lost) > 2 else 'suit'}" if len(lost) > 1 else ""
+        found.append(_item("orphan", f"On n'arrive jamais à « {scenes[index]['title']} »{after} : "
+                           "il lui faut un chemin depuis une autre scène.", scenes[index].get("id")))
+    return found
 
 
 def _line(story: dict, scenes: list, links: list, left: list) -> str:
@@ -101,6 +119,8 @@ def _line(story: dict, scenes: list, links: list, left: list) -> str:
     closed = sum(end is not None for _, _, end in links)
     if closed < len(links):
         return f"Le plan · {_count(closed, 'chemin')} sur {len(links)} relié{'s' if closed > 1 else ''}"
+    if any(item["kind"] == "orphan" for item in left):
+        return f"Le plan · {_count(len(_reached(links, {0})), 'scène')} sur {len(scenes)} accessible{'s' if len(_reached(links, {0})) > 1 else ''}"
     if left[-1]["kind"] == "size":
         return f"Le plan · {_count(len(scenes), 'scène')}, taille à choisir"
     return f"Le plan · reste {_count(len(left), 'point')}"
