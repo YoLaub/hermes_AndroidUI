@@ -108,6 +108,7 @@ _ROUTES = [
     ("POST", "/ideas/{drop_id}/file", {"story_id"}, _file, 200),
     ("GET", "/stories", None, lambda s, p, b: {"stories": s.stories()}, 200),
     ("GET", _ONE, None, lambda s, p, b: s.notebook(p["story_id"]), 200),
+    ("GET", _ONE + "/export/{support}", None, lambda s, p, b: s.export(p["story_id"], p["support"]), 200),
     ("PATCH", _ONE, "any", lambda s, p, b: s.update_story(p["story_id"], b), 200),
     ("DELETE", _ONE, None, lambda s, p, b: _done(s.delete_story(p["story_id"])), 200),
     ("POST", _ONE + "/undo/{group}", None, lambda s, p, b: _done(s.undo(p["story_id"], p["group"])), 200),
