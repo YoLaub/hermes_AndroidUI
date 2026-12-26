@@ -83,6 +83,17 @@ def test_an_idea_becomes_a_developed_story(client, auth, story):
     assert (again.status_code, again.json()["error_code"]) == (409, "STORY_UNDO_REFUSED")
 
 
+def test_open_paths_are_linked_from_the_app(client, auth, story):
+    base = f"/api/story/stories/{story}"
+    client.patch(base, headers=auth, json={"format": "game", "target": 2})
+    first = client.post(base + "/scenes", headers=auth, json={"title": "A", "choices": [{"label": "x", "to": "Nulle part"}]}).json()["id"]
+    assert client.post(base + "/links", headers=auth, json={"to": "Nulle part", "scene_id": first}).status_code == 200
+    progress = client.get(base, headers=auth).json()["progress"]
+    assert (progress["paths"], progress["paths_closed"], progress["target"]) == (1, 1, 2)
+    for body in ({"to": "Nulle part", "scene_id": first}, {"to": "x"}, {"to": 1, "scene_id": first}):
+        assert client.post(base + "/links", headers=auth, json=body).status_code == 400
+
+
 def test_the_notebook_is_edited_by_hand(client, auth, story):
     base = f"/api/story/stories/{story}"
     assert client.patch(base, headers=auth, json={"format": "film"}).status_code == 200

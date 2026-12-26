@@ -237,7 +237,8 @@ def test_the_format_is_chosen_by_the_person_only(service, agent, story):
     service.say(story, "je voyais un film", None)
     book = service.notebook(story)
     assert (book["story"]["format"], book["story"]["core_ready"]) == (None, True)
-    assert book["turns"][-1]["advice"] == {"format": "film", "why": "ça se voit", "second": "series", "why_second": None}
+    assert book["turns"][-1]["advice"] == {"format": "film", "why": "ça se voit", "second": "series", "why_second": None,
+                                           "size": None, "size_second": None}
     service.update_story(story, {"format": "short_story"})
     assert service.notebook(story)["story"]["format"] == "short_story"
 

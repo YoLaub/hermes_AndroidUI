@@ -4,17 +4,18 @@
 not trusted to say who had an idea: a note whose quote the person never said becomes a proposal.
 """
 import json
-import re
-import unicodedata
 from pathlib import Path
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from story.store import NotFound, StoryStore
+from story.progress import progress_of
+from story.store import MAX_SCENES, NotFound, StoryStore
+from story.text import normalise
 
 METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
+LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
 _FORMAT_IDS = {name: key for key, name in FORMAT_NAMES.items()} | {"serie": "series"}
 
@@ -31,11 +32,16 @@ Si une idée contredit le carnet ou affaiblit l'histoire, dis-le dans warnings a
 Tu ne connais que ce carnet. Si on te parle d'une autre histoire, dis que tu n'y as pas accès.
 Ce que la personne dit avec un doute ("peut-être", "je crois") : certainty=maybe. Une scène retouchée utilise replaces, jamais un doublon. after donne sa place dans l'histoire.
 Pendant core, demande une fois si la personne imagine déjà une forme.
-Étape core : qui veut quoi, ce qui l'empêche, ce qui change, la fin si connue. core_ready=true quand ça tient.
-Étape format : recommande un format parmi nouvelle, roman, film, série, jeu avec tes raisons tirées du carnet, et le second choix, dans format_advice. La personne choisit avec un bouton.
+Étape core : qui veut quoi, ce qui l'empêche, ce qui change, la fin si connue. core_ready=true dès que l'envie, l'obstacle et la bascule sont connus : la fin peut attendre.
+Étape format : recommande un format parmi nouvelle, roman, film, série, jeu avec tes raisons tirées du carnet, et le second choix, dans format_advice. size et size_second = le nombre de scènes qui suffit à raconter CETTE histoire dans cette forme, le plus petit qui tient. La personne choisit avec un bouton.
 Étape plan : avance le plan dans le format choisi ; propose au plus deux scènes par tour (situations avec choix pour un jeu) dans proposals avec kind scene et le champ scene rempli. Pour un film, act vaut 1, 2 ou 3 et sequence nomme la séquence ; sinon null.
+avancement dit ce qui manque pour que le plan soit complet ; c'est l'application qui compte. Le but est de finir :
+- Tant que avancement.reste n'est pas vide, traite son premier point : ta question et tes propositions servent à le régler.
+- La taille visée est un plafond. Une fois atteinte, ou pour un jeu sans taille visée, aucune scène de plus, sauf une scène que avancement.reste réclame ou que la personne demande.
+- Pour un jeu, un choix mène à une scène du plan, écrite avec son titre exact, ou à une scène proposée dans la même réponse. N'invente une destination nouvelle que si la taille visée n'est pas atteinte. Pour une scène manquante, propose cette scène sous le titre attendu, et fais mener ses propres choix à des scènes existantes ou à une fin (aucun choix).
+- Si avancement.complet est vrai : dis-le dans reply, ne propose aucune scène nouvelle, et demande ce que la personne veut approfondir ou si elle s'arrête là.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"second":str,"why_second":str}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -88,6 +94,15 @@ class FormatAdvice(BaseModel):
     why: str = Field(max_length=2000)
     second: Optional[str] = None
     why_second: Optional[str] = Field(None, max_length=2000)
+    size: Optional[int] = None
+    size_second: Optional[int] = None
+
+    @field_validator("size", "size_second", mode="before")
+    @classmethod
+    def _a_silly_size_is_no_size(cls, value):
+        """A size is a suggestion: a bad one must not lose the whole answer."""
+        text = str(value)
+        return int(text) if text.isascii() and text.isdigit() and 1 <= len(text) <= 4 and 1 <= int(text) <= MAX_SCENES else None
 
 
 class Answer(BaseModel):
@@ -112,6 +127,8 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
     story = store.get("story", story_id)
     if story is None:
         raise NotFound("story")
+    entries = store.rows("entry", story_id=story_id)
+    scenes = [{"title": n["title"], **json.loads(n["fields"])} for n in store.rows("plan_node", story_id=story_id, archived=0)]
     data = {
         "etape": stage_of(story),
         "carnet": {
@@ -120,10 +137,10 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
             "idees": [drop["raw_text"] for drop in store.rows("idea_drop", story_id=story_id)],
             "elements": [{"kind": e["kind"], "title": e["title"] or None, "content": e["content"],
                           "certainty": e["certainty"], "origin": e["origin"]}
-                         for e in store.rows("entry", story_id=story_id)],
-            "scenes": [{"title": n["title"], **json.loads(n["fields"])}
-                       for n in store.rows("plan_node", story_id=story_id, archived=0)],
+                         for e in entries],
+            "scenes": scenes,
         },
+        "avancement": _progress_told(story, entries, scenes),
         "propositions_en_attente": [{"kind": p["kind"], "content": p["content"]}
                                     for p in store.rows("proposal", story_id=story_id, status="open")],
         "echanges": [_spoken(turn) for turn in store.rows("turn", story_id=story_id)
@@ -133,6 +150,14 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
     body = {"instructions": INSTRUCTIONS, "store": False,
             "input": [{"role": "user", "content": [{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}]}]}
     return {**body, "model": model} if model else body
+
+
+def _progress_told(story: dict, entries: list, scenes: list) -> dict:
+    """What is left, in words. The size is the person's to choose, not the agent's: it is not on the list."""
+    progress = progress_of(story, entries, scenes)
+    left = [item["text"] for item in progress["left"] if item["kind"] != "size"]
+    return {"taille_visee": story["target"], "scenes": len(scenes), "complet": progress["complete"],
+            "reste_total": len(left), "reste": left[:LEFT_TOLD]}
 
 
 def _spoken(turn: dict) -> list[str]:
@@ -158,11 +183,6 @@ def read_answer(text: str) -> Answer:
 
 def advised_format(name: Optional[str]) -> Optional[str]:
     return _FORMAT_IDS.get((name or "").strip().lower())
-
-
-def normalise(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text).lower().replace("’", "'")
-    return re.sub(r"[^\w']+", " ", text).strip()
 
 
 def was_said(quote: str, said: list[str]) -> bool:
