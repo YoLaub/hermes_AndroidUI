@@ -68,6 +68,23 @@ def test_a_game_that_loops_or_does_not_start_is_not_complete():
     assert (kinds(found), found["left"][0]["scene_id"]) == (["start"], "A")
 
 
+def test_a_game_is_not_complete_while_scenes_cannot_be_reached():
+    found = of("game", [scene("A", "B"), scene("B"), scene("C", "D"), scene("D"), scene("E", "F"), scene("F", "E")])
+    assert (found["complete"], found["reachable"], found["line"]) == (False, 2, "Le plan · 2 scènes sur 6 accessibles")
+    # One point per link to write: D follows C, and E and F follow each other.
+    assert [(i["kind"], i["scene_id"]) for i in found["left"]] == [("orphan", "C"), ("orphan", "E")]
+    assert found["left"][0]["text"] == "On n'arrive jamais à « C », ni à 1 scène qui la suit : il lui faut un chemin depuis une autre scène."
+    alone = of("game", [scene("A", "B"), scene("B"), scene("C")])
+    assert alone["left"][0]["text"] == "On n'arrive jamais à « C » : il lui faut un chemin depuis une autre scène."
+    assert of("game", [scene("A", "B", "C"), scene("B"), scene("C")])["complete"]
+    assert of("film", [scene("A"), scene("B")], target=2)["reachable"] is None
+
+
+def test_the_scene_that_starts_a_lost_part_is_named_before_the_ones_that_follow_it():
+    found = of("game", [scene("A", "B"), scene("B"), scene("D"), scene("C", "D")])
+    assert [i["scene_id"] for i in found["left"]] == ["C"]
+
+
 def test_an_empty_plan_is_never_complete():
     for format in ("game", "film"):
         found = of(format)
