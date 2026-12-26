@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,9 +60,11 @@ import store.johnworld.famille.count
 import store.johnworld.famille.deleteRecipe
 import store.johnworld.famille.discardDraft
 import store.johnworld.famille.draftFrom
+import store.johnworld.famille.dropChanges
 import store.johnworld.famille.durationText
 import store.johnworld.famille.edit
 import store.johnworld.famille.editRecipe
+import store.johnworld.famille.keepEditing
 import store.johnworld.famille.relay.Ingredient
 import store.johnworld.famille.relay.Recipe
 import store.johnworld.famille.resumeDraft
@@ -248,6 +251,14 @@ fun RecipeEditor(form: RecipeForm, state: GastonState, act: Act) {
     fun change(field: String? = null, edited: RecipeForm) = act { edit(edited.copy(estimated = edited.estimated - setOfNotNull(field))) }
     val estimate: @Composable (String) -> (@Composable () -> Unit)? = { field -> if (field in form.estimated) ({ Estimated() }) else null }
     val wide = Modifier.fillMaxWidth()
+    if (state.meals.leaving) AlertDialog(
+        onDismissRequest = { act { keepEditing() } },
+        confirmButton = { GastonButton("Continuer", { act { keepEditing() } }) },
+        dismissButton = { GastonButton("Abandonner", { act { dropChanges() } }, tone = Tone.Quiet) },
+        title = { Text("Quitter sans enregistrer ?") },
+        text = { Text("Vos changements sur cette recette seront perdus.") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    )
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.padding(20.dp, 8.dp)) {
             BackTitle(if (form.isNew) "Nouvelle recette" else "Modifier la recette", { act { stopEditing() } }, Icons.Outlined.Close)
@@ -313,7 +324,9 @@ fun RecipeEditor(form: RecipeForm, state: GastonState, act: Act) {
         }
         val missing = form.missing()
         Column(Modifier.padding(20.dp, 12.dp), Arrangement.spacedBy(8.dp)) {
-            if (state.offline) Text("Enregistrer demande une connexion. Votre brouillon reste sur ce téléphone.", style = MaterialTheme.typography.bodyMedium)
+            if (state.offline) Text("Enregistrer demande une connexion. " +
+                if (form.isNew) "Votre brouillon reste sur ce téléphone." else "Gardez cette page ouverte : vos changements ne sont pas encore enregistrés.",
+                style = MaterialTheme.typography.bodyMedium)
             else if (missing.isNotEmpty()) Text("Il manque ${missing.joinToString(", ")}.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             Row(wide, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 if (form.isNew) GastonButton("Écarter", { act { discardDraft() } }, tone = Tone.Quiet)
