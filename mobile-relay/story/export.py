@@ -11,6 +11,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from story.details import DETAILS
 from story.text import normalise
 
 SUPPORTS = ("unity", "godot", "web", "twine", "document")
@@ -23,7 +24,8 @@ _DATA = "story.json contient tout : elements (personnages, lieux, règles, déci
 _README = {
     "unity": "Copie le dossier Assets dans celui de ton projet Unity (il ajoute Assets/Atelier).\n"
              "Dans un script : Atelier.Story story = Atelier.Story.Load(); puis story.First et story.Next(choix).\n"
-             "Après un nouvel export, remplace seulement Assets/Atelier/Resources/story.json.\n\n" + _DATA,
+             "Chaque scène dit aussi son ambiance, son décor, ses tenues, ses objets, ses armes et ses sons, si tu les as décrits.\n"
+             "Après un nouvel export, remplace tout le dossier Assets/Atelier.\n\n" + _DATA,
     "godot": "Copie story.json dans ton projet, puis lis-le :\n"
              'var story = JSON.parse_string(FileAccess.get_file_as_string("res://story.json"))\n\n' + _DATA,
     "web": "story.json se lit directement en JavaScript, Kotlin ou tout autre langage.\n\n" + _DATA,
@@ -62,7 +64,7 @@ def _by_title(scenes: list) -> dict:
 def _data(book: dict) -> str:
     """No null and no map: Unity's JsonUtility reads neither."""
     story, scenes, named = book["story"], book["scenes"], _by_title(book["scenes"])
-    texts = ("id", "title", "summary", "place", "wants", "changes", "sequence", "notes")
+    texts = ("id", "title", "summary", "place", "wants", "changes", "sequence", "notes", *DETAILS)
     return json.dumps({
         "version": 1, "title": story["title"], "pitch": story["pitch"], "format": story["format"] or "",
         "start": scenes[0]["id"] if scenes else "", "complete": book["progress"]["complete"],
@@ -83,6 +85,8 @@ def _document(book: dict) -> str:
         lines += [story["pitch"], ""]
     if book["progress"]["left"]:
         lines += ["## Ce qui reste à faire", "", *[f"- {item['text']}" for item in book["progress"]["left"]], ""]
+    if book["progress"]["to_describe"]:
+        lines += ["## Scènes à décrire", "", *[f"- {item['text']}" for item in book["progress"]["to_describe"]], ""]
     for kind, name in _KINDS:
         entries = [e for e in book["entries"] if e["kind"] == kind]
         if entries:
@@ -96,7 +100,7 @@ def _document(book: dict) -> str:
         where = " · ".join(filter(None, [f"Acte {scene['act']}" if scene["act"] else "", scene["sequence"] or ""]))
         lines += [text + "\n" for text in (where, scene["summary"]) if text]
         facts = (("Lieu", scene["place"]), ("Qui est là", ", ".join(scene["who"])), ("Ce que chacun veut", scene["wants"]),
-                 ("Ce qui change", scene["changes"]), ("Notes", scene["notes"]))
+                 ("Ce qui change", scene["changes"]), *((label, scene[name]) for name, label in DETAILS.items()), ("Notes", scene["notes"]))
         lines += [f"- {name} : {value}" for name, value in facts if value]
         if scene["choices"]:
             lines += ["", "Choix :", ""]

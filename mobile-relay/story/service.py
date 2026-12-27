@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
 from story import contract
+from story.details import DETAILS
 from story.export import SUPPORTS, export
 from story.gateway import AgentUnreachable
 from story.progress import progress_of
@@ -15,7 +16,7 @@ from story.text import normalise
 
 logger = logging.getLogger("story")
 MAX_TEXT = 20_000
-_SCENE_TEXTS = ("summary", "place", "wants", "changes", "sequence", "notes")
+_SCENE_TEXTS = ("summary", "place", "wants", "changes", "sequence", "notes", *DETAILS)
 _EMPTY_SCENE = {**dict.fromkeys(_SCENE_TEXTS, ""), "who": [], "act": None, "choices": []}
 _STORY_FIELDS = {"title", "pitch", "state", "format", "target"}
 
@@ -214,6 +215,7 @@ class StoryService:
         said = [t["text"] for t in self.store.rows("turn", story_id=story_id, author="person")]
         said += [d["raw_text"] for d in self.store.rows("idea_drop", story_id=story_id)]
         notes, moved = contract.split_notes(answer.notes, said)
+        details = [d for d in answer.details if d.field in DETAILS and d.content.strip()]
         advice = answer.format_advice
         advised = contract.advised_format(advice.format) if advice else None
         with self.store.change(story_id) as change:
@@ -221,6 +223,7 @@ class StoryService:
             noted = [change.insert("entry", {
                 "story_id": story_id, "kind": note.kind, "title": note.title or "", "content": note.content,
                 "certainty": note.certainty, "origin": "person", "quote": note.quote})["id"] for note in notes]
+            described, added = self._describe(change, story_id, details, answer.proposals, said)
             reply = change.insert("turn", {
                 "story_id": story_id, "author": "agent", "text": answer.reply, "status": "answered",
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
@@ -228,15 +231,42 @@ class StoryService:
                 "advice": json.dumps({"format": advised, "why": advice.why, "second": contract.advised_format(advice.second),
                                       "why_second": advice.why_second,
                                       "size": advice.size, "size_second": advice.size_second}, ensure_ascii=False) if advised else None,
-                "noted_group": change.group if notes else None, "noted": json.dumps(noted)}, logged=False)
+                "noted_group": change.group if notes or described else None,
+                "noted": json.dumps([*noted, *described], ensure_ascii=False)}, logged=False)
             for position, proposal in enumerate([*answer.proposals, *moved]):
                 change.insert("proposal", {
                     "story_id": story_id, "turn_id": reply["id"], "kind": proposal.kind, "title": proposal.title or "",
                     "content": proposal.content, "scene": proposal.scene.model_dump_json() if proposal.scene else None,
                     "replaces": proposal.replaces, "after": proposal.after, "position": position}, logged=False)
+            for position, values in enumerate(added, len(answer.proposals) + len(moved)):
+                change.insert("proposal", {"story_id": story_id, "turn_id": reply["id"], "kind": "scene",
+                                           "position": position, **values}, logged=False)
             if answer.core_ready and not change.get("story", story_id)["core_ready"]:
                 change.update("story", story_id, {"core_ready": 1}, logged=False)
-        logger.info("event=story_turn outcome=ok notes=%d moved=%d proposals=%d", len(notes), len(moved), len(answer.proposals))
+        logger.info("event=story_turn outcome=ok notes=%d moved=%d proposals=%d described=%d added=%d",
+                    len(notes), len(moved), len(answer.proposals), len(described), len(added))
+
+    @staticmethod
+    def _describe(change: Change, story_id: str, details: list, proposals: list, said: list[str]) -> tuple[list[dict], list[dict]]:
+        """Writes what the person said of the scenes; what the agent adds becomes one proposal per scene."""
+        nodes, told, added = _live(change, "plan_node", story_id, "archived = 0"), {}, {}
+        for detail in details:
+            node = _find(nodes, "title", detail.scene)
+            if node is not None:
+                group = told if contract.was_said(detail.quote, said) else added
+                group.setdefault(node["id"], (node, {}))[1][detail.field] = detail.content.strip()
+                continue
+            for proposal in proposals:  # a scene of the same answer: its description goes with it
+                if proposal.scene and normalise(proposal.scene.title) == normalise(detail.scene):
+                    setattr(proposal.scene, detail.field, detail.content.strip())
+        described = []
+        for node, values in told.values():
+            change.update("plan_node", node["id"], {"fields": json.dumps({**json.loads(node["fields"]), **values}, ensure_ascii=False)})
+            described += [{"scene": node["title"], "field": name, "content": text} for name, text in values.items()]
+        return described, [{
+            "content": "\n".join(f"{DETAILS[name]} : {values[name]}" for name in DETAILS if name in values), "replaces": node["title"],
+            "scene": json.dumps({"title": node["title"], "details_only": True, "scene_id": node["id"], **values}, ensure_ascii=False),
+        } for node, values in added.values()]
 
     def _fail(self, story_id: str, turn_id: str, code: str, detail: str = "") -> None:
         logger.warning("event=story_turn outcome=%s detail=%s", code, detail)
@@ -275,12 +305,23 @@ class StoryService:
     @staticmethod
     def _accept_scene(change: Change, story_id: str, proposal: dict, edits: dict) -> None:
         scene = json.loads(proposal["scene"])
+        if scene.get("details_only"):
+            if not set(edits) <= set(DETAILS):
+                raise Invalid("only the description can be changed")
+            node = change.get("plan_node", scene["scene_id"])
+            values = {**{name: scene[name] for name in DETAILS if name in scene}, **edits}
+            fields = _scene_values({"title": node["title"], **values}, json.loads(node["fields"]))[1]
+            change.update("plan_node", node["id"], {"fields": json.dumps(fields, ensure_ascii=False)})
+            return
         proposed = {"title": scene.pop("title"), "summary": proposal["content"],
                     **{k: v for k, v in scene.items() if v is not None}}
-        title, fields = _scene_values({**proposed, **edits}, _EMPTY_SCENE)
         scenes = _live(change, "plan_node", story_id, "archived = 0")
-        values = {"title": title, "fields": json.dumps(fields, ensure_ascii=False), "origin": "agent_accepted"}
         old = _find(scenes, "title", proposal["replaces"])
+        if old:  # what the new version does not speak of is kept
+            before = json.loads(old["fields"])
+            proposed |= {k: before[k] for k in ("notes", *DETAILS) if before.get(k) and not proposed.get(k)}
+        title, fields = _scene_values({**proposed, **edits}, _EMPTY_SCENE)
+        values = {"title": title, "fields": json.dumps(fields, ensure_ascii=False), "origin": "agent_accepted"}
         if old:
             change.update("plan_node", old["id"], values)
             _relink(change, story_id, old["title"], title)
@@ -446,6 +487,10 @@ def _scene_view(node: dict) -> dict:
 
 
 def _turn_view(turn: dict) -> dict:
+    """`noted` holds the ids of the elements noted, and what was written in the scenes."""
+    noted = json.loads(turn["noted"])
     return {**{k: turn[k] for k in ("id", "author", "text", "status", "error_code", "question", "noted_group", "created_at")},
-            "leads": json.loads(turn["leads"]), "noted": json.loads(turn["noted"]), "warnings": json.loads(turn["warnings"]),
+            "leads": json.loads(turn["leads"]), "noted": [item for item in noted if isinstance(item, str)],
+            "noted_details": [f"« {item['scene']} » · {DETAILS[item['field']]} : {item['content']}" for item in noted if isinstance(item, dict)],
+            "warnings": json.loads(turn["warnings"]),
             "advice": json.loads(turn["advice"]) if turn["advice"] else None}
