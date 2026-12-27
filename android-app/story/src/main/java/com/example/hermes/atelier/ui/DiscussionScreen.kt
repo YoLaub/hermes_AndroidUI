@@ -25,8 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.hermes.atelier.AtelierViewModel
+import com.example.hermes.atelier.Detail
 import com.example.hermes.atelier.FORMATS
 import com.example.hermes.atelier.Screen
 import com.example.hermes.atelier.Step
@@ -44,6 +47,7 @@ import com.example.hermes.atelier.Tab
 import com.example.hermes.atelier.data.Advice
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Proposal
+import com.example.hermes.atelier.data.Scene
 import com.example.hermes.atelier.firstSize
 import com.example.hermes.atelier.formatName
 
@@ -92,6 +96,7 @@ fun ColumnScope.Discussion(vm: AtelierViewModel, book: Notebook) {
                     .verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Noté dans le carnet", style = Type.SmallStrong, color = palette.onInverse)
                     step.entries.forEach { Text(it.content + if (it.certainty == "maybe") " (à confirmer)" else "", style = Type.Body, color = palette.onInverse) }
+                    step.turn.notedDetails.forEach { Text(it, style = Type.Body, color = palette.onInverse) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     step.turn.notedGroup?.let { Tap("Annuler", { vm.undoNote(step.turn.id, it) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy) }
@@ -150,7 +155,7 @@ private fun Warning(text: String) = Column(Modifier.fillMaxWidth().clip(Shapes.I
 }
 
 private fun kindOf(proposal: Proposal): String = when (proposal.kind) {
-    "scene" -> if (proposal.before == null) "une scène à ajouter" else "remplacer une scène"
+    "scene" -> if (proposal.scene?.detailsOnly == true) "décrire une scène" else if (proposal.before == null) "une scène à ajouter" else "remplacer une scène"
     "character" -> "un personnage"
     "place" -> "un lieu"
     "rule" -> "une règle"
@@ -163,6 +168,7 @@ private fun kindOf(proposal: Proposal): String = when (proposal.kind) {
 private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
     val proposal = step.proposal
     val scene = proposal.scene
+    if (scene?.detailsOnly == true) return ProposeDetails(vm, step, scene)
     var editing by rememberSaveable(proposal.id) { mutableStateOf(false) }
     var title by rememberSaveable(proposal.id) { mutableStateOf(scene?.title.orEmpty()) }
     var text by rememberSaveable(proposal.id) { mutableStateOf(proposal.content) }
@@ -201,6 +207,43 @@ private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
             Tap("Garder", { vm.decide(proposal.id, true) }, Modifier.weight(1f), enabled = !vm.busy)
             Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
             Tap("Jeter", { vm.decide(proposal.id, false) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy)
+        }
+    }
+}
+
+/** What the agent would add to the description of a scene; a box already filled shows what it held. */
+@Composable
+private fun ColumnScope.ProposeDetails(vm: AtelierViewModel, step: Step.Propose, scene: Scene) {
+    val id = step.proposal.id
+    val current = vm.book?.scenes?.firstOrNull { it.title == step.proposal.before?.title }
+    val proposed = Detail.entries.filter { it.of(scene).isNotBlank() }
+    var editing by rememberSaveable(id) { mutableStateOf(false) }
+    val texts = rememberSaveable(id, saver = listSaver({ it.toList() }, { it.toMutableStateList() })) { proposed.map { it.of(scene) }.toMutableStateList() }
+    Middle {
+        Spacer(Modifier.weight(1f, fill = false))
+        ProposalFrame {
+            AgentLine("Proposition ${step.number} sur ${step.total} : ${kindOf(step.proposal)}", strong = true)
+            Text(current?.title ?: scene.title, style = Type.Heading, color = palette.ink)
+            proposed.forEachIndexed { index, detail ->
+                if (editing) LabelledField(texts[index], { texts[index] = it }, detail.label, detail.hint)
+                else Column {
+                    Text(detail.label, style = Type.Small, color = palette.muted)
+                    Text(detail.of(scene), style = Type.Body, color = palette.ink)
+                    current?.let(detail.of)?.takeIf { it.isNotBlank() }?.let { Text("Avant : $it", style = Type.Small, color = palette.muted) }
+                }
+            }
+        }
+    }
+    Bottom {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (editing) {
+                Tap("Garder ma version", { vm.decideDetails(id, proposed.zip(texts).toMap()) }, Modifier.weight(1f), enabled = !vm.busy)
+                Tap("Annuler", { editing = false }, Modifier.weight(1f), Look.Outline)
+            } else {
+                Tap("Garder", { vm.decide(id, true) }, Modifier.weight(1f), enabled = !vm.busy)
+                Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
+                Tap("Jeter", { vm.decide(id, false) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy)
+            }
         }
     }
 }

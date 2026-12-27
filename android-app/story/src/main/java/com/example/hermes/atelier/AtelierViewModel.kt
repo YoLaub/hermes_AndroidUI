@@ -246,6 +246,11 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
         load(id)
     }
 
+    /** The description of a scene, as the person changed it box by box. */
+    fun decideDetails(proposalId: String, details: Map<Detail, String>) = change("Gardé.") { api, id ->
+        api.decide(id, proposalId, true, buildJsonObject { details.forEach { (detail, text) -> put(detail.key, JsonPrimitive(text)) } })
+    }
+
     /** [title] and [text] replace the agent's when the person changed them. */
     fun decide(proposalId: String, accepted: Boolean, title: String? = null, text: String? = null) {
         val proposal = book?.proposals?.firstOrNull { it.id == proposalId } ?: return
@@ -263,9 +268,14 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
     // ── What is left ──
 
     /** The next exchange is about this point. */
-    fun discuss(left: Left) = act { api ->
+    fun discuss(left: Left) = talkAbout("Travaillons ce point : ${left.text}")
+
+    /** The next exchange is about how this scene looks and sounds. */
+    fun describe(title: String) = talkAbout("Décrivons la scène « $title ».")
+
+    private fun talkAbout(message: String) = act {
         val id = book?.story?.id ?: return@act
-        send(id, "Travaillons ce point : ${left.text}")
+        send(id, message)
         val open = stack.indexOfLast { it is Screen.OpenStory }
         if (open >= 0) stack = stack.take(open) + Screen.OpenStory(id)
     }

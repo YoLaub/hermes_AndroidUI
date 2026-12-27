@@ -23,7 +23,7 @@ fun stepOf(book: Notebook, seen: Set<String>, total: Int = book.proposals.size):
     if (last.status == "failed") return Step.Failed(last)
     if (last.author != "agent") return Step.Start
     val noted = book.entries.filter { it.id in last.noted }
-    if (noted.isNotEmpty() && last.id !in seen)
+    if ((noted.isNotEmpty() || last.notedDetails.isNotEmpty()) && last.id !in seen)
         return Step.Noted(last, book.turns.lastOrNull { it.author == "person" }?.text.orEmpty(), noted)
     book.proposals.firstOrNull()?.let { return Step.Propose(it, maxOf(total, book.proposals.size) - book.proposals.size + 1, maxOf(total, book.proposals.size)) }
     if (book.story.format == null && book.story.coreReady && last.advice != null) return Step.ChooseFormat(last)

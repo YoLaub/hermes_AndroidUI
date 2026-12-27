@@ -43,7 +43,8 @@ import com.example.hermes.atelier.firstSize
 import com.example.hermes.atelier.formatName
 import com.example.hermes.atelier.nextSize
 
-private val STAGES = listOf("core", "format", "plan")
+private val STAGES = listOf("core", "format", "plan", "description")
+private const val TO_DESCRIBE_SHOWN = 5
 
 /** Under the tabs of a story: how far it is, and the way to what is left. */
 @Composable
@@ -51,10 +52,10 @@ fun ProgressLine(progress: Progress, onClick: () -> Unit) = Row(
     Modifier.padding(16.dp, 4.dp).fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(Shapes.Item)
         .clickable(onClickLabel = "Voir l'avancement", role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    val here = STAGES.indexOf(progress.stage)
+    val here = if (!progress.complete) STAGES.indexOf(progress.stage) else if (progress.toDescribe.isNotEmpty()) STAGES.lastIndex else STAGES.size
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         STAGES.indices.forEach { index ->
-            Box(Modifier.width(18.dp).height(6.dp).clip(CircleShape).background(if (index < here || progress.complete) palette.accent else if (index == here) palette.muted else palette.line))
+            Box(Modifier.width(18.dp).height(6.dp).clip(CircleShape).background(if (index < here) palette.accent else if (index == here) palette.muted else palette.line))
         }
     }
     Text(progress.line, Modifier.weight(1f), style = Type.SmallStrong, color = palette.ink)
@@ -68,7 +69,8 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
     Header("Avancement", story.title, story, vm::back)
     Middle {
         Text(progress.line, style = Type.Heading, color = palette.ink)
-        if (progress.complete) Text("Tu peux t'arrêter là, ou approfondir ce que tu veux : rien ne se ferme.", style = Type.Body, color = palette.muted)
+        if (progress.complete) Text(if (progress.toDescribe.isEmpty()) "Tu peux t'arrêter là, ou approfondir ce que tu veux : rien ne se ferme."
+            else "Le plan tient. Il reste à dire à quoi les scènes ressemblent, pour pouvoir les fabriquer. Tu peux aussi t'arrêter là.", style = Type.Body, color = palette.muted)
 
         SectionTitle("1. Le cœur")
         progress.core.forEach { point -> Point(point.text, point.known, if (point.known) null else "Pas encore dit") }
@@ -89,6 +91,13 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
             progress.left.forEach { left -> Item(left.text, if (left.kind == "size" || vm.busy) null else ({ open(vm, book, left) })) }
         }
 
+        if (progress.described + progress.toDescribe.size > 0) {
+            SectionTitle("4. La description des scènes")
+            Point("${progress.described} sur ${progress.scenes} ${if (progress.described > 1) "décrites" else "décrite"}", progress.toDescribe.isEmpty(), "Ambiance, décor, tenues, objets, armes, sons")
+            progress.toDescribe.take(TO_DESCRIBE_SHOWN).forEach { left -> Item(left.text, if (vm.busy) null else ({ open(vm, book, left) })) }
+            (progress.toDescribe.size - TO_DESCRIBE_SHOWN).takeIf { it > 0 }?.let { Text(if (it > 1) "Et $it autres scènes." else "Et 1 autre scène.", style = Type.Small, color = palette.muted) }
+        }
+
         if (story.format != null) {
             var size by rememberSaveable(progress.target) { mutableIntStateOf(progress.target ?: maxOf(firstSize(story.format, null), progress.scenes)) }
             SectionTitle(if (progress.target != null) "Changer la taille" else if (story.format == "game") "Viser une taille, si tu veux" else "Choisir une taille")
@@ -98,8 +107,10 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
     }
     if (progress.complete && story.state != "done") Bottom {
         Tap("Exporter", { vm.go(Screen.Export) }, Modifier.fillMaxWidth(), Look.Soft)
-        Tap("Terminer l'histoire", { vm.setState(story.id, "done") { vm.back() } }, Modifier.fillMaxWidth(), enabled = !vm.busy)
-        Tap("Continuer à approfondir", vm::back, Modifier.fillMaxWidth(), Look.Soft)
+        val next = book.scenes.firstOrNull { it.id == progress.toDescribe.firstOrNull()?.sceneId }
+        if (next != null) Tap("Décrire les scènes avec l'agent", { vm.describe(next.title) }, Modifier.fillMaxWidth(), enabled = !vm.busy)
+        Tap("Terminer l'histoire", { vm.setState(story.id, "done") { vm.back() } }, Modifier.fillMaxWidth(), if (next != null) Look.Outline else Look.Main, enabled = !vm.busy)
+        if (next == null) Tap("Continuer à approfondir", vm::back, Modifier.fillMaxWidth(), Look.Soft)
     }
 }
 
@@ -108,7 +119,7 @@ private fun open(vm: AtelierViewModel, book: Notebook, left: Left) {
     val scene = book.scenes.firstOrNull { it.id == left.sceneId }
     when {
         left.kind == "format" -> vm.go(Screen.ChooseFormat)
-        left.kind == "fields" && scene != null -> vm.go(Screen.EditScene(scene))
+        left.kind in listOf("fields", "describe") && scene != null -> vm.go(Screen.EditScene(scene))
         left.kind == "path" -> vm.go(Screen.MissingScene(left))
         else -> vm.discuss(left)
     }

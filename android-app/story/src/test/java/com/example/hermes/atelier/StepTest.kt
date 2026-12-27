@@ -37,6 +37,12 @@ class StepTest {
         assertEquals(Step.Ask(answer), stepOf(book(turns, listOf(entry)), setOf("t2")))
     }
 
+    @Test fun `what was written in the scenes is shown like a note`() {
+        val told = answer.copy(noted = emptyList(), notedDetails = listOf("« Le quai » · Armes : Aucune."))
+        assertEquals(Step.Noted(told, "oui", emptyList()), stepOf(book(listOf(said, told)), emptySet()))
+        assertEquals(Step.Ask(told), stepOf(book(listOf(said, told)), setOf("t2")))
+    }
+
     @Test fun `an undone note is not shown again`() =
         assertEquals(Step.Ask(answer), stepOf(book(listOf(said, answer)), emptySet()))
 
