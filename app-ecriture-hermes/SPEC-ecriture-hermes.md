@@ -161,6 +161,27 @@ opened new paths. The relay now counts what is left (`story/progress.py`); the a
   unless the person asks. When the plan is complete it says so.
 - Paths to a missing scene can be led to an existing one in one gesture. A renamed scene keeps the paths that lead to it.
 
+### 3.10 Describing the scenes (Decided 2026-12-27)
+
+A complete plan said what happens, not what is seen: whoever built the game had to invent the light, the clothes, the
+tools and the weapons. The method even forbade such questions. Each scene now has a description, beside its fields:
+
+| Box | Holds | Needed for |
+|---|---|---|
+| Ambiance (`mood`) | light, colours, weather | every form |
+| Décor (`setting`) | size, materials, what is seen there | every form |
+| Ce que fait le joueur (`play`) | aim, threats | game |
+| Tenues (`outfits`), Objets et outils (`props`), Armes (`weapons`), Sons (`sounds`) | who wears, uses, carries, hears what | film, series, game |
+
+- **When:** after the plan is complete, or as soon as the person asks for one scene (« La décrire avec l'agent »).
+- **How:** one question per scene, with three stagings as leads. What the person says is written in the scene at once and
+  can be undone; what the agent adds is one proposal per scene, kept, changed box by box, or thrown away. Scenes that share
+  a place and people can be filled together. "No weapon" is an answer.
+- **Not endless:** described scenes are counted (« Plan complet · 3 scènes sur 44 décrites »). The plan stays complete
+  without them: the person can stop or export at any time. When all are described: « Prêt à développer ».
+- A scene revised by the agent keeps its description and the person's notes unless the new version replaces them.
+- The description is in every export except Twine.
+
 ## 4. Technical choices (Proposal)
 
 | Area | Choice | Why |

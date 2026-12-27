@@ -50,6 +50,15 @@ data class Scene(
     val sequence: String? = null,
     val notes: String = "",
     val origin: String = "person",
+    val mood: String = "",
+    val setting: String = "",
+    val play: String = "",
+    val outfits: String = "",
+    val props: String = "",
+    val weapons: String = "",
+    val sounds: String = "",
+    /** In a proposal: only the description is proposed, the rest of the scene stays. */
+    @SerialName("details_only") val detailsOnly: Boolean = false,
 )
 
 /** What a proposal would replace: a scene has a summary, an element has a content. */
@@ -91,6 +100,8 @@ data class Turn(
     val advice: Advice? = null,
     /** Ids of the elements noted from the person's words, and the change that undoes them together. */
     val noted: List<String> = emptyList(),
+    /** What was written in the scenes from the person's words, ready to show. */
+    @SerialName("noted_details") val notedDetails: List<String> = emptyList(),
     @SerialName("noted_group") val notedGroup: String? = null,
     @SerialName("created_at") val createdAt: String = "",
 )
@@ -114,6 +125,9 @@ data class Progress(
     val paths: Int = 0,
     @SerialName("paths_closed") val pathsClosed: Int = 0,
     val left: List<Left> = emptyList(),
+    /** Scenes whose description is whole, and the others. */
+    val described: Int = 0,
+    @SerialName("to_describe") val toDescribe: List<Left> = emptyList(),
 )
 
 @Serializable

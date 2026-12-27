@@ -52,6 +52,24 @@ class StoryApiTest {
         assertTrue(api(200, recorded("stories.json")).stories().first().progressLine!!.startsWith("Le plan"))
     }
 
+    @Test fun `the description of a scene is read, proposed and sent back`() = runTest {
+        val api = api(200, recorded("described.json"))
+        val book = api.notebook("s1")
+        val scene = book.scenes.first { it.title == "Le bouquet" }
+        assertEquals("Inès est pieds nus.", scene.outfits)
+        assertEquals(3, book.turns.last().notedDetails.size)
+        assertTrue(book.turns.last().notedDetails.first().startsWith("« Le bouquet » · Ambiance : "))
+        val proposed = book.proposals.single().scene!!
+        assertTrue(proposed.detailsOnly)
+        assertEquals(listOf(Detail.Props, Detail.Weapons, Detail.Sounds), Detail.entries.filter { it.of(proposed).isNotBlank() })
+        assertEquals(0, book.progress!!.described)
+        assertEquals("describe", book.progress!!.toDescribe.first().kind)
+        val fields = StoryApi.sceneFields(Detail.Mood.into(scene, "Froid"))
+        assertEquals("\"Froid\"", fields["mood"].toString())
+        assertEquals("\"Inès est pieds nus.\"", fields["outfits"].toString())
+        assertTrue(fields.keys.containsAll(Detail.entries.map { it.key }))
+    }
+
     @Test fun `a notebook kept from before the progress is still read`() = runTest {
         assertNull(api(200, """{"story":{"id":"s","title":"A"}}""").notebook("s").progress)
     }

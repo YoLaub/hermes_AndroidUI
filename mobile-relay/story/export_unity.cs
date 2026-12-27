@@ -59,6 +59,14 @@ namespace Atelier
         public int act;
         public string sequence;
         public string notes;
+        // La description ; vide si la scène n'est pas encore décrite.
+        public string mood;      // ambiance
+        public string setting;   // décor
+        public string play;      // ce que fait le joueur
+        public string outfits;   // tenues
+        public string props;     // objets et outils
+        public string weapons;   // armes
+        public string sounds;    // sons
         public bool isEnding;
         public List<Choice> choices = new List<Choice>();
     }

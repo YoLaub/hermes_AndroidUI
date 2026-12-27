@@ -44,7 +44,7 @@ def test_a_film_is_complete_at_the_size_chosen_with_every_scene_filled():
     assert found["line"] == "Le plan · reste 1 point"
     assert found["left"] == [{"kind": "fields", "text": "« B » : il manque le lieu et qui est là.", "scene_id": "B", "to": None}]
     found = of("film", [scene("A"), scene("B"), scene("C")], target=2)
-    assert (found["line"], found["left"], found["complete"]) == ("Ton plan est complet", [], True)
+    assert (found["line"], found["left"], found["complete"]) == ("Plan complet · 0 scène sur 3 décrite", [], True)
 
 
 def test_without_a_size_a_novel_has_no_end_and_says_so():
@@ -150,7 +150,9 @@ def test_the_agent_gets_what_is_left_and_not_the_choices_of_the_person(service, 
     service.update_story(story, {"format": "novel"})
     add(service, story, "A")
     service.say(story, "suite", None)
-    assert asked[-1]["avancement"] == {"taille_visee": None, "scenes": 1, "complet": False, "reste_total": 0, "reste": []}
+    told = asked[-1]["avancement"]
+    assert told.pop("description") == {"decrites": 0, "scenes": 1, "reste": [{"scene": "A", "manque": ["mood", "setting"]}]}
+    assert told == {"taille_visee": None, "scenes": 1, "complet": False, "reste_total": 0, "reste": []}
     service.update_story(story, {"format": "game"})
     add(service, story, "A", *[f"S{n}" for n in range(12)])
     service.say(story, "suite", None)

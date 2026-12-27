@@ -1,5 +1,6 @@
 package com.example.hermes.atelier.data
 
+import com.example.hermes.atelier.Detail
 import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -146,6 +147,7 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
             put("act", scene.act?.let(::JsonPrimitive) ?: JsonNull)
             put("sequence", JsonPrimitive(scene.sequence.orEmpty()))
             put("notes", JsonPrimitive(scene.notes))
+            Detail.entries.forEach { put(it.key, JsonPrimitive(it.of(scene))) }
         }
     }
 }

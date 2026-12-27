@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,7 +26,9 @@ import com.example.hermes.atelier.Screen
 import com.example.hermes.atelier.data.Entry
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Scene
+import com.example.hermes.atelier.data.StoryApi
 import com.example.hermes.atelier.dayOf
+import com.example.hermes.atelier.detailsFor
 
 private val SECTIONS = listOf("core" to "Le cœur", "character" to "Personnages", "place" to "Lieux", "rule" to "Règles", "decision" to "Décisions", "gap" to "À trouver")
 private val CORE = mapOf("envie" to "Qui veut quoi", "obstacle" to "Ce qui l'empêche", "bascule" to "Ce qui change", "fin" to "La fin")
@@ -112,6 +115,8 @@ fun ColumnScope.PlanTab(vm: AtelierViewModel, book: Notebook) {
     }
 }
 
+private val SceneDetails = Saver<Scene, String>({ StoryApi.json.encodeToString(Scene.serializer(), it) }, { StoryApi.json.decodeFromString(Scene.serializer(), it) })
+
 @Composable
 fun ColumnScope.SceneScreen(vm: AtelierViewModel, screen: Screen.EditScene) {
     val scene = screen.scene
@@ -124,8 +129,10 @@ fun ColumnScope.SceneScreen(vm: AtelierViewModel, screen: Screen.EditScene) {
     var notes by rememberSaveable { mutableStateOf(scene.notes) }
     var act by rememberSaveable { mutableStateOf(scene.act) }
     var sequence by rememberSaveable { mutableStateOf(scene.sequence.orEmpty()) }
-    val edited = scene.copy(title = title, summary = summary, place = place, who = who.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    var described by rememberSaveable(stateSaver = SceneDetails) { mutableStateOf(scene) }
+    val edited = described.copy(title = title, summary = summary, place = place, who = who.split(",").map { it.trim() }.filter { it.isNotEmpty() },
         wants = wants, changes = changes, notes = notes, act = act, sequence = sequence.ifBlank { null })
+    val unchanged = edited == scene.copy(sequence = scene.sequence?.ifBlank { null })  // the relay sends "" for none
     Header(scene.title.ifBlank { "Nouvelle scène" }, onBack = vm::back)
     Middle {
         LabelledField(title, { title = it }, "Titre")
@@ -141,10 +148,15 @@ fun ColumnScope.SceneScreen(vm: AtelierViewModel, screen: Screen.EditScene) {
             }
             LabelledField(sequence, { sequence = it }, "Séquence")
         }
+        SectionTitle("À quoi elle ressemble")
+        if (scene.id.isNotEmpty()) Tap("La décrire avec l'agent", { vm.describe(scene.title) }, Modifier.fillMaxWidth(), Look.Soft, enabled = !vm.busy && unchanged)
+        detailsFor(vm.book?.story?.format).forEach { detail ->
+            LabelledField(detail.of(described), { described = detail.into(described, it) }, detail.label, detail.hint)
+        }
         LabelledField(notes, { notes = it }, "Notes")
     }
     Bottom {
-        Tap("Enregistrer", { vm.saveScene(edited) }, Modifier.fillMaxWidth(), enabled = !vm.busy && title.isNotBlank() && edited != scene)
+        Tap("Enregistrer", { vm.saveScene(edited) }, Modifier.fillMaxWidth(), enabled = !vm.busy && title.isNotBlank() && !unchanged)
         if (scene.id.isNotEmpty()) Tap("Retirer du plan", { vm.removeScene(scene.id) }, Modifier.fillMaxWidth(), Look.Outline, enabled = !vm.busy)
     }
 }

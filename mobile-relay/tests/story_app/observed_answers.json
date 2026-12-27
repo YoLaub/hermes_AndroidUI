@@ -1,5 +1,5 @@
 {
- "source": "ecrivain profile, gpt-6.1-terra, atelier-histoire 0.2, invented stories, 2026-12-24; notes whose quote was not found had already been appended to proposals",
+ "source": "ecrivain profile, gpt-6.1-terra, atelier-histoire 0.2, invented stories, 2026-12-24; notes whose quote was not found had already been appended to proposals; phare and mariage: atelier-histoire 0.3, 2026-12-27, as received",
  "answers": [
   {
    "story": "train",
@@ -1222,6 +1222,126 @@
     "format_advice": null
    },
    "person": "Ben elle veut le prévenir, hein, c'est juste que le deuxième dimanche il dit un truc genre « je sais que t'as pas envie de me parler, c'est pas grave ». Là elle peut plus juste dire « vous vous êtes trompé », parce que... ça voudrait dire que sa fille a rien entendu du tout."
+  },
+  {
+   "story": "phare",
+   "stage": "plan",
+   "person": "C'est la tempête, on voit que par éclairs. Alice a un vieux ciré jaune de son père et une clé à molette",
+   "answer": {
+    "reply": "Le ciré de son père donne au geste d’Alice une histoire sans avoir besoin de l’expliquer. Pour la cave, voici trois directions à prendre, tordre ou jeter.",
+    "question": "Dans la cave inondée, comment Alice peut-elle approcher le générateur sans laisser le rôdeur repartir avec le cuivre ?",
+    "leads": [
+     "À la lueur d’une lampe torche, elle lui tend une pince ; l’eau clapote pendant qu’ils travaillent ensemble.",
+     "Un éclair révèle une caisse de cuivre ; Alice la pousse hors de sa portée, sous le grondement du tonnerre.",
+     "Le voyant du générateur éclaire le rôdeur ; Alice lui propose sa clé à molette contre son aide, tandis qu’un relais claque."
+    ],
+    "notes": [],
+    "proposals": [],
+    "details": [
+     {
+      "scene": "La salle de la lampe",
+      "field": "mood",
+      "content": "Tempête ; seuls les éclairs permettent de voir.",
+      "quote": "C'est la tempête, on voit que par éclairs."
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "setting",
+      "content": "Au haut du phare, autour de la lampe et de son automate.",
+      "quote": ""
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "play",
+      "content": "Le joueur rallume la lampe à la main malgré les coupures de l’automate.",
+      "quote": ""
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "outfits",
+      "content": "Alice porte le vieux ciré jaune de son père.",
+      "quote": "Alice a un vieux ciré jaune de son père"
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "props",
+      "content": "Alice a une clé à molette et intervient sur la lampe.",
+      "quote": "une clé à molette"
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "weapons",
+      "content": "Aucune arme.",
+      "quote": ""
+     },
+     {
+      "scene": "La salle de la lampe",
+      "field": "sounds",
+      "content": "Le vent et le tonnerre couvrent le bruit de l’automate.",
+      "quote": ""
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   }
+  },
+  {
+   "story": "mariage",
+   "stage": "plan",
+   "person": "C'est la nuit, juste la lumière du frigo à fleurs, et elle est pieds nus dans l'eau par terre",
+   "answer": {
+    "reply": "La lumière du frigo et l’eau sous les pieds rendent le choix d’Inès très concret. Revenons à « La boutique » : la cliente est là quand Inès glisse une fleur fanée dans son bouquet.",
+    "question": "Que voit la cliente de ce geste, et qu’entend-elle ?",
+    "leads": [
+     "Sous un néon blanc, elle voit la fleur dépasser ; les ciseaux claquent.",
+     "Dans la lumière du matin, Inès cache la fleur derrière un ruban ; la clochette sonne.",
+     "À contre-jour, la cliente ne voit que les mains d’Inès ; l’eau coule dans l’évier."
+    ],
+    "notes": [],
+    "proposals": [],
+    "details": [
+     {
+      "scene": "Le bouquet",
+      "field": "mood",
+      "content": "La nuit, seule la lumière du frigo à fleurs éclaire la scène.",
+      "quote": "C'est la nuit, juste la lumière du frigo à fleurs"
+     },
+     {
+      "scene": "Le bouquet",
+      "field": "setting",
+      "content": "Dans la boutique, de l’eau couvre une partie du sol.",
+      "quote": "elle est pieds nus dans l'eau par terre"
+     },
+     {
+      "scene": "Le bouquet",
+      "field": "outfits",
+      "content": "Inès est pieds nus.",
+      "quote": "elle est pieds nus dans l'eau par terre"
+     },
+     {
+      "scene": "Le bouquet",
+      "field": "props",
+      "content": "Inès fait et défait le bouquet, puis y laisse la fleur fanée.",
+      "quote": ""
+     },
+     {
+      "scene": "Le bouquet",
+      "field": "weapons",
+      "content": "Aucune arme.",
+      "quote": ""
+     },
+     {
+      "scene": "Le bouquet",
+      "field": "sounds",
+      "content": "Le ronronnement du frigo accompagne les gestes d’Inès.",
+      "quote": ""
+     }
+    ],
+    "warnings": [],
+    "core_ready": true,
+    "format_advice": null
+   }
   }
  ]
 }

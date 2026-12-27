@@ -41,6 +41,11 @@ class WordsTest {
         assertEquals(300, nextSize(300, 1))
     }
 
+    @Test fun `only a game says what the player does`() {
+        assertEquals(Detail.entries.toList(), detailsFor("game"))
+        assertEquals(Detail.entries - Detail.Play, detailsFor("film"))
+    }
+
     @Test fun `only a game asks for a game tool`() {
         assertEquals(listOf("unity", "godot", "web", "twine", "document"), supportsFor("game").map { it.first })
         assertEquals(listOf("document", "web"), supportsFor("film").map { it.first })

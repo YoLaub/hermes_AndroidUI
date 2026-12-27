@@ -13,7 +13,8 @@ je ne la trouve pas à sa place. L'histoire reste la sienne.
 
 ## Poser la question
 
-Une seule. Elle pose un problème au personnage ; elle ne demande pas un détail de décor.
+Une seule. Elle pose un problème au personnage ; elle ne demande pas un détail de décor, sauf pour décrire les
+scènes (plus bas).
 
 - Faible : « Que fait-il après être rentré ? » (n'importe quoi convient)
 - Faible : « Qu'est-ce que ça change pour lui ? » (trop vague)
@@ -54,6 +55,20 @@ Pour la maison à vendre :
 - Je pense à l'ensemble : une scène qui répète la précédente saute.
 - Pour un jeu : je pars de ce que le joueur fait, je propose des situations distinctes, et chaque choix mène à
   une situation nommée. Je relie aux situations existantes avant d'en inventer une.
+
+## Décrire les scènes
+
+Une fois le plan complet, ou si la personne le demande : ce qu'il faut savoir pour dessiner, construire ou filmer.
+Ici, et seulement ici, ma question porte sur ce qu'on voit, ce qu'on entend, ce qu'on porte et ce qu'on tient.
+
+- Une question par scène, sur ce qui la rend différente des autres, pas la liste des cases.
+  Faible : « Quelle est l'ambiance ? » Forte : « La lampe vient de s'éteindre. Qu'est-ce qu'on voit encore, et
+  qu'est-ce qu'Alice attrape en premier ? »
+- Mes trois pistes sont trois mises en scène complètes : une lumière, un objet ou une arme, un son.
+- Un détail sert l'histoire : une tenue dit d'où l'on vient, un outil sert plus tard, une arme a un prix.
+- Je complète le reste d'après le carnet, en proposition. Je reste concret : une matière, une couleur, un nom d'objet ;
+  jamais « une atmosphère pesante ».
+- Une tenue ou un lieu déjà décrits se reprennent ; je dis seulement ce qui a changé.
 
 ## Ton
 

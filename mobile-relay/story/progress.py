@@ -2,6 +2,7 @@
 
 Everything is counted from the notebook: the agent is told what is left, it never decides that the plan is complete.
 """
+from story.details import WORDS, missing_in
 from story.text import normalise
 
 CORE = (("envie", "Qui veut quoi"), ("obstacle", "Ce qui l'empêche"),
@@ -23,6 +24,8 @@ def progress_of(story: dict, entries: list, scenes: list) -> dict:
     core = [{"name": name, "text": text, "known": name in known} for name, text in CORE]
     stage = "plan" if story["format"] else "format" if story["core_ready"] else "core"
     links = _links(scenes) if story["format"] == "game" else []
+    to_describe = _to_describe(story["format"], scenes) if story["format"] else []
+    described = len(scenes) - len(to_describe) if story["format"] else 0
     if stage == "core":
         left = [_item("core", f"{point['text']}.") for point in core if not point["known"]]
         line = f"Le cœur · {_count(len(core) - len(left), 'point')} sur {len(core)}"
@@ -30,10 +33,27 @@ def progress_of(story: dict, entries: list, scenes: list) -> dict:
         left, line = [_item("format", "Choisir la forme de l'histoire.")], "La forme · à choisir"
     else:
         left = _left(story, scenes, links)
-        line = _line(story, scenes, links, left)
+        line = _line(story, scenes, links, left) if left else _described_line(story["format"], described, len(scenes))
     return {"stage": stage, "complete": stage == "plan" and not left, "line": line, "core": core, "scenes": len(scenes),
             "target": story["target"], "paths": len(links), "paths_closed": sum(end is not None for _, _, end in links),
-            "reachable": len(_reached(links, {0})) if story["format"] == "game" and scenes else None, "left": left}
+            "reachable": len(_reached(links, {0})) if story["format"] == "game" and scenes else None, "left": left,
+            "described": described, "to_describe": to_describe}
+
+
+def _sentence(names: list[str]) -> str:
+    return " et ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def _to_describe(format: str, scenes: list) -> list[dict]:
+    missing = [(scene, missing_in(scene, format)) for scene in scenes]
+    return [_item("describe", f"« {scene['title']} » : il manque {_sentence([WORDS[name] for name in names])}.", scene.get("id"))
+            for scene, names in missing if names]
+
+
+def _described_line(format: str, described: int, total: int) -> str:
+    if described == total:
+        return "Prêt à écrire" if format in ("short_story", "novel") else "Prêt à développer"
+    return f"Plan complet · {_count(described, 'scène')} sur {total} décrite{'s' if described > 1 else ''}"
 
 
 def _links(scenes: list) -> list[tuple]:
@@ -54,8 +74,7 @@ def _left(story: dict, scenes: list, links: list) -> list[dict]:
     for scene in scenes:
         missing = [name for field, name in _FIELDS if not _filled(scene.get(field))]
         if missing:
-            text = " et ".join(filter(None, [", ".join(missing[:-1]), missing[-1]]))
-            left.append(_item("fields", f"« {scene['title']} » : il manque {text}.", scene.get("id")))
+            left.append(_item("fields", f"« {scene['title']} » : il manque {_sentence(missing)}.", scene.get("id")))
     target = story["target"]
     if target and len(scenes) < target:
         left.append(_item("scenes", f"Encore {_count(target - len(scenes), 'scène')} à trouver."))
@@ -112,8 +131,6 @@ def _orphans(scenes: list, links: list) -> list[dict]:
 
 
 def _line(story: dict, scenes: list, links: list, left: list) -> str:
-    if not left:
-        return "Ton plan est complet"
     if story["target"] and len(scenes) < story["target"]:
         return f"Le plan · {_count(len(scenes), 'scène')} sur {story['target']}"
     closed = sum(end is not None for _, _, end in links)

@@ -1,0 +1,197 @@
+{
+ "story": {
+  "id": "a6110c8a24754e0ab5599ea037106f5d",
+  "title": "Une fleuriste rate exprès des bouquets",
+  "pitch": "Une fleuriste rate exprès des bouquets",
+  "state": "active",
+  "format": "film",
+  "mark": 0,
+  "target": 2,
+  "created_at": "2026-12-27T00:38:05.406204+00:00",
+  "core_ready": true
+ },
+ "entries": [],
+ "scenes": [
+  {
+   "id": "21b4823127dc4d2d83242093eb1e418a",
+   "title": "La boutique",
+   "origin": "person",
+   "summary": "",
+   "place": "Boutique",
+   "wants": "Choisir",
+   "changes": "Elle garde la fleur",
+   "sequence": "",
+   "notes": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Inès"
+   ],
+   "act": null,
+   "choices": []
+  },
+  {
+   "id": "2ca4bd0758f941dea23147d9d0effd0c",
+   "title": "Le bouquet",
+   "origin": "person",
+   "summary": "",
+   "place": "Boutique",
+   "wants": "Choisir",
+   "changes": "Elle garde la fleur",
+   "sequence": "",
+   "notes": "",
+   "mood": "La nuit, seule la lumière du frigo à fleurs éclaire la scène.",
+   "setting": "Dans la boutique, de l’eau couvre une partie du sol.",
+   "play": "",
+   "outfits": "Inès est pieds nus.",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Inès"
+   ],
+   "act": null,
+   "choices": []
+  }
+ ],
+ "progress": {
+  "stage": "plan",
+  "complete": true,
+  "line": "Plan complet · 0 scène sur 2 décrite",
+  "core": [
+   {
+    "name": "envie",
+    "text": "Qui veut quoi",
+    "known": false
+   },
+   {
+    "name": "obstacle",
+    "text": "Ce qui l'empêche",
+    "known": false
+   },
+   {
+    "name": "bascule",
+    "text": "Ce qui change",
+    "known": false
+   },
+   {
+    "name": "fin",
+    "text": "La fin",
+    "known": false
+   }
+  ],
+  "scenes": 2,
+  "target": 2,
+  "paths": 0,
+  "paths_closed": 0,
+  "reachable": null,
+  "left": [],
+  "described": 0,
+  "to_describe": [
+   {
+    "kind": "describe",
+    "text": "« La boutique » : il manque l'ambiance, le décor, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "21b4823127dc4d2d83242093eb1e418a",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« Le bouquet » : il manque les objets et outils, les armes et les sons.",
+    "scene_id": "2ca4bd0758f941dea23147d9d0effd0c",
+    "to": null
+   }
+  ]
+ },
+ "proposals": [
+  {
+   "id": "1d282bf2722841f494642d0ac24d0f93",
+   "turn_id": "5075eb1a95fb4132a562a87697cb1b83",
+   "kind": "scene",
+   "title": "",
+   "content": "Objets et outils : Inès fait et défait le bouquet, puis y laisse la fleur fanée.\nArmes : Aucune arme.\nSons : Le ronronnement du frigo accompagne les gestes d’Inès.",
+   "scene": {
+    "title": "Le bouquet",
+    "details_only": true,
+    "scene_id": "2ca4bd0758f941dea23147d9d0effd0c",
+    "props": "Inès fait et défait le bouquet, puis y laisse la fleur fanée.",
+    "weapons": "Aucune arme.",
+    "sounds": "Le ronronnement du frigo accompagne les gestes d’Inès."
+   },
+   "before": {
+    "id": "2ca4bd0758f941dea23147d9d0effd0c",
+    "title": "Le bouquet",
+    "origin": "person",
+    "summary": "",
+    "place": "Boutique",
+    "wants": "Choisir",
+    "changes": "Elle garde la fleur",
+    "sequence": "",
+    "notes": "",
+    "mood": "La nuit, seule la lumière du frigo à fleurs éclaire la scène.",
+    "setting": "Dans la boutique, de l’eau couvre une partie du sol.",
+    "play": "",
+    "outfits": "Inès est pieds nus.",
+    "props": "",
+    "weapons": "",
+    "sounds": "",
+    "who": [
+     "Inès"
+    ],
+    "act": null,
+    "choices": []
+   }
+  }
+ ],
+ "turns": [
+  {
+   "id": "cf76139791464729ae9e77104d9768d0",
+   "author": "person",
+   "text": "C'est la nuit, juste la lumière du frigo à fleurs, et elle est pieds nus dans l'eau par terre",
+   "status": "answered",
+   "error_code": null,
+   "question": "",
+   "noted_group": null,
+   "created_at": "2026-12-27T00:38:05.408403+00:00",
+   "leads": [],
+   "noted": [],
+   "noted_details": [],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "5075eb1a95fb4132a562a87697cb1b83",
+   "author": "agent",
+   "text": "La lumière du frigo et l’eau sous les pieds rendent le choix d’Inès très concret. Revenons à « La boutique » : la cliente est là quand Inès glisse une fleur fanée dans son bouquet.",
+   "status": "answered",
+   "error_code": null,
+   "question": "Que voit la cliente de ce geste, et qu’entend-elle ?",
+   "noted_group": "8a3b55856ba844ca8c83a561a61751a4",
+   "created_at": "2026-12-27T00:38:05.409310+00:00",
+   "leads": [
+    "Sous un néon blanc, elle voit la fleur dépasser ; les ciseaux claquent.",
+    "Dans la lumière du matin, Inès cache la fleur derrière un ruban ; la clochette sonne.",
+    "À contre-jour, la cliente ne voit que les mains d’Inès ; l’eau coule dans l’évier."
+   ],
+   "noted": [],
+   "noted_details": [
+    "« Le bouquet » · Ambiance : La nuit, seule la lumière du frigo à fleurs éclaire la scène.",
+    "« Le bouquet » · Décor : Dans la boutique, de l’eau couvre une partie du sol.",
+    "« Le bouquet » · Tenues : Inès est pieds nus."
+   ],
+   "warnings": [],
+   "advice": null
+  }
+ ],
+ "ideas": [
+  {
+   "id": "e68bcb9c18044fa195ab457f3c484d6f",
+   "text": "Une fleuriste rate exprès des bouquets",
+   "created_at": "2026-12-27T00:38:05.405584+00:00"
+  }
+ ]
+}

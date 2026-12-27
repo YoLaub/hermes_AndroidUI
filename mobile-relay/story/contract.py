@@ -9,12 +9,14 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from story.details import DETAILS, missing_in
 from story.progress import progress_of
 from story.store import MAX_SCENES, NotFound, StoryStore
 from story.text import normalise
 
 METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
+TO_DESCRIBE_TOLD = 4
 LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
 _FORMAT_IDS = {name: key for key, name in FORMAT_NAMES.items()} | {"serie": "series"}
@@ -40,9 +42,14 @@ avancement dit ce qui manque pour que le plan soit complet ; c'est l'application
 - La taille visée est un plafond. Une fois atteinte, ou pour un jeu sans taille visée, aucune scène de plus, sauf une scène que avancement.reste réclame ou que la personne demande.
 - Pour un jeu, un choix mène à une scène du plan, écrite avec son titre exact, ou à une scène proposée dans la même réponse. N'invente une destination nouvelle que si la taille visée n'est pas atteinte. Pour une scène manquante, propose cette scène sous le titre attendu, et fais mener ses propres choix à des scènes existantes ou à une fin (aucun choix).
 - Quand on n'arrive jamais à une scène, ne la récris pas et n'en invente pas : retouche avec replaces une scène où l'on arrive déjà, en gardant tous ses choix et en ajoutant celui qui mène au titre exact de la scène perdue.
-- Si avancement.complet est vrai : dis-le dans reply, ne propose aucune scène nouvelle, et demande ce que la personne veut approfondir ou si elle s'arrête là.
+- Si avancement.complet est vrai : ne propose aucune scène nouvelle ; décris les scènes de avancement.description.reste, dans l'ordre. Quand reste y est vide aussi : dis-le dans reply, et demande ce que la personne veut approfondir ou si elle s'arrête là.
+Décrire une scène, c'est remplir ses cases : mood (ambiance, lumière, couleurs), setting (décor : taille du lieu, matières, état, deux ou trois choses précises qu'on y voit ; jamais le seul nom du lieu), play (jeu seulement : ce que fait le joueur, ce qui le menace), outfits (tenue et allure de chacun), props (objets et outils, qui s'en sert), weapons (armes, qui les porte), sounds (sons, musique, silence). C'est l'étape qui suit un plan complet ; fais-la aussi avant, dès que la personne demande de décrire une scène, et reste sur cette scène jusqu'à ce qu'elle soit décrite.
+- details remplit ces cases ; jamais une scène à remplacer pour cela. scene = titre exact ; content = le texte entier de la case, court et concret, y compris ce qu'elle disait déjà de juste. quote = les mots exacts de la personne si cela vient d'elle, sinon vide : c'est alors une proposition qu'elle garde ou jette.
+- Tant que la personne n'a rien dit d'une scène, pose ta question dessus sans remplir ses cases. Dès qu'elle a répondu, ou dit qu'elle ne sait pas, remplis TOUTES les cases que « manque » cite pour cette scène, et pose ta question sur la scène suivante.
+- Une case sans objet se remplit aussi : « Aucune arme. » Ce qui vaut ailleurs (tenue habituelle, même lieu) se reprend : remplis d'un coup jusqu'à trois autres scènes de reste qui partagent ce lieu et ces personnes.
+- Quand la personne décrit au passage une scène, à n'importe quelle étape, note-le dans details avec quote.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -65,6 +72,21 @@ class Scene(BaseModel):
     act: Optional[Literal[1, 2, 3]] = None
     sequence: Optional[str] = Field(None, max_length=200)
     choices: list[Choice] = Field(default_factory=list, max_length=12)
+    mood: str = Field("", max_length=4000)
+    setting: str = Field("", max_length=4000)
+    play: str = Field("", max_length=4000)
+    outfits: str = Field("", max_length=4000)
+    props: str = Field("", max_length=4000)
+    weapons: str = Field("", max_length=4000)
+    sounds: str = Field("", max_length=4000)
+
+
+class Detail(BaseModel):
+    """One box of the description of a scene. A field nobody knows is left out later: it must not lose the answer."""
+    scene: str = Field(max_length=4000)
+    field: str = Field(max_length=200)
+    content: str = Field(max_length=4000)
+    quote: str = Field("", max_length=4000)
 
 
 class Note(BaseModel):
@@ -112,6 +134,7 @@ class Answer(BaseModel):
     leads: list[str] = Field(default_factory=list, max_length=6)
     notes: list[Note] = Field(max_length=30)
     proposals: list[Proposal] = Field(max_length=12)
+    details: list[Detail] = Field(default_factory=list, max_length=60)
     warnings: list[str] = Field(default_factory=list, max_length=10)
     core_ready: bool = False
     format_advice: Optional[FormatAdvice] = None
@@ -129,7 +152,8 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
     if story is None:
         raise NotFound("story")
     entries = store.rows("entry", story_id=story_id)
-    scenes = [{"title": n["title"], **json.loads(n["fields"])} for n in store.rows("plan_node", story_id=story_id, archived=0)]
+    scenes = [{"title": n["title"], **{k: v for k, v in json.loads(n["fields"]).items() if v or k not in DETAILS}}
+              for n in store.rows("plan_node", story_id=story_id, archived=0)]
     data = {
         "etape": stage_of(story),
         "carnet": {
@@ -158,7 +182,15 @@ def _progress_told(story: dict, entries: list, scenes: list) -> dict:
     progress = progress_of(story, entries, scenes)
     left = [item["text"] for item in progress["left"] if item["kind"] != "size"]
     return {"taille_visee": story["target"], "scenes": len(scenes), "complet": progress["complete"],
-            "reste_total": len(left), "reste": left[:LEFT_TOLD]}
+            "reste_total": len(left), "reste": left[:LEFT_TOLD],
+            "description": {"decrites": progress["described"], "scenes": len(scenes), "reste": _to_describe_told(story, scenes)}}
+
+
+def _to_describe_told(story: dict, scenes: list) -> list[dict]:
+    if not story["format"]:
+        return []
+    missing = [{"scene": scene["title"], "manque": missing_in(scene, story["format"])} for scene in scenes]
+    return [item for item in missing if item["manque"]][:TO_DESCRIBE_TOLD]
 
 
 def _spoken(turn: dict) -> list[str]:
