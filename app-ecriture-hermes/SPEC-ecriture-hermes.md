@@ -182,6 +182,11 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
 - A scene revised by the agent keeps its description and the person's notes unless the new version replaces them.
 - The description is in every export except Twine.
 
+### 3.11 The production file (Proposal, 2026-12-29)
+
+Common sheets (places, characters, enemies, weapons, rules), boxes that depend on the form, an illustrated book as a new form, and
+neutral image and video prompts assembled from the sheets: see `SPEC-dossier.md`.
+
 ## 4. Technical choices (Proposal)
 
 | Area | Choice | Why |
