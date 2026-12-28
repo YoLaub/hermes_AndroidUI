@@ -18,6 +18,7 @@ METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
 TO_DESCRIBE_TOLD = 4
 MAX_PART = 60_000
+DESCRIPTIONS_TOLD = 8_000  # characters of descriptions, the most useful scenes first: the thread of the story is always whole
 LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
 _FORMAT_IDS = {name: key for key, name in FORMAT_NAMES.items()} | {"serie": "series"}
@@ -48,6 +49,7 @@ Décrire une scène, c'est remplir ses cases : mood (ambiance, lumière, couleur
 - details remplit ces cases ; jamais une scène à remplacer pour cela. scene = titre exact ; content = le texte entier de la case, court et concret, y compris ce qu'elle disait déjà de juste. quote = les mots exacts de la personne si cela vient d'elle, sinon vide : c'est alors une proposition qu'elle garde ou jette.
 - Tant que la personne n'a rien dit d'une scène, pose ta question dessus sans remplir ses cases. Dès qu'elle a répondu, ou dit qu'elle ne sait pas, remplis TOUTES les cases que « manque » cite pour cette scène, et pose ta question sur la scène suivante.
 - Une case sans objet se remplit aussi : « Aucune arme. » Ce qui vaut ailleurs (tenue habituelle, même lieu) se reprend : remplis d'un coup jusqu'à trois autres scènes de reste qui partagent ce lieu et ces personnes.
+- description_non_montree : cette scène est déjà décrite, mais sa description n'est pas dans ce message, faute de place. Ne la redemande pas, ne la récris pas et n'invente pas ce qu'elle contient. Si la personne veut y toucher sans la nommer, demande-lui de quelle scène il s'agit.
 - Quand la personne décrit au passage une scène, à n'importe quelle étape, note-le dans details avec quote.
 Réponds seulement par un objet JSON, sans bloc de code :
 {"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
@@ -153,8 +155,8 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
     if story is None:
         raise NotFound("story")
     entries = store.rows("entry", story_id=story_id)
-    scenes = [{"title": n["title"], **{k: v for k, v in json.loads(n["fields"]).items() if v or k not in DETAILS}}
-              for n in store.rows("plan_node", story_id=story_id, archived=0)]
+    scenes = _scenes(store, story_id)
+    seen = described_to_agent(story, scenes, store.rows("turn", story_id=story_id), message)
     data = {
         "etape": stage_of(story),
         "carnet": {
@@ -164,7 +166,7 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
             "elements": [{"kind": e["kind"], "title": e["title"] or None, "content": e["content"],
                           "certainty": e["certainty"], "origin": e["origin"]}
                          for e in entries],
-            "scenes": scenes,
+            "scenes": [scene if scene["title"] in seen else _thread_of(scene) for scene in scenes],
         },
         "avancement": _progress_told(story, entries, scenes),
         "propositions_en_attente": [{"kind": p["kind"], "content": p["content"]}
@@ -177,6 +179,49 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
             "input": [{"role": "user", "content": [{"type": "input_text", "text": part}
                                                    for part in parts_of(json.dumps(data, ensure_ascii=False))]}]}
     return {**body, "model": model} if model else body
+
+
+def _scenes(store: StoryStore, story_id: str) -> list[dict]:
+    return [{"title": n["title"], **{k: v for k, v in json.loads(n["fields"]).items() if v or k not in DETAILS}}
+            for n in store.rows("plan_node", story_id=story_id, archived=0)]
+
+
+def _thread_of(scene: dict) -> dict:
+    thread = {k: v for k, v in scene.items() if k not in DETAILS}
+    return {**thread, "description_non_montree": True} if len(thread) < len(scene) else thread
+
+
+def titles_shown(store: StoryStore, story_id: str, message: str) -> set[str]:
+    """The scenes whose description the agent has read, for that message."""
+    return described_to_agent(store.get("story", story_id), _scenes(store, story_id), store.rows("turn", story_id=story_id), message)
+
+
+def described_to_agent(story: dict, scenes: list, turns: list, message: str) -> set[str]:
+    """Fixed rules rather than a search: a search leaves things out without anyone knowing.
+
+    First the scenes talked about, then those beside them, in the same place, with the same people, then the nearest.
+    """
+    last = next((turn for turn in reversed(turns) if turn["author"] == "agent"), None)
+    said = f" {normalise(' '.join([message, last['text'], last['question']] if last else [message]))} "
+    named = {n for n, scene in enumerate(scenes) if f" {normalise(scene['title'])} " in said}
+    left = [n for n, scene in enumerate(scenes) if story["format"] and missing_in(scene, story["format"])]
+    about = named | set(left[:1]) or {len(scenes) - 1}
+    places = {normalise(scenes[n].get("place") or "") for n in about if scenes} - {""}
+    people = {normalise(name) for n in about if scenes for name in scenes[n].get("who") or []}
+
+    def rank(n: int) -> tuple:
+        scene, far = scenes[n], min(abs(n - other) for other in about)
+        shared = people & {normalise(name) for name in scene.get("who") or []}
+        return (n not in about, far > 1, normalise(scene.get("place") or "") not in places, not shared, far, n)
+
+    shown, room = set(), DESCRIPTIONS_TOLD
+    for n in sorted(range(len(scenes)), key=rank):
+        size = sum(len(scenes[n].get(name) or "") for name in DETAILS)
+        if n not in about and size > room:
+            break
+        room -= size
+        shown.add(scenes[n]["title"])
+    return shown
 
 
 def parts_of(text: str) -> list[str]:

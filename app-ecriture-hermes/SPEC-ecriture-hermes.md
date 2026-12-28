@@ -191,7 +191,7 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
 | Agent | the existing `ecrivain` profile (decided 2026-12-24), with an empty toolset on the API path only | one writing partner to improve instead of two; its tools stay available in the WebUI |
 | Method | sent by the relay with each request, not left to a skill | `developper-idee` is written for film episodes, and the API path has no skill tool |
 | Conversation | history kept by the relay, sent with each request | with `store: false`, the agent keeps no chain that could mix two stories |
-| Long stories | core, format and current part in full, the rest summarised | a whole novel plan does not fit in every request; size limits `_to decide_` with a long plan, phase 3 |
+| Long stories | the thread of every scene and all the elements, always; descriptions up to 8,000 characters, by fixed rules: scenes talked about, beside them, same place, same people, nearest | a search would leave things out without anyone knowing; the agent is told which descriptions it does not see, and cannot write over them without a proposal. Summaries of finished parts: `_to decide_` when a plan of several hundred scenes exists |
 | Origin check | each noted fact carries the person's exact words; the relay looks for them in the person's messages and turns the fact into a proposal if they are absent | the model alone cannot be trusted to say who had the idea |
 | Dictation | the recogniser of `:tdah` (`VoiceRecognizer.kt`) | already sends text only and says when the phone's service may use the network |
 | Notifications | periodic check by the app | no push service needed; a question may be late, which is acceptable here |
