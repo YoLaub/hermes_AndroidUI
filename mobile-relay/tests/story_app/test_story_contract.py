@@ -127,3 +127,36 @@ def test_an_invention_presented_as_said_becomes_a_proposal():
     notes, moved = contract.split_notes(parsed.notes, SAID)
     assert [n.content for n in notes] == ["Elle reçoit des messages"]
     assert [m.content for m in moved] == ["Alice rappelle son père"]
+
+
+# ── The gateway cuts every part of a message at 65,536 characters (api_server.py, v1.0.4) ─────────────────────────────
+
+GATEWAY_CUTS_AT = 65_536
+
+
+def _as_the_gateway_reads_it(request):
+    """Each part cut, then joined by a line break: `_normalize_multimodal_content`."""
+    return "\n".join(part["text"][:GATEWAY_CUTS_AT] for part in request["input"][0]["content"])
+
+
+def test_a_long_story_reaches_the_agent_whole_with_the_message(tmp_path):
+    store = StoryStore(str(tmp_path / "long.db"))
+    story = store.insert("story", {"title": "Longue", "format": "game", "core_ready": 1})["id"]
+    for n in range(90):
+        store.insert("plan_node", {"story_id": story, "position": n, "title": f"Scène {n}", "fields": json.dumps(
+            {"summary": 'Elle dit : "un", "deux", "trois". ' * 60, "who": ["Alice", "Bob"]}, ensure_ascii=False)})
+    request = contract.build_request(store, story, "Une lueur orange")
+    assert len(request["input"][0]["content"]) > 2
+    data = json.loads(_as_the_gateway_reads_it(request))
+    assert data["message"] == "Une lueur orange"
+    assert [scene["summary"] for scene in data["carnet"]["scenes"]] == ['Elle dit : "un", "deux", "trois". ' * 60] * 90
+
+
+def test_a_text_without_a_good_place_to_cut_is_still_sent_whole():
+    text = json.dumps({"message": "a" * 150_000})
+    parts = contract.parts_of(text)
+    assert "".join(parts) == text and max(map(len, parts)) <= GATEWAY_CUTS_AT
+
+
+def test_a_short_story_is_sent_in_one_part():
+    assert contract.parts_of('{"message": "oui"}') == ['{"message": "oui"}']

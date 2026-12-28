@@ -196,6 +196,9 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
 | Dictation | the recogniser of `:tdah` (`VoiceRecognizer.kt`) | already sends text only and says when the phone's service may use the network |
 | Notifications | periodic check by the app | no push service needed; a question may be late, which is acceptable here |
 
+The gateway (v1.0.4) silently cuts each part of a message at 65,536 characters. The notebook is therefore sent in several
+parts: until 2026-12-28 a long story lost its end, the person's message, and the agent asked the same question for ever.
+
 The origin check proves that the words were said, not that the note reads them correctly. Undo and the visible quote
 cover the rest.
 
