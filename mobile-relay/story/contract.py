@@ -17,6 +17,7 @@ from story.text import normalise
 METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
 TO_DESCRIBE_TOLD = 4
+MAX_PART = 60_000
 LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
 _FORMAT_IDS = {name: key for key, name in FORMAT_NAMES.items()} | {"serie": "series"}
@@ -173,8 +174,24 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
         "message": message,
     }
     body = {"instructions": INSTRUCTIONS, "store": False,
-            "input": [{"role": "user", "content": [{"type": "input_text", "text": json.dumps(data, ensure_ascii=False)}]}]}
+            "input": [{"role": "user", "content": [{"type": "input_text", "text": part}
+                                                   for part in parts_of(json.dumps(data, ensure_ascii=False))]}]}
     return {**body, "model": model} if model else body
+
+
+def parts_of(text: str) -> list[str]:
+    """The gateway silently cuts each part of a message at 65,536 characters, and joins the parts by a line break.
+
+    The end is the person's message: a long story lost it, and the agent asked the same question for ever. The cut is
+    made between two values, where a line break changes nothing in JSON (inside a text, the quotes are escaped).
+    """
+    parts = []
+    while len(text) > MAX_PART:
+        end = text.rfind('", "', 0, MAX_PART - 1) + 3
+        end = end if end > 3 else MAX_PART
+        parts.append(text[:end])
+        text = text[end:]
+    return [*parts, text]
 
 
 def _progress_told(story: dict, entries: list, scenes: list) -> dict:
