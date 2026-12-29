@@ -223,6 +223,105 @@ def test_the_agent_is_told_the_sheets_left_those_of_the_next_scene_first(service
     assert told["autres_noms"] == {"place": ["Le port"], "character": ["La gardienne", "Un rôdeur"]}
 
 
+def finish(service, story, **boxes):
+    """Every scene described, every sheet made: `boxes` changes those of Alice."""
+    for scene in service.notebook(story)["scenes"]:
+        service.save_scene(story, scene["id"], dict.fromkeys(DETAILS, "dit"))
+    long = "un ciré jaune trop grand avec deux boutons perdus"
+    service.save_sheet(story, None, {"kind": "place", "title": "Le phare", "boxes": dict.fromkeys(PLACE, long)})
+    return service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["La gardienne"], "boxes": {**dict.fromkeys(PERSON, long), **boxes}})["id"]
+
+
+def told(asked):
+    return asked[-1]["avancement"]["fiches"]
+
+
+def test_a_vague_box_is_raised_once_when_nothing_else_is_left(service, story, asked, replies):
+    """Someone who must draw her learns nothing from « Une tenue sobre. »"""
+    finish(service, story, outfit="Une tenue sobre.")
+    replies += [{"reply": "Et le notaire ?"}, {"question": "Alice porte quoi, exactement ?"}]
+    service.say(story, "x", None)
+    assert told(asked)["a_preciser"] == {"kind": "character", "name": "Alice", "cases": ["outfit"]}
+    service.say(story, "x", None)  # the agent spoke of something else: it is still to raise
+    assert told(asked)["a_preciser"]["name"] == "Alice"
+    service.say(story, "c'est bien comme ça", None)
+    assert told(asked)["a_preciser"] is None
+    assert service.notebook(story)["progress"]["line"] == "Prêt à développer"  # never reopened
+
+
+def test_raising_a_vague_box_does_not_break_the_undo(service, story, replies):
+    alice = finish(service, story, outfit="Une tenue sobre.")
+    group = service.save_sheet(story, alice, {"boxes": {"face": "Ridée"}})["change_group"]
+    replies.append({"question": "Alice porte quoi ?"})
+    service.say(story, "x", None)
+    service.undo(story, group)
+    assert sheets(service, story)[1]["boxes"]["face"] != "Ridée"
+
+
+def test_vague_boxes_wait_for_the_rest(service, story, asked):
+    service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["La gardienne"], "boxes": dict.fromkeys(PERSON, "vague")})
+    service.say(story, "x", None)
+    assert told(asked)["reste"] and told(asked)["a_preciser"] is None
+
+
+@pytest.fixture
+def circles(service):
+    story = service.file_drop(service.drop("une forêt", "text", None)["id"], None)["story_id"]
+    service.update_story(story, {"format": "film"})
+    for n in range(4):
+        service.save_scene(story, None, {"title": f"S{n}", "place": "Une clairière", "who": [f"P{n}"], **FULL, **dict.fromkeys(DETAILS, "dit")})
+    return story
+
+
+def test_a_name_that_covers_several_places_is_to_be_split(service, circles, asked, replies):
+    replies.append({"places": [{"scene": "s0", "place": "La clairière brûlée"}, {"scene": "S1", "place": "La clairière du cerf"},
+                               {"scene": "S2", "place": "Une clairière"}, {"scene": "Ailleurs", "place": "x"}, {"scene": "S3", "place": " "}]})
+    service.say(circles, "x", None)
+    assert told(asked)["lieu_a_separer"] == {"name": "Une clairière", "scenes": ["S0", "S1", "S2", "S3"]}
+    proposal = service.notebook(circles)["proposals"][0]
+    assert (proposal["kind"], proposal["scene"], proposal["sheet"], proposal["before"]) == ("place", None, None, None)
+    assert proposal["content"] == "Préciser le lieu de ces scènes :\n« S0 » : La clairière brûlée\n« S1 » : La clairière du cerf"
+    with pytest.raises(Invalid):
+        service.decide(circles, proposal["id"], True, {"content": "x"})
+    group = service.decide(circles, proposal["id"], True)["change_group"]
+    assert [s["place"] for s in service.notebook(circles)["scenes"]] == ["La clairière brûlée", "La clairière du cerf", "Une clairière", "Une clairière"]
+    service.undo(circles, group)
+    assert service.notebook(circles)["scenes"][0]["place"] == "Une clairière"
+
+
+def test_a_place_kept_whole_is_not_split_for_ever(service, circles, asked, replies):
+    service.save_sheet(circles, None, {"kind": "place", "title": "Une clairière", "boxes": PLACE})
+    replies.append({"question": "« Une clairière », est-ce partout la même ?"})
+    service.say(circles, "x", None)
+    service.say(circles, "oui", None)
+    assert told(asked)["lieu_a_separer"] is None
+
+
+def test_two_sheets_of_the_same_person_become_one(service, story, replies):
+    service.save_sheet(story, None, {"kind": "character", "title": "Alice", "boxes": {"face": "Ridée"}})
+    service.save_sheet(story, None, {"kind": "character", "title": "La gardienne", "names": ["Un rôdeur"], "boxes": {"face": "Jeune", "body": "Grande"}})
+    replies.append({"sheets": [filled("character", "Alice", {"outfit": "Un ciré"}, also=["La gardienne"])]})
+    service.say(story, "c'est la même", None)
+    proposal = service.notebook(story)["proposals"][0]
+    assert proposal["sheet"]["names"] == ["La gardienne"] and proposal["content"].endswith("La fiche « La gardienne » rejoint celle-ci.")
+    group = service.decide(story, proposal["id"], True)["change_group"]
+    sheet, = sheets(service, story)
+    assert (sheet["title"], sheet["names"], sheet["boxes"]) == ("Alice", ["La gardienne", "Un rôdeur"], {"body": "Grande", "face": "Ridée", "outfit": "Un ciré"})
+    service.undo(story, group)
+    assert len(sheets(service, story)) == 2
+
+
+def test_a_store_from_before_is_completed(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    StoryStore(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE sheet DROP COLUMN asked")
+    StoryStore(path)
+    with sqlite3.connect(path) as conn:
+        assert "asked" in [row[1] for row in conn.execute("PRAGMA table_info(sheet)")]
+
+
 def test_sheets_too_long_to_send_are_named_and_not_written_over(service, story, asked, replies):
     """Same rule as the descriptions: the agent is told what it does not see."""
     for n in range(8):

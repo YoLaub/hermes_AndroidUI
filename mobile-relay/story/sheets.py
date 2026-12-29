@@ -18,6 +18,9 @@ BOXES = {
 _WORDS = {"size": "la taille", "materials": "les matières", "light": "la lumière et les couleurs", "traces": "ce qui raconte le lieu",
           "body": "le corps et l'âge", "face": "le visage", "outfit": "la tenue", "wants": "ce que le personnage veut", "hides": "ce que le personnage cache"}
 _NEEDED = {"place": ("size", "materials", "light", "traces"), "character": ("body", "face", "outfit")}
+OFTEN = 3  # scenes: a sheet used less is not worth a second question
+FEW_WORDS = 7  # « Une tenue sobre. » says nothing to who must draw it; counted on real sheets
+_NOT_NAMED = ("un ", "une ", "des ")
 SHARED = 2  # scenes: what is seen in one scene only is described there
 
 
@@ -27,7 +30,7 @@ def needed_for(kind: str, format: str) -> list[str]:
 
 
 def sheet_of(row: dict) -> dict:
-    return {**{k: row[k] for k in ("id", "kind", "title", "origin")}, **json.loads(row["fields"])}
+    return {**{k: row[k] for k in ("id", "kind", "title", "origin")}, **json.loads(row["fields"]), "asked": json.loads(row["asked"])}
 
 
 def text_of(kind: str, boxes: dict, names: list) -> str:
@@ -82,6 +85,29 @@ def wanted(scenes: list, sheets: list, format: Optional[str]) -> list[dict]:
                   for name, where in names_used(scenes, kind).values() if not find_sheet(sheets, kind, name)]
         result += sorted((item for item in found if len(item["scenes"]) >= SHARED), key=lambda item: -len(item["scenes"]))
     return result
+
+
+def vague_sheet(scenes: list, sheets: list, format: Optional[str]) -> Optional[dict]:
+    """The most used sheet with boxes too short to draw from, once everything is filled. Each box is raised once (§6)."""
+    needed = wanted(scenes, sheets, format)
+    if any(item["missing"] for item in needed):
+        return None
+    for item in sorted(needed, key=lambda item: -len(item["scenes"])):
+        sheet = item["sheet"]
+        vague = [name for name in needed_for(sheet["kind"], format)
+                 if name not in sheet["asked"] and len(normalise(sheet["boxes"][name]).split()) < FEW_WORDS]
+        if vague and len(item["scenes"]) >= OFTEN:
+            return {"sheet": sheet, "boxes": vague}
+    return None
+
+
+def place_to_split(scenes: list, sheets: list) -> Optional[dict]:
+    """« Une rue », in many scenes: a place without a name of its own is often several places."""
+    for name, where in sorted(names_used(scenes, "place").values(), key=lambda found: -len(found[1])):
+        sheet = find_sheet(sheets, "place", name)
+        if len(where) >= OFTEN and f"{normalise(name)} ".startswith(_NOT_NAMED) and not (sheet and "names" in sheet["asked"]):
+            return {"name": name, "scenes": where, "sheet": sheet}
+    return None
 
 
 def said_by_sheets(scene: dict, sheets: list, format: str) -> set[str]:
