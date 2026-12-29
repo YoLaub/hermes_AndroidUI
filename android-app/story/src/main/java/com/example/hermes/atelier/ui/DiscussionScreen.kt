@@ -208,7 +208,7 @@ private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
             Tap("Annuler", { editing = false }, Modifier.weight(1f), Look.Outline)
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tap("Garder", { vm.decide(proposal.id, true) }, Modifier.weight(1f), enabled = !vm.busy)
-            Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
+            if (!proposal.fixed) Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
             Tap("Jeter", { vm.decide(proposal.id, false) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy)
         }
     }
@@ -229,12 +229,12 @@ private fun ColumnScope.ProposeDetails(vm: AtelierViewModel, step: Step.Propose,
 private fun ColumnScope.ProposeSheet(vm: AtelierViewModel, step: Step.Propose, sheet: Sheet) {
     val current = vm.book?.sheets?.firstOrNull { it.kind == sheet.kind && it.title == step.proposal.before?.title }
     ProposeBoxes(vm, step, current?.title ?: sheet.title, SheetKind.of(sheet.kind).boxes.filter { !sheet.boxes[it.key].isNullOrBlank() }
-        .map { Filled(it.key, it.label, it.hint, sheet.boxes.getValue(it.key), current?.boxes?.get(it.key)) }, sheet.names)
+        .map { Filled(it.key, it.label, it.hint, sheet.boxes.getValue(it.key), current?.boxes?.get(it.key)) }, sheet.names, sheet.merged)
 }
 
-/** Boxes to keep, change one by one or throw away; one already filled shows what it held. [names]: other names of the same sheet. */
+/** Boxes to keep, change one by one or throw away; one already filled shows what it held. [names]: other names of the same sheet; [merged]: sheets that join it. */
 @Composable
-private fun ColumnScope.ProposeBoxes(vm: AtelierViewModel, step: Step.Propose, title: String, proposed: List<Filled>, names: List<String> = emptyList()) {
+private fun ColumnScope.ProposeBoxes(vm: AtelierViewModel, step: Step.Propose, title: String, proposed: List<Filled>, names: List<String> = emptyList(), merged: List<String> = emptyList()) {
     val id = step.proposal.id
     var editing by rememberSaveable(id) { mutableStateOf(false) }
     val texts = rememberSaveable(id, saver = listSaver({ it.toList() }, { it.toMutableStateList() })) { proposed.map { it.text }.toMutableStateList() }
@@ -255,6 +255,7 @@ private fun ColumnScope.ProposeBoxes(vm: AtelierViewModel, step: Step.Propose, t
                 Text("Dans les scènes, c'est aussi", style = Type.Small, color = palette.muted)
                 Text(names.joinToString("\n"), style = Type.Body, color = palette.ink)
             }
+            merged.forEach { Text("La fiche « $it » rejoint celle-ci.", style = Type.SmallStrong, color = palette.ink) }
         }
     }
     Bottom {

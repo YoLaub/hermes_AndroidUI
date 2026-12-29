@@ -138,8 +138,11 @@ The JSON of the user's own film workflow is such an adapter, once its format is 
 
 - **Whole sheets proposed.** The agent proposes a complete sheet to keep, change box by box or throw away. It asks one question only
   when the choice changes the work. "I don't know" gives a proposal, never the same question again.
-- **Vague is not filled.** The relay cannot judge a text, but it can count: a box that is only a name, an adjective or under a
-  minimum of words is marked « à préciser », once. The person can answer "that is enough", and it is never claimed again.
+- **Vague is not filled.** The agent proposes boxes someone could draw from: two precise things one can see. The relay cannot judge a
+  text, but it can count: once everything is filled, needed boxes under seven words, on sheets of three scenes or more, are raised once,
+  one sheet at a time, then never again. The story stays « Prêt à développer » meanwhile (coded 2026-12-29).
+- **A name that covers several places** (« Une rue », in three scenes or more) is split: one proposal gives each scene its own place.
+- **Two sheets of the same person or place** are joined by a proposal: what the kept sheet lacks comes from the other.
 - **Order:** rules or style, places, characters, the rest, then scenes. « Avancement » counts each family: « Lieux · 4 sur 9 ».
 - The plan stays complete without sheets: export is possible at any time, and says what is missing.
 - Everything kept can be undone, as today.
@@ -160,7 +163,6 @@ The JSON of the user's own film workflow is such an adapter, once its format is 
 |---|---|
 | Language of the prompts: the person's, English, or both | the same three shots generated in both languages with the first tool used |
 | Can the agent look at a reference image through the gateway? | one real request; until then the image is only stored and exported |
-| Minimum of words for each box | counted on the user's own stories, not guessed |
 | Screens of the shots and pages | sheets are drawn in the current style of the app (**Decided** 2026-12-29); the others are still open |
 
 ## 9. Stages
