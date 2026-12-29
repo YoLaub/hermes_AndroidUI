@@ -61,6 +61,9 @@ Pour la maison à vendre :
 Une fois le plan complet, ou si la personne le demande : ce qu'il faut savoir pour dessiner, construire ou filmer.
 Ici, et seulement ici, ma question porte sur ce qu'on voit, ce qu'on entend, ce qu'on porte et ce qu'on tient.
 
+- Je commence avant l'événement : où l'on est, ce que le personnage est en train de faire, dans quel état. Puis ce qui
+  déclenche la scène, qui apparaît et comment, ce que cela change dans le décor. Une scène qui commence par son événement
+  oblige celui qui la fabrique à inventer le reste.
 - Une question par scène, sur ce qui la rend différente des autres, pas la liste des cases.
   Faible : « Quelle est l'ambiance ? » Forte : « La lampe vient de s'éteindre. Qu'est-ce qu'on voit encore, et
   qu'est-ce qu'Alice attrape en premier ? »

@@ -168,6 +168,7 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
 
 | Box | Holds | Needed for |
 |---|---|---|
+| Avant (`opening`), Ce qui déclenche (`trigger`), Ce qui change dans le décor (`shifts`) | where one is and what the character does before anything happens; what sets the scene off; who and what appears, moves or breaks, and when (added 2026-12-29) | every form |
 | Ambiance (`mood`) | light, colours, weather | every form |
 | Décor (`setting`) | size, materials, what is seen there | every form |
 | Ce que fait le joueur (`play`) | aim, threats | game |
@@ -179,6 +180,8 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
   a place and people can be filled together. "No weapon" is an answer.
 - **Not endless:** described scenes are counted (« Plan complet · 3 scènes sur 44 décrites »). The plan stays complete
   without them: the person can stop or export at any time. When all are described: « Prêt à développer ».
+- Scenes that were whole before the opening was asked are not opened again, except the first of the story. Their new boxes can be
+  filled at any time.
 - A scene revised by the agent keeps its description and the person's notes unless the new version replaces them.
 - The description is in every export except Twine.
 
@@ -196,7 +199,7 @@ neutral image and video prompts assembled from the sheets: see `SPEC-dossier.md`
 | Agent | the existing `ecrivain` profile (decided 2026-12-24), with an empty toolset on the API path only | one writing partner to improve instead of two; its tools stay available in the WebUI |
 | Method | sent by the relay with each request, not left to a skill | `developper-idee` is written for film episodes, and the API path has no skill tool |
 | Conversation | history kept by the relay, sent with each request | with `store: false`, the agent keeps no chain that could mix two stories |
-| Long stories | the thread of every scene and all the elements, always; descriptions up to 8,000 characters, by fixed rules: scenes talked about, beside them, same place, same people, nearest | a search would leave things out without anyone knowing; the agent is told which descriptions it does not see, and cannot write over them without a proposal. Summaries of finished parts: `_to decide_` when a plan of several hundred scenes exists |
+| Long stories | the thread of every scene and all the elements, always; descriptions up to 8,000 characters, by fixed rules: scenes named or left to describe, the six that share most words with the message (whatever the room), then beside them, same place, same people, nearest | a search would leave things out without anyone knowing; the agent is told which descriptions it does not see, and cannot write over them without a proposal. Summaries of finished parts: `_to decide_` when a plan of several hundred scenes exists |
 | Origin check | each noted fact carries the person's exact words; the relay looks for them in the person's messages and turns the fact into a proposal if they are absent | the model alone cannot be trusted to say who had the idea |
 | Dictation | the recogniser of `:tdah` (`VoiceRecognizer.kt`) | already sends text only and says when the phone's service may use the network |
 | Notifications | periodic check by the app | no push service needed; a question may be late, which is acceptable here |

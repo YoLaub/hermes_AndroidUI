@@ -10,7 +10,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from story.details import DETAILS, missing_in
+from story.details import DETAILS, to_describe
 from story.progress import progress_of
 from story.store import MAX_SCENES, NotFound, StoryStore
 from story.text import normalise, words_of
@@ -47,14 +47,15 @@ avancement dit ce qui manque pour que le plan soit complet ; c'est l'application
 - Pour un jeu, un choix mène à une scène du plan, écrite avec son titre exact, ou à une scène proposée dans la même réponse. N'invente une destination nouvelle que si la taille visée n'est pas atteinte. Pour une scène manquante, propose cette scène sous le titre attendu, et fais mener ses propres choix à des scènes existantes ou à une fin (aucun choix).
 - Quand on n'arrive jamais à une scène, ne la récris pas et n'en invente pas : retouche avec replaces une scène où l'on arrive déjà, en gardant tous ses choix et en ajoutant celui qui mène au titre exact de la scène perdue.
 - Si avancement.complet est vrai : ne propose aucune scène nouvelle ; décris les scènes de avancement.description.reste, dans l'ordre. Quand reste y est vide aussi : dis-le dans reply, et demande ce que la personne veut approfondir ou si elle s'arrête là.
-Décrire une scène, c'est remplir ses cases : mood (ambiance, lumière, couleurs), setting (décor : taille du lieu, matières, état, deux ou trois choses précises qu'on y voit ; jamais le seul nom du lieu), play (jeu seulement : ce que fait le joueur, ce qui le menace), outfits (tenue et allure de chacun), props (objets et outils, qui s'en sert), weapons (armes, qui les porte), sounds (sons, musique, silence). C'est l'étape qui suit un plan complet ; fais-la aussi avant, dès que la personne demande de décrire une scène, et reste sur cette scène jusqu'à ce qu'elle soit décrite.
+Décrire une scène, c'est remplir ses cases : opening (avant que quoi que ce soit arrive : où l'on est, ce que fait le personnage, dans quel état), trigger (ce qui déclenche la scène : un geste, un son, quelqu'un qui arrive, un choix), shifts (qui apparaît et comment ; ce qui apparaît, bouge, casse ou s'éteint dans le décor, et à quel moment), mood (ambiance, lumière, couleurs), setting (décor : taille du lieu, matières, état, deux ou trois choses précises qu'on y voit et ce qu'elles racontent, avec les mots écrits dessus s'il y en a ; jamais le seul nom du lieu), play (jeu seulement : ce que fait le joueur, ce qui le menace), outfits (tenue et allure de chacun), props (objets et outils, qui s'en sert), weapons (armes, qui les porte), sounds (sons, musique, silence). C'est l'étape qui suit un plan complet ; fais-la aussi avant, dès que la personne demande de décrire une scène, et reste sur cette scène jusqu'à ce qu'elle soit décrite.
+- Commence toujours par opening, trigger et shifts, ensemble : jamais une scène qui s'ouvre sur son événement. Rien ne change dans le décor : écris-le aussi.
 - details remplit ces cases ; jamais une scène à remplacer pour cela. scene = titre exact ; content = le texte entier de la case, court et concret, y compris ce qu'elle disait déjà de juste. quote = les mots exacts de la personne si cela vient d'elle, sinon vide : c'est alors une proposition qu'elle garde ou jette.
 - Tant que la personne n'a rien dit d'une scène, pose ta question dessus sans remplir ses cases. Dès qu'elle a répondu, ou dit qu'elle ne sait pas, remplis TOUTES les cases que « manque » cite pour cette scène, et pose ta question sur la scène suivante.
 - Une case sans objet se remplit aussi : « Aucune arme. » Ce qui vaut ailleurs (tenue habituelle, même lieu) se reprend : remplis d'un coup jusqu'à trois autres scènes de reste qui partagent ce lieu et ces personnes.
 - description_non_montree : cette scène est déjà décrite, mais sa description n'est pas dans ce message, faute de place. Ne la redemande pas, ne la récris pas et n'invente pas ce qu'elle contient. Si la personne veut y toucher sans la nommer, demande-lui de quelle scène il s'agit.
 - Quand la personne décrit au passage une scène, à n'importe quelle étape, note-le dans details avec quote.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -77,6 +78,9 @@ class Scene(BaseModel):
     act: Optional[Literal[1, 2, 3]] = None
     sequence: Optional[str] = Field(None, max_length=200)
     choices: list[Choice] = Field(default_factory=list, max_length=12)
+    opening: str = Field("", max_length=4000)
+    trigger: str = Field("", max_length=4000)
+    shifts: str = Field("", max_length=4000)
     mood: str = Field("", max_length=4000)
     setting: str = Field("", max_length=4000)
     play: str = Field("", max_length=4000)
@@ -207,7 +211,7 @@ def described_to_agent(story: dict, scenes: list, turns: list, message: str) -> 
     said = f" {normalise(' '.join([message, last['text'], last['question']] if last else [message]))} "
     named = {n for n, scene in enumerate(scenes) if f" {normalise(scene['title'])} " in said}
     spoken = _spoken_of(scenes, said)
-    left = [n for n, scene in enumerate(scenes) if story["format"] and missing_in(scene, story["format"])]
+    left = [n for n, _ in to_describe(scenes, story["format"])]
     about = named | set(left[:1]) or {len(scenes) - 1}
     places = {normalise(scenes[n].get("place") or "") for n in about if scenes} - {""}
     people = {normalise(name) for n in about if scenes for name in scenes[n].get("who") or []}
@@ -263,10 +267,8 @@ def _progress_told(story: dict, entries: list, scenes: list) -> dict:
 
 
 def _to_describe_told(story: dict, scenes: list) -> list[dict]:
-    if not story["format"]:
-        return []
-    missing = [{"scene": scene["title"], "manque": missing_in(scene, story["format"])} for scene in scenes]
-    return [item for item in missing if item["manque"]][:TO_DESCRIBE_TOLD]
+    left = to_describe(scenes, story["format"])[:TO_DESCRIBE_TOLD]
+    return [{"scene": scenes[n]["title"], "manque": names} for n, names in left]
 
 
 def _spoken(turn: dict) -> list[str]:

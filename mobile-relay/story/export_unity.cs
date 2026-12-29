@@ -60,6 +60,9 @@ namespace Atelier
         public string sequence;
         public string notes;
         // La description ; vide si la scène n'est pas encore décrite.
+        public string opening;   // ce qui se passe avant
+        public string trigger;   // ce qui déclenche la scène
+        public string shifts;    // ce qui change dans le décor
         public string mood;      // ambiance
         public string setting;   // décor
         public string play;      // ce que fait le joueur

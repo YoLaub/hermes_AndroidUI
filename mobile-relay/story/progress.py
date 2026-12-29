@@ -2,7 +2,7 @@
 
 Everything is counted from the notebook: the agent is told what is left, it never decides that the plan is complete.
 """
-from story.details import WORDS, missing_in
+from story.details import WORDS, to_describe
 from story.text import normalise
 
 CORE = (("envie", "Qui veut quoi"), ("obstacle", "Ce qui l'empêche"),
@@ -45,9 +45,8 @@ def _sentence(names: list[str]) -> str:
 
 
 def _to_describe(format: str, scenes: list) -> list[dict]:
-    missing = [(scene, missing_in(scene, format)) for scene in scenes]
-    return [_item("describe", f"« {scene['title']} » : il manque {_sentence([WORDS[name] for name in names])}.", scene.get("id"))
-            for scene, names in missing if names]
+    return [_item("describe", f"« {scenes[n]['title']} » : il manque {_sentence([WORDS[name] for name in names])}.", scenes[n].get("id"))
+            for n, names in to_describe(scenes, format)]
 
 
 def _described_line(format: str, described: int, total: int) -> str:

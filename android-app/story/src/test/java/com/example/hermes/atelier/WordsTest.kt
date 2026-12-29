@@ -1,6 +1,7 @@
 package com.example.hermes.atelier
 
 import com.example.hermes.atelier.data.Advice
+import com.example.hermes.atelier.data.Scene
 import com.example.hermes.atelier.data.Story
 import com.example.hermes.atelier.data.StoryApi
 import java.net.UnknownHostException
@@ -44,6 +45,12 @@ class WordsTest {
     @Test fun `only a game says what the player does`() {
         assertEquals(Detail.entries.toList(), detailsFor("game"))
         assertEquals(Detail.entries - Detail.Play, detailsFor("film"))
+    }
+
+    @Test fun `the opening of a scene comes first, for every form`() {
+        for (format in listOf("game", "film", "novel")) assertEquals(listOf("opening", "trigger", "shifts"), detailsFor(format).take(3).map { it.key })
+        val scene = Detail.entries.fold(Scene(title = "S")) { made, box -> box.into(made, box.key) }
+        Detail.entries.forEach { assertEquals(it.key, it.of(scene)) }
     }
 
     @Test fun `only a game asks for a game tool`() {
