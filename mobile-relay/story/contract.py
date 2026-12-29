@@ -237,7 +237,7 @@ def _spoken_of(scenes: list, said: str) -> set[int]:
     texts = [(words_of(scene["title"]), words_of(" ".join([scene.get("place") or "", *(scene.get("who") or [])])),
               words_of(" ".join(str(value) for key, value in scene.items() if key == "summary" or key in DETAILS))) for scene in scenes]
     weight = {word: math.log(len(scenes) / found) for word in words if (found := sum(any(word in part for part in text) for text in texts))}
-    scores = {n: sum(weight.get(word, 0) * worth for part, worth in zip(text, (3, 2, 1)) for word in words & part)
+    scores = {n: sum(weight.get(word, 0) * worth for part, worth in zip(text, (3, 2, 1), strict=True) for word in words & part)
               for n, text in enumerate(texts)}
     return set([n for n in sorted(scores, key=lambda n: (-scores[n], n)) if scores[n] > 0][:SPOKEN_OF])
 
