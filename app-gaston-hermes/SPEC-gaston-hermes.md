@@ -128,6 +128,8 @@ Aujourd'hui gathers what still waits. Cooking mode, offline cache, widget and re
 - Cooking mode listens on the phone itself: the French speech model (Vosk, Apache 2.0) is downloaded at build time,
   checked against its SHA-256 and shipped in the APK, which weighs about 80 MB because of it. No sound leaves the phone,
   nothing is sent to the relay, and the microphone is released as soon as the page is not on screen.
+- Day or night colours follow the phone until the parent uses the switch beside the settings button; that choice then
+  stays on this phone, signing out included.
 - Screens without a mock-up reuse its components: stock editing, shortage, writing a recipe by hand, choosing a recipe
   or a slot.
 
