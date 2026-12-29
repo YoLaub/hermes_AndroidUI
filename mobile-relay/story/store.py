@@ -94,6 +94,17 @@ CREATE TABLE IF NOT EXISTS plan_node (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_plan_node_story ON plan_node (story_id, position);
+CREATE TABLE IF NOT EXISTS sheet (
+    id TEXT PRIMARY KEY,
+    story_id TEXT NOT NULL REFERENCES story(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    fields TEXT NOT NULL DEFAULT '{{"names": [], "boxes": {{}}}}',
+    origin TEXT NOT NULL DEFAULT 'person' CHECK (origin IN ('person', 'agent_accepted')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sheet_story ON sheet (story_id);
 CREATE TABLE IF NOT EXISTS proposal (
     id TEXT PRIMARY KEY,
     story_id TEXT NOT NULL REFERENCES story(id) ON DELETE CASCADE,
@@ -130,7 +141,7 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("story", "idea_drop", "turn", "entry", "plan_node", "proposal")
+ENTITIES = ("story", "idea_drop", "turn", "entry", "plan_node", "sheet", "proposal")
 _ORDER = {"plan_node": "position, created_at, rowid", "proposal": "created_at, position, rowid"}
 
 

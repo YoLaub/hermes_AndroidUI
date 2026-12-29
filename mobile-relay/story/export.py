@@ -12,15 +12,19 @@ import zipfile
 from pathlib import Path
 
 from story.details import DETAILS
+from story.sheets import BOXES, SHEET_KINDS, sheets_of
 from story.text import normalise
 
 SUPPORTS = ("unity", "godot", "web", "twine", "document")
 UNITY_CODE = (Path(__file__).parent / "export_unity.cs").read_text(encoding="utf-8")
+_SHEETS = {"place": "Fiches des lieux", "character": "Fiches des personnages"}
+_BOX_NAMES = list(dict.fromkeys(name for boxes in BOXES.values() for name in boxes))
 _KINDS = (("core", "Le cœur"), ("character", "Personnages"), ("place", "Lieux"), ("rule", "Règles"),
           ("decision", "Décisions"), ("gap", "À trouver"))
 _FORMATS = {"short_story": "Nouvelle", "novel": "Roman", "film": "Film", "series": "Série", "game": "Jeu"}
-_DATA = "story.json contient tout : elements (personnages, lieux, règles, décisions), scenes, et start, l'id de la première scène.\n" \
-        "Un choix mène à la scène dont l'id est toId ; toId vide veut dire que la scène reste à écrire (son titre est dans toTitle).\n"
+_DATA = "story.json contient tout : elements (personnages, lieux, règles, décisions), scenes, sheets (les fiches des lieux et des personnages), et start, l'id de la première scène.\n" \
+        "Un choix mène à la scène dont l'id est toId ; toId vide veut dire que la scène reste à écrire (son titre est dans toTitle).\n" \
+        "Une scène dit son lieu et ses personnages par l'id de leurs fiches : placeSheet et whoSheets. Vide : pas de fiche.\n"
 _README = {
     "unity": "Copie le dossier Assets dans celui de ton projet Unity (il ajoute Assets/Atelier).\n"
              "Dans un script : Atelier.Story story = Atelier.Story.Load(); puis story.First et story.Next(choix).\n"
@@ -66,14 +70,18 @@ def _data(book: dict) -> str:
     story, scenes, named = book["story"], book["scenes"], _by_title(book["scenes"])
     texts = ("id", "title", "summary", "place", "wants", "changes", "sequence", "notes", *DETAILS)
     return json.dumps({
-        "version": 1, "title": story["title"], "pitch": story["pitch"], "format": story["format"] or "",
+        "version": 2, "title": story["title"], "pitch": story["pitch"], "format": story["format"] or "",
         "start": scenes[0]["id"] if scenes else "", "complete": book["progress"]["complete"],
         "elements": [{"kind": e["kind"], "title": e["title"], "content": e["content"], "certain": e["certainty"] == "sure",
                       "fromAgent": e["origin"] != "person"} for e in book["entries"]],
         "scenes": [{**{name: scene[name] or "" for name in texts}, "who": scene["who"], "act": scene["act"] or 0,
+                    "placeSheet": next((s["id"] for s in sheets_of(scene, book["sheets"], "place")), ""),
+                    "whoSheets": [s["id"] for s in sheets_of(scene, book["sheets"], "character")],
                     "isEnding": not scene["choices"],
                     "choices": [{"label": c["label"], "toId": named.get(normalise(c["to"]), {}).get("id", ""), "toTitle": c["to"]}
                                 for c in scene["choices"]]} for scene in scenes],
+        "sheets": [{**{k: s[k] for k in ("id", "kind", "title", "names")}, **{name: s["boxes"].get(name, "") for name in _BOX_NAMES}}
+                   for s in book["sheets"]],
         "left": [item["text"] for item in book["progress"]["left"]],
     }, ensure_ascii=False, indent=2)
 
@@ -87,19 +95,30 @@ def _document(book: dict) -> str:
         lines += ["## Ce qui reste à faire", "", *[f"- {item['text']}" for item in book["progress"]["left"]], ""]
     if book["progress"]["to_describe"]:
         lines += ["## Scènes à décrire", "", *[f"- {item['text']}" for item in book["progress"]["to_describe"]], ""]
+    if book["progress"]["sheets_left"]:
+        lines += ["## Fiches à faire", "", *[f"- {item['text']}" for item in book["progress"]["sheets_left"]], ""]
     for kind, name in _KINDS:
         entries = [e for e in book["entries"] if e["kind"] == kind]
         if entries:
             lines += [f"## {name}", ""]
             lines += [f"- {'**' + e['title'] + '** : ' if e['title'] else ''}{e['content']}{'' if e['certainty'] == 'sure' else ' (à confirmer)'}"
                       for e in entries] + [""]
+    numbers = {scene["id"]: str(n) for n, scene in enumerate(book["scenes"], 1)}
+    for kind in SHEET_KINDS:
+        sheets = [s for s in book["sheets"] if s["kind"] == kind]
+        lines += [f"## {_SHEETS[kind]}", ""] if sheets else []
+        for sheet in sheets:
+            facts = [(label, sheet["boxes"].get(box)) for box, label in BOXES[kind].items()]
+            facts += [("Aussi appelé", ", ".join(sheet["names"])), ("Scènes", ", ".join(numbers[i] for i in sheet["scenes"]))]
+            lines += [f"### {sheet['title']}", "", *[f"- {label} : {value}" for label, value in facts if value], ""]
     if book["scenes"]:
         lines += ["## Le plan", ""]
     for number, scene in enumerate(book["scenes"], 1):
         lines += [f"### {number}. {scene['title']}", ""]
         where = " · ".join(filter(None, [f"Acte {scene['act']}" if scene["act"] else "", scene["sequence"] or ""]))
         lines += [text + "\n" for text in (where, scene["summary"]) if text]
-        facts = (("Lieu", scene["place"]), ("Qui est là", ", ".join(scene["who"])), ("Ce que chacun veut", scene["wants"]),
+        facts = (("Lieu", _with_sheets(scene["place"], scene, book, "place")),
+                 ("Qui est là", _with_sheets(", ".join(scene["who"]), scene, book, "character")), ("Ce que chacun veut", scene["wants"]),
                  ("Ce qui change", scene["changes"]), *((label, scene[name]) for name, label in DETAILS.items()), ("Notes", scene["notes"]))
         lines += [f"- {name} : {value}" for name, value in facts if value]
         if scene["choices"]:
@@ -111,6 +130,11 @@ def _document(book: dict) -> str:
     if book["ideas"]:
         lines += ["## Les idées de départ", "", *[f"- {idea['text']}" for idea in book["ideas"]], ""]
     return "\n".join(lines)
+
+
+def _with_sheets(text: str, scene: dict, book: dict, kind: str) -> str:
+    titles = [f"« {s['title']} »" for s in sheets_of(scene, book["sheets"], kind)]
+    return f"{text} ({'fiches' if len(titles) > 1 else 'fiche'} {', '.join(titles)})" if titles else text
 
 
 def _plain(text: str) -> str:

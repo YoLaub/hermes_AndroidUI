@@ -11,6 +11,7 @@ from story.details import DETAILS
 from story.export import SUPPORTS, export
 from story.gateway import AgentUnreachable
 from story.progress import progress_of
+from story.sheets import BOXES, SHEET_KINDS, find_sheet, missing_in_sheet, names_used, scenes_of, sheet_of, text_of
 from story.store import ENTRY_KINDS, FORMATS, MAX_SCENES, STATES, Change, NotFound, StoryStore
 from story.text import normalise
 
@@ -103,9 +104,12 @@ class StoryService:
         entries = [{k: e[k] for k in ("id", "kind", "title", "content", "certainty", "origin", "quote")}
                    for e in self.store.rows("entry", story_id=story_id)]
         scenes = [_scene_view(node) for node in self.store.rows("plan_node", story_id=story_id, archived=0)]
+        sheets = [sheet_of(row) for row in self.store.rows("sheet", story_id=story_id)]
         return {"story": _story_view(story), "entries": entries, "scenes": scenes,
-                "progress": progress_of(story, entries, scenes),
-                "proposals": [self._proposal_view(p, entries, scenes)
+                "sheets": [{**sheet, "scenes": [scenes[n]["id"] for n in scenes_of(sheet, scenes)],
+                            "missing": missing_in_sheet(sheet, story["format"])} for sheet in sheets],
+                "progress": progress_of(story, entries, scenes, sheets),
+                "proposals": [self._proposal_view(p, entries, scenes, sheets)
                               for p in self.store.rows("proposal", story_id=story_id, status="open")],
                 "turns": [_turn_view(t) for t in self.store.rows("turn", story_id=story_id)],
                 "ideas": [{"id": d["id"], "text": d["raw_text"], "created_at": d["created_at"]}
@@ -216,7 +220,9 @@ class StoryService:
         said += [d["raw_text"] for d in self.store.rows("idea_drop", story_id=story_id)]
         notes, moved = contract.split_notes(answer.notes, said)
         with self.store.snapshot():
-            shown = contract.titles_shown(self.store, story_id, self.store.get("turn", turn_id)["text"])
+            message = self.store.get("turn", turn_id)["text"]
+            shown = contract.titles_shown(self.store, story_id, message)
+            sheets_shown = contract.sheets_shown(self.store, story_id, message)
         details = [d for d in answer.details if d.field in DETAILS and d.content.strip()]
         advice = answer.format_advice
         advised = contract.advised_format(advice.format) if advice else None
@@ -226,6 +232,8 @@ class StoryService:
                 "story_id": story_id, "kind": note.kind, "title": note.title or "", "content": note.content,
                 "certainty": note.certainty, "origin": "person", "quote": note.quote})["id"] for note in notes]
             described, added = self._describe(change, story_id, details, answer.proposals, said, shown)
+            sheeted, sheets = self._fill_sheets(change, story_id, answer.sheets, said, sheets_shown)
+            described, added = [*described, *sheeted], [*added, *sheets]
             reply = change.insert("turn", {
                 "story_id": story_id, "author": "agent", "text": answer.reply, "status": "answered",
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
@@ -241,8 +249,7 @@ class StoryService:
                     "content": proposal.content, "scene": proposal.scene.model_dump_json() if proposal.scene else None,
                     "replaces": proposal.replaces, "after": proposal.after, "position": position}, logged=False)
             for position, values in enumerate(added, len(answer.proposals) + len(moved)):
-                change.insert("proposal", {"story_id": story_id, "turn_id": reply["id"], "kind": "scene",
-                                           "position": position, **values}, logged=False)
+                change.insert("proposal", {"story_id": story_id, "turn_id": reply["id"], "position": position, **values}, logged=False)
             if answer.core_ready and not change.get("story", story_id)["core_ready"]:
                 change.update("story", story_id, {"core_ready": 1}, logged=False)
         logger.info("event=story_turn outcome=ok notes=%d moved=%d proposals=%d described=%d added=%d",
@@ -270,9 +277,40 @@ class StoryService:
             change.update("plan_node", node["id"], {"fields": json.dumps({**json.loads(node["fields"]), **values}, ensure_ascii=False)})
             described += [{"scene": node["title"], "field": name, "content": text} for name, text in values.items()]
         return described, [{
-            "content": "\n".join(f"{DETAILS[name]} : {values[name]}" for name in DETAILS if name in values), "replaces": node["title"],
+            "kind": "scene", "content": "\n".join(f"{DETAILS[name]} : {values[name]}" for name in DETAILS if name in values), "replaces": node["title"],
             "scene": json.dumps({"title": node["title"], "details_only": True, "scene_id": node["id"], **values}, ensure_ascii=False),
         } for node, values in added.values()]
+
+    @staticmethod
+    def _fill_sheets(change: Change, story_id: str, filled: list, said: list[str], shown: set[str]) -> tuple[list[dict], list[dict]]:
+        """Same rule for the sheets: what the person said is written, what the agent adds is one proposal per sheet."""
+        scenes = [json.loads(node["fields"]) for node in _live(change, "plan_node", story_id, "archived = 0")]
+        sheets = [sheet_of(row) for row in _live(change, "sheet", story_id)]
+        used = {kind: names_used(scenes, kind) for kind in SHEET_KINDS}
+        described, added = [], {}
+        for item in filled:
+            if item.kind not in SHEET_KINDS or not normalise(item.name):
+                continue
+            sheet = find_sheet(sheets, item.kind, item.name)
+            name = sheet["title"] if sheet else used[item.kind].get(normalise(item.name), (item.name.strip(),))[0]
+            told, new = {}, {}
+            for box in item.boxes:
+                if box.field in BOXES[item.kind] and box.content.strip():
+                    blind = sheet and sheet["id"] not in shown and sheet["boxes"].get(box.field)
+                    (told if contract.was_said(box.quote, said) and not blind else new)[box.field] = box.content.strip()
+            if told:
+                sheet = _write_sheet(change, story_id, sheet, {"kind": item.kind, "title": name, "boxes": told})
+                sheets = [*[s for s in sheets if s["id"] != sheet["id"]], sheet]
+                described += [{"sheet": name, "kind": item.kind, "field": field, "content": text} for field, text in told.items()]
+            also = [used[item.kind][key][0] for key in dict.fromkeys(map(normalise, item.also))
+                    if key in used[item.kind] and key != normalise(name) and not find_sheet(sheets, item.kind, key)]
+            if new or also:
+                kept = added.setdefault((item.kind, normalise(name)), {"kind": item.kind, "title": name, "names": [], "boxes": {}})
+                kept["sheet_id"] = sheet["id"] if sheet else None
+                kept["boxes"] |= new
+                kept["names"] += [other for other in also if other not in kept["names"]]
+        return described, [{"kind": s["kind"], "title": s["title"], "content": text_of(s["kind"], s["boxes"], s["names"]),
+                            "scene": json.dumps({"sheet": s}, ensure_ascii=False)} for s in added.values()]
 
     def _fail(self, story_id: str, turn_id: str, code: str, detail: str = "") -> None:
         logger.warning("event=story_turn outcome=%s detail=%s", code, detail)
@@ -294,6 +332,8 @@ class StoryService:
             change.update("proposal", proposal_id, {"status": "accepted" if accepted else "rejected"})
             if accepted and proposal["kind"] == "scene":
                 self._accept_scene(change, story_id, proposal, edits or {})
+            elif accepted and proposal["scene"]:
+                self._accept_sheet(change, story_id, json.loads(proposal["scene"])["sheet"], edits or {})
             elif accepted:
                 self._accept_entry(change, story_id, proposal, edits or {})
         return {"change_group": change.group}
@@ -307,6 +347,18 @@ class StoryService:
             change.update("entry", old["id"], values)
         else:
             change.insert("entry", {"story_id": story_id, "kind": proposal["kind"], **values})
+
+    @staticmethod
+    def _accept_sheet(change: Change, story_id: str, proposed: dict, edits: dict) -> None:
+        if not set(edits) <= set(BOXES[proposed["kind"]]):
+            raise Invalid("only the boxes of the sheet can be changed")
+        sheets = [sheet_of(row) for row in _live(change, "sheet", story_id)]
+        # Since the proposal, the sheet may have been renamed, removed, or opened under another of its names.
+        sheet = next((s for s in sheets if s["id"] == proposed["sheet_id"]), None) or find_sheet(sheets, proposed["kind"], proposed["title"])
+        names = [name for name in proposed["names"] if not find_sheet(sheets, proposed["kind"], name)]
+        _write_sheet(change, story_id, sheet, {"kind": proposed["kind"], "title": sheet["title"] if sheet else proposed["title"],
+                                               "names": [*(sheet["names"] if sheet else []), *names],
+                                               "boxes": {**proposed["boxes"], **edits}}, "agent_accepted")
 
     @staticmethod
     def _accept_scene(change: Change, story_id: str, proposal: dict, edits: dict) -> None:
@@ -365,6 +417,16 @@ class StoryService:
                 _relink(change, story_id, old["title"], title)
         return {"id": node["id"], "change_group": change.group}
 
+    def save_sheet(self, story_id: str, sheet_id: Optional[str], values: dict) -> dict:
+        if not isinstance(values, dict) or not set(values) <= {"kind", "title", "names", "boxes"} or (sheet_id is not None and "kind" in values):
+            raise Invalid("only title, names and boxes can be set, and kind for a new sheet")
+        if sheet_id is None and (values.get("kind") not in SHEET_KINDS or "title" not in values):
+            raise Invalid("kind and title are needed")
+        self._story(story_id)
+        with self.store.change(story_id) as change:
+            old = sheet_of(change.get("sheet", sheet_id)) if sheet_id is not None else None
+            return {"id": _write_sheet(change, story_id, old, values)["id"], "change_group": change.group}
+
     def link(self, story_id: str, to: str, scene_id: str) -> dict:
         """The paths of a game that lead to `to`, a scene that does not exist, now lead to an existing one."""
         _text(to, "to", limit=300)
@@ -399,7 +461,8 @@ class StoryService:
 
     def _progress_line(self, story: dict) -> str:
         scenes = [_scene_view(node) for node in self.store.rows("plan_node", story_id=story["id"], archived=0)]
-        return progress_of(story, self.store.rows("entry", story_id=story["id"]), scenes)["line"]
+        sheets = [sheet_of(row) for row in self.store.rows("sheet", story_id=story["id"])]
+        return progress_of(story, self.store.rows("entry", story_id=story["id"]), scenes, sheets)["line"]
 
     def _story(self, story_id: str) -> dict:
         story = self.store.get("story", story_id)
@@ -408,10 +471,15 @@ class StoryService:
         return story
 
     @staticmethod
-    def _proposal_view(proposal: dict, entries: list, scenes: list) -> dict:
+    def _proposal_view(proposal: dict, entries: list, scenes: list, sheets: list) -> dict:
+        proposed = json.loads(proposal["scene"]) if proposal["scene"] else None
+        view = {k: proposal[k] for k in ("id", "turn_id", "kind", "title", "content")}
+        if proposed and "sheet" in proposed:
+            old = find_sheet(sheets, proposal["kind"], proposal["title"])
+            return {**view, "scene": None, "sheet": proposed["sheet"],
+                    "before": {"title": old["title"], "content": text_of(old["kind"], old["boxes"], old["names"])} if old else None}
         among, name = (scenes, "title") if proposal["kind"] == "scene" else (entries, "content")
-        return {**{k: proposal[k] for k in ("id", "turn_id", "kind", "title", "content")},
-                "scene": json.loads(proposal["scene"]) if proposal["scene"] else None,
+        return {**view, "scene": proposed, "sheet": None,
                 "before": _find(among, name, proposal["replaces"])}
 
 
@@ -425,6 +493,29 @@ def _find(rows: list, name: str, wanted: Optional[str]) -> Optional[dict]:
     """The agent names what it revises by its title or its text, not by an id it would have to copy."""
     key = normalise(wanted or "")
     return next((row for row in rows if key and normalise(row[name]) == key), None)
+
+
+def _write_sheet(change: Change, story_id: str, old: Optional[dict], values: dict, origin: str = "person") -> dict:
+    """Creates or completes a sheet. An empty box is a box taken away; the old title stays one of its names."""
+    kind, title = old["kind"] if old else values["kind"], values.get("title", old["title"] if old else None)
+    _text(title, "title", limit=200)
+    names, boxes = values.get("names", old["names"] if old else []), values.get("boxes", {})
+    if not isinstance(names, list) or len(names) > 60 or not all(isinstance(name, str) and 0 < len(name.strip()) <= 500 for name in names):
+        raise Invalid("names: a list of names expected")
+    if not isinstance(boxes, dict) or not set(boxes) <= set(BOXES[kind]):
+        raise Invalid("unknown box")
+    for name, text in boxes.items():
+        _text(text, name, required=False, limit=4000)
+    if old and normalise(old["title"]) != normalise(title):
+        names = [*names, old["title"]]
+    names = list({normalise(name): name.strip() for name in names if normalise(name) not in ("", normalise(title))}.values())
+    others = [sheet_of(row) for row in _live(change, "sheet", story_id) if old is None or row["id"] != old["id"]]
+    if any(find_sheet(others, kind, name) for name in (title, *names)):
+        raise Invalid("this name already belongs to another sheet")
+    kept = {name: text for name, text in {**(old["boxes"] if old else {}), **boxes}.items() if text.strip()}
+    row = {"title": title.strip(), "fields": json.dumps({"names": names, "boxes": kept}, ensure_ascii=False)}
+    return sheet_of(change.update("sheet", old["id"], row) if old
+                    else change.insert("sheet", {"story_id": story_id, "kind": kind, "origin": origin, **row}))
 
 
 def _relink(change: Change, story_id: str, old: str, new: str) -> int:
@@ -492,11 +583,17 @@ def _scene_view(node: dict) -> dict:
     return {"id": node["id"], "title": node["title"], "origin": node["origin"], **_EMPTY_SCENE, **json.loads(node["fields"])}
 
 
+def _noted_text(item: dict) -> str:
+    if "sheet" in item:
+        return f"Fiche « {item['sheet']} » · {BOXES[item['kind']][item['field']]} : {item['content']}"
+    return f"« {item['scene']} » · {DETAILS[item['field']]} : {item['content']}"
+
+
 def _turn_view(turn: dict) -> dict:
-    """`noted` holds the ids of the elements noted, and what was written in the scenes."""
+    """`noted` holds the ids of the elements noted, and what was written in the scenes and the sheets."""
     noted = json.loads(turn["noted"])
     return {**{k: turn[k] for k in ("id", "author", "text", "status", "error_code", "question", "noted_group", "created_at")},
             "leads": json.loads(turn["leads"]), "noted": [item for item in noted if isinstance(item, str)],
-            "noted_details": [f"« {item['scene']} » · {DETAILS[item['field']]} : {item['content']}" for item in noted if isinstance(item, dict)],
+            "noted_details": [_noted_text(item) for item in noted if isinstance(item, dict)],
             "warnings": json.loads(turn["warnings"]),
             "advice": json.loads(turn["advice"]) if turn["advice"] else None}

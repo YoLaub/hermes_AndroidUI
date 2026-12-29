@@ -2,7 +2,10 @@
 
 Everything is counted from the notebook: the agent is told what is left, it never decides that the plan is complete.
 """
+from typing import Iterable
+
 from story.details import WORDS, to_describe
+from story.sheets import SHEET_KINDS, missing_words, wanted
 from story.text import normalise
 
 CORE = (("envie", "Qui veut quoi"), ("obstacle", "Ce qui l'empêche"),
@@ -19,12 +22,14 @@ def _item(kind: str, text: str, scene_id=None, to=None) -> dict:
     return {"kind": kind, "text": text, "scene_id": scene_id, "to": to}
 
 
-def progress_of(story: dict, entries: list, scenes: list) -> dict:
+def progress_of(story: dict, entries: list, scenes: list, sheets: Iterable = ()) -> dict:
     known = {normalise(e["title"]) for e in entries if e["kind"] == "core"}
     core = [{"name": name, "text": text, "known": name in known} for name, text in CORE]
     stage = "plan" if story["format"] else "format" if story["core_ready"] else "core"
     links = _links(scenes) if story["format"] == "game" else []
-    to_describe = _to_describe(story["format"], scenes) if story["format"] else []
+    needed = wanted(scenes, list(sheets), story["format"])
+    sheets_left = [item for item in needed if item["missing"]]
+    to_describe = _to_describe(story["format"], scenes, sheets) if story["format"] else []
     described = len(scenes) - len(to_describe) if story["format"] else 0
     if stage == "core":
         left = [_item("core", f"{point['text']}.") for point in core if not point["known"]]
@@ -33,23 +38,33 @@ def progress_of(story: dict, entries: list, scenes: list) -> dict:
         left, line = [_item("format", "Choisir la forme de l'histoire.")], "La forme · à choisir"
     else:
         left = _left(story, scenes, links)
-        line = _line(story, scenes, links, left) if left else _described_line(story["format"], described, len(scenes))
+        line = _line(story, scenes, links, left) if left else _described_line(story["format"], described, len(scenes), len(needed), len(sheets_left))
     return {"stage": stage, "complete": stage == "plan" and not left, "line": line, "core": core, "scenes": len(scenes),
             "target": story["target"], "paths": len(links), "paths_closed": sum(end is not None for _, _, end in links),
             "reachable": len(_reached(links, {0})) if story["format"] == "game" and scenes else None, "left": left,
-            "described": described, "to_describe": to_describe}
+            "described": described, "to_describe": to_describe,
+            "sheets": {kind: _family(kind, needed) for kind in SHEET_KINDS} if story["format"] else {},
+            "sheets_left": [{"kind": "sheet", "text": missing_words(item), "sheet_kind": item["kind"], "name": item["name"],
+                             "sheet_id": item["sheet"]["id"] if item["sheet"] else None} for item in sheets_left]}
+
+
+def _family(kind: str, needed: list) -> dict:
+    ours = [item for item in needed if item["kind"] == kind]
+    return {"done": sum(not item["missing"] for item in ours), "total": len(ours)}
 
 
 def _sentence(names: list[str]) -> str:
     return " et ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
-def _to_describe(format: str, scenes: list) -> list[dict]:
+def _to_describe(format: str, scenes: list, sheets: Iterable) -> list[dict]:
     return [_item("describe", f"« {scenes[n]['title']} » : il manque {_sentence([WORDS[name] for name in names])}.", scenes[n].get("id"))
-            for n, names in to_describe(scenes, format)]
+            for n, names in to_describe(scenes, format, sheets)]
 
 
-def _described_line(format: str, described: int, total: int) -> str:
+def _described_line(format: str, described: int, total: int, sheets: int, sheets_left: int) -> str:
+    if described == total and sheets_left:
+        return f"Scènes décrites · {_count(sheets - sheets_left, 'fiche')} sur {sheets}"
     if described == total:
         return "Prêt à écrire" if format in ("short_story", "novel") else "Prêt à développer"
     return f"Plan complet · {_count(described, 'scène')} sur {total} décrite{'s' if described > 1 else ''}"

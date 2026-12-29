@@ -152,6 +152,7 @@ def test_the_agent_gets_what_is_left_and_not_the_choices_of_the_person(service, 
     service.say(story, "suite", None)
     told = asked[-1]["avancement"]
     assert told.pop("description") == {"decrites": 0, "scenes": 1, "reste": [{"scene": "A", "manque": ["opening", "trigger", "shifts", "mood", "setting"]}]}
+    assert told.pop("fiches") == {"faites": 0, "total": 0, "reste": [], "autres_noms": {}}
     assert told == {"taille_visee": None, "scenes": 1, "complet": False, "reste_total": 0, "reste": []}
     service.update_story(story, {"format": "game"})
     add(service, story, "A", *[f"S{n}" for n in range(12)])
