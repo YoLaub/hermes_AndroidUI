@@ -88,6 +88,12 @@ def test_a_sheet_holds_every_name_it_has_in_the_scenes(service, story):
     assert service.notebook(story)["progress"]["sheets"]["character"] == {"done": 1, "total": 1}
 
 
+def test_the_names_without_a_sheet_are_listed_for_the_app(service, story):
+    assert service.notebook(story)["names_left"] == {"place": ["Le phare", "Le port"], "character": ["Alice", "La gardienne", "Un rôdeur"]}
+    service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["la gardienne"]})
+    assert service.notebook(story)["names_left"]["character"] == ["Un rôdeur"]
+
+
 def test_a_renamed_sheet_keeps_its_scenes(service, story):
     made = service.save_sheet(story, None, {"kind": "character", "title": "Alice"})["id"]
     group = service.save_sheet(story, made, {"title": "Alice Morvan"})["change_group"]

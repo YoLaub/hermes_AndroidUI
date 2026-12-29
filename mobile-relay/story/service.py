@@ -108,6 +108,8 @@ class StoryService:
         return {"story": _story_view(story), "entries": entries, "scenes": scenes,
                 "sheets": [{**sheet, "scenes": [scenes[n]["id"] for n in scenes_of(sheet, scenes)],
                             "missing": missing_in_sheet(sheet, story["format"])} for sheet in sheets],
+                "names_left": {kind: [name for name, _ in names_used(scenes, kind).values() if not find_sheet(sheets, kind, name)]
+                               for kind in SHEET_KINDS},
                 "progress": progress_of(story, entries, scenes, sheets),
                 "proposals": [self._proposal_view(p, entries, scenes, sheets)
                               for p in self.store.rows("proposal", story_id=story_id, status="open")],
