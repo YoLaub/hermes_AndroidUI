@@ -106,7 +106,7 @@ class StoryService:
         scenes = [_scene_view(node) for node in self.store.rows("plan_node", story_id=story_id, archived=0)]
         sheets = [sheet_of(row) for row in self.store.rows("sheet", story_id=story_id)]
         return {"story": _story_view(story), "entries": entries, "scenes": scenes,
-                "sheets": [{**sheet, "scenes": [scenes[n]["id"] for n in scenes_of(sheet, scenes)],
+                "sheets": [{**{k: v for k, v in sheet.items() if k != "asked"}, "scenes": [scenes[n]["id"] for n in scenes_of(sheet, scenes)],
                             "missing": missing_in_sheet(sheet, story["format"])} for sheet in sheets],
                 "names_left": {kind: [name for name, _ in names_used(scenes, kind).values() if not find_sheet(sheets, kind, name)]
                                for kind in SHEET_KINDS},
@@ -225,6 +225,7 @@ class StoryService:
             message = self.store.get("turn", turn_id)["text"]
             shown = contract.titles_shown(self.store, story_id, message)
             sheets_shown = contract.sheets_shown(self.store, story_id, message)
+            raised = contract.raised(self.store, story_id, answer)
         details = [d for d in answer.details if d.field in DETAILS and d.content.strip()]
         advice = answer.format_advice
         advised = contract.advised_format(advice.format) if advice else None
@@ -235,7 +236,9 @@ class StoryService:
                 "certainty": note.certainty, "origin": "person", "quote": note.quote})["id"] for note in notes]
             described, added = self._describe(change, story_id, details, answer.proposals, said, shown)
             sheeted, sheets = self._fill_sheets(change, story_id, answer.sheets, said, sheets_shown)
-            described, added = [*described, *sheeted], [*added, *sheets]
+            described, added = [*described, *sheeted], [*added, *sheets, *self._split_places(change, story_id, answer.places)]
+            for sheet, asked in raised:
+                change.update("sheet", sheet["id"], {"asked": json.dumps([*sheet["asked"], *asked])}, logged=False)
             reply = change.insert("turn", {
                 "story_id": story_id, "author": "agent", "text": answer.reply, "status": "answered",
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
@@ -304,15 +307,35 @@ class StoryService:
                 sheet = _write_sheet(change, story_id, sheet, {"kind": item.kind, "title": name, "boxes": told})
                 sheets = [*[s for s in sheets if s["id"] != sheet["id"]], sheet]
                 described += [{"sheet": name, "kind": item.kind, "field": field, "content": text} for field, text in told.items()]
-            also = [used[item.kind][key][0] for key in dict.fromkeys(map(normalise, item.also))
-                    if key in used[item.kind] and key != normalise(name) and not find_sheet(sheets, item.kind, key)]
+            also, merged = [], []
+            for key in dict.fromkeys(map(normalise, item.also)):
+                owner = find_sheet(sheets, item.kind, key)
+                if owner and normalise(owner["title"]) != normalise(name) and owner["title"] not in merged:
+                    merged.append(owner["title"])
+                elif not owner and key in used[item.kind] and key != normalise(name):
+                    also.append(used[item.kind][key][0])
+            also = [*merged, *also]
             if new or also:
-                kept = added.setdefault((item.kind, normalise(name)), {"kind": item.kind, "title": name, "names": [], "boxes": {}})
+                kept = added.setdefault((item.kind, normalise(name)), {"kind": item.kind, "title": name, "names": [], "boxes": {}, "merged": []})
                 kept["sheet_id"] = sheet["id"] if sheet else None
                 kept["boxes"] |= new
                 kept["names"] += [other for other in also if other not in kept["names"]]
-        return described, [{"kind": s["kind"], "title": s["title"], "content": text_of(s["kind"], s["boxes"], s["names"]),
+                kept["merged"] += [other for other in merged if other not in kept["merged"]]
+        return described, [{"kind": s["kind"], "title": s["title"], "content": "\n".join(
+                                [text_of(s["kind"], s["boxes"], s["names"]), *(f"La fiche « {other} » rejoint celle-ci." for other in s["merged"])]),
                             "scene": json.dumps({"sheet": s}, ensure_ascii=False)} for s in added.values()]
+
+    @staticmethod
+    def _split_places(change: Change, story_id: str, places: list) -> list[dict]:
+        """One proposal for all the scenes whose place gets a name of its own."""
+        nodes, found = _live(change, "plan_node", story_id, "archived = 0"), {}
+        for item in places:
+            node, place = _find(nodes, "title", item.scene), item.place.strip()
+            if node and place and normalise(place) != normalise(json.loads(node["fields"]).get("place") or ""):
+                found[node["id"]] = (node["title"], place)
+        lines = [f"« {title} » : {place}" for title, place in found.values()]
+        return [{"kind": "place", "content": "\n".join(["Préciser le lieu de ces scènes :", *lines]),
+                 "scene": json.dumps({"places": {key: place for key, (_, place) in found.items()}}, ensure_ascii=False)}] if found else []
 
     def _fail(self, story_id: str, turn_id: str, code: str, detail: str = "") -> None:
         logger.warning("event=story_turn outcome=%s detail=%s", code, detail)
@@ -335,7 +358,11 @@ class StoryService:
             if accepted and proposal["kind"] == "scene":
                 self._accept_scene(change, story_id, proposal, edits or {})
             elif accepted and proposal["scene"]:
-                self._accept_sheet(change, story_id, json.loads(proposal["scene"])["sheet"], edits or {})
+                proposed = json.loads(proposal["scene"])
+                if "places" in proposed:
+                    self._accept_places(change, proposed["places"], edits or {})
+                else:
+                    self._accept_sheet(change, story_id, proposed["sheet"], edits or {})
             elif accepted:
                 self._accept_entry(change, story_id, proposal, edits or {})
         return {"change_group": change.group}
@@ -357,10 +384,31 @@ class StoryService:
         sheets = [sheet_of(row) for row in _live(change, "sheet", story_id)]
         # Since the proposal, the sheet may have been renamed, removed, or opened under another of its names.
         sheet = next((s for s in sheets if s["id"] == proposed["sheet_id"]), None) or find_sheet(sheets, proposed["kind"], proposed["title"])
-        names = [name for name in proposed["names"] if not find_sheet(sheets, proposed["kind"], name)]
+        names, boxes = [], {}
+        for name in proposed["names"]:
+            owner = find_sheet(sheets, proposed["kind"], name)
+            if owner is None:
+                names.append(name)
+            elif (sheet is None or owner["id"] != sheet["id"]) and name in proposed.get("merged", []):
+                change.delete("sheet", owner["id"])
+                sheets.remove(owner)
+                names += [owner["title"], *owner["names"]]
+                boxes = {**owner["boxes"], **boxes}
+        boxes = {name: text for name, text in boxes.items() if not (sheet and sheet["boxes"].get(name))}
         _write_sheet(change, story_id, sheet, {"kind": proposed["kind"], "title": sheet["title"] if sheet else proposed["title"],
                                                "names": [*(sheet["names"] if sheet else []), *names],
-                                               "boxes": {**proposed["boxes"], **edits}}, "agent_accepted")
+                                               "boxes": {**boxes, **proposed["boxes"], **edits}}, "agent_accepted")
+
+    @staticmethod
+    def _accept_places(change: Change, places: dict, edits: dict) -> None:
+        if edits:
+            raise Invalid("places are changed in their scenes")
+        for scene_id, place in places.items():
+            try:
+                node = change.get("plan_node", scene_id)
+            except NotFound:  # removed since the proposal
+                continue
+            change.update("plan_node", scene_id, {"fields": json.dumps({**json.loads(node["fields"]), "place": place}, ensure_ascii=False)})
 
     @staticmethod
     def _accept_scene(change: Change, story_id: str, proposal: dict, edits: dict) -> None:
@@ -476,6 +524,8 @@ class StoryService:
     def _proposal_view(proposal: dict, entries: list, scenes: list, sheets: list) -> dict:
         proposed = json.loads(proposal["scene"]) if proposal["scene"] else None
         view = {k: proposal[k] for k in ("id", "turn_id", "kind", "title", "content")}
+        if proposed and "places" in proposed:
+            return {**view, "scene": None, "sheet": None, "before": None, "fixed": True}
         if proposed and "sheet" in proposed:
             old = find_sheet(sheets, proposal["kind"], proposal["title"])
             return {**view, "scene": None, "sheet": proposed["sheet"],

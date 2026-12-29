@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS sheet (
     title TEXT NOT NULL CHECK (length(trim(title)) > 0),
     fields TEXT NOT NULL DEFAULT '{{"names": [], "boxes": {{}}}}',
     origin TEXT NOT NULL DEFAULT 'person' CHECK (origin IN ('person', 'agent_accepted')),
+    asked TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -235,8 +236,9 @@ class StoryStore:
             os.makedirs(os.path.dirname(path), exist_ok=True)
         with self._transaction() as conn:
             conn.executescript(_SCHEMA)
-            if "target" not in {column["name"] for column in conn.execute("PRAGMA table_info(story)")}:
-                conn.execute("ALTER TABLE story ADD COLUMN target INTEGER")
+            for table, column, kind in (("story", "target", "INTEGER"), ("sheet", "asked", "TEXT NOT NULL DEFAULT '[]'")):
+                if column not in {found["name"] for found in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

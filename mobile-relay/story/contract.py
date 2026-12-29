@@ -12,7 +12,17 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 
 from story.details import DETAILS, to_describe
 from story.progress import progress_of
-from story.sheets import SHARED, SHEET_KINDS, find_sheet, names_used, sheet_of, sheets_of, wanted
+from story.sheets import (
+    SHARED,
+    SHEET_KINDS,
+    find_sheet,
+    names_used,
+    place_to_split,
+    sheet_of,
+    sheets_of,
+    vague_sheet,
+    wanted,
+)
 from story.store import MAX_SCENES, NotFound, StoryStore
 from story.text import normalise, words_of
 
@@ -62,11 +72,14 @@ Une fiche dit une seule fois à quoi ressemble un lieu ou un personnage, pour to
 - sheets remplit ces cases. Propose la fiche entière d'un coup, sans attendre : toutes les cases que « manque » cite, courtes et concrètes, tirées du carnet et des scènes déjà décrites ; ta question porte sur le choix qui change le plus de choses dans cette fiche. quote = les mots exacts de la personne si la case vient d'elle, sinon vide. Les cases facultatives : seulement si tu as quelque chose de précis, ne les réclame jamais.
 - Ce que la personne dit du corps, du visage, de la tenue ou des manières d'un personnage, ou de l'aspect d'un lieu, va dans sa fiche (sheets), même si la fiche est déjà faite et même pendant la description d'une scène ; dans details seulement si elle dit que cela ne vaut que pour cette scène. N'en perds rien : chaque trait dit va dans une case, et la case garde aussi ce qu'elle disait déjà de juste.
 - Un même lieu ou personnage porte souvent plusieurs noms dans les scènes (avancement.fiches.reste et autres_noms) : une seule fiche, name = le nom le plus juste, also = ses autres noms, copiés exactement. Dans le doute, demande.
-- Si un nom couvre des lieux vraiment différents, dis-le dans warnings au lieu d'inventer un lieu moyen.
+- avancement.fiches.lieu_a_separer : ce nom de lieu sert à plusieurs scènes sans dire lequel (« Une rue », « Une maison »). Avant toute fiche de ce lieu, répartis ces scènes dans places : scene = titre exact, place = le nom propre et court du lieu précis, le même pour les scènes qui le partagent, tiré de leur description ; laisse de côté celles dont tu doutes et pose ta question sur elles. Si la personne dit que c'est partout le même lieu, garde-le. N'invente jamais un lieu moyen.
+- Si la personne dit que deux fiches parlent du même lieu ou personnage, réunis-les : sheets avec name = la fiche à garder, also = le nom de l'autre, et dans boxes les cases où les deux se complètent ou se contredisent, réécrites en une seule.
+- Une case doit suffire à quelqu'un qui n'a jamais parlé avec la personne pour dessiner ou construire : au moins deux choses précises qu'on peut voir (forme, matière, couleur, objet, usure, mesure). « Assez grande », « une tenue sobre », « un visage marqué », « une ambiance étrange » ne suffisent pas. Quand la personne reste vague, garde ses mots et propose la case complétée ; ta question porte sur le trait qu'on n'oublie pas.
+- avancement.fiches.a_preciser, quand il ne reste rien d'autre à faire : ces cases d'une fiche sont trop vagues. Propose-les réécrites plus précisément dans sheets, à partir du carnet et des scènes, en nommant la fiche dans reply ou question. Une seule fois : si la personne dit que c'est bien ainsi, n'insiste pas. Tu peux dire que l'histoire est prête, et que ceci n'est qu'un plus.
 - Une scène ne répète pas ses fiches : setting et outfits n'y disent que ce qui change par rapport à elles.
 - fiche_non_montree : cette fiche existe, mais son contenu n'est pas dans ce message, faute de place. Ne la redemande pas et ne la récris pas.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"sheets":[{"kind":"place|character","name":str,"also":[str],"boxes":[{"field":"une case de cette fiche","content":str,"quote":str}]}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"sheets":[{"kind":"place|character","name":str,"also":[str],"boxes":[{"field":"une case de cette fiche","content":str,"quote":str}]}],"places":[{"scene":"titre exact","place":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -123,6 +136,12 @@ class FilledSheet(BaseModel):
     boxes: list[Box] = Field(default_factory=list, max_length=30)
 
 
+class ScenePlace(BaseModel):
+    """Where a scene happens, when its place was too vague a name."""
+    scene: str = Field(max_length=4000)
+    place: str = Field(max_length=500)
+
+
 class Note(BaseModel):
     kind: Literal["core", "character", "place", "rule", "decision", "gap"]
     title: Optional[str] = Field(None, max_length=200)
@@ -170,6 +189,7 @@ class Answer(BaseModel):
     proposals: list[Proposal] = Field(max_length=12)
     details: list[Detail] = Field(default_factory=list, max_length=60)
     sheets: list[FilledSheet] = Field(default_factory=list, max_length=12)
+    places: list[ScenePlace] = Field(default_factory=list, max_length=60)
     warnings: list[str] = Field(default_factory=list, max_length=10)
     core_ready: bool = False
     format_advice: Optional[FormatAdvice] = None
@@ -331,16 +351,41 @@ def _progress_told(story: dict, entries: list, scenes: list, sheets: list) -> di
             "fiches": _sheets_left_told(story, scenes, sheets)}
 
 
+def to_raise(story: dict, scenes: list, sheets: list) -> tuple[Optional[dict], Optional[dict]]:
+    """What is filled but would not help who makes the work: a vague sheet once nothing else is left, a place to split."""
+    if not story["format"]:
+        return None, None
+    done = not to_describe(scenes, story["format"], sheets)
+    return vague_sheet(scenes, sheets, story["format"]) if done else None, place_to_split(scenes, sheets)
+
+
+def raised(store: StoryStore, story_id: str, answer: "Answer") -> list[tuple[dict, list[str]]]:
+    """The sheets the agent has just spoken of as it was asked to, and what is not to be asked again."""
+    scenes, sheets = _scenes(store, story_id), _sheets(store, story_id)
+    vague, split = to_raise(store.get("story", story_id), scenes, sheets)
+    text = f" {normalise(' '.join([answer.reply, answer.question, *answer.leads, *(s.name for s in answer.sheets)]))} "
+
+    def spoken(sheet: dict) -> bool:
+        return any(f" {normalise(name)} " in text for name in (sheet["title"], *sheet["names"]))
+    found = [(vague["sheet"], vague["boxes"])] if vague and spoken(vague["sheet"]) else []
+    if split and split["sheet"] and (answer.places or spoken(split["sheet"])):
+        found.append((split["sheet"], ["names"]))
+    return found
+
+
 def _sheets_left_told(story: dict, scenes: list, sheets: list) -> dict:
     """Those of the next scene to describe come first. A name of one scene needs no sheet, but may be another name of one."""
     needed = wanted(scenes, sheets, story["format"])
     following = [n for n, _ in to_describe(scenes, story["format"], sheets)][:1]
     left = sorted((item for item in needed if item["missing"]), key=lambda item: not set(following) & set(item["scenes"]))
+    vague, split = to_raise(story, scenes, sheets)
     others = {kind: [name for name, where in names_used(scenes, kind).values() if len(where) < SHARED and not find_sheet(sheets, kind, name)]
               for kind in SHEET_KINDS}
     return {"faites": sum(not item["missing"] for item in needed), "total": len(needed),
             "reste": [{"kind": item["kind"], "name": item["name"], "manque": item["missing"], "scenes": len(item["scenes"])}
                       for item in left[:SHEETS_LEFT_TOLD]],
+            "a_preciser": {"kind": vague["sheet"]["kind"], "name": vague["sheet"]["title"], "cases": vague["boxes"]} if vague else None,
+            "lieu_a_separer": {"name": split["name"], "scenes": [scenes[n]["title"] for n in split["scenes"]]} if split else None,
             "autres_noms": {kind: names for kind, names in others.items() if names} if left else {}}
 
 

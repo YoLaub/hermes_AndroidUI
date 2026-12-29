@@ -76,6 +76,8 @@ data class Sheet(
     /** Ids of its scenes, and keys of the boxes still needed; counted by the relay. */
     val scenes: List<String> = emptyList(),
     val missing: List<String> = emptyList(),
+    /** In a proposal: titles of the sheets that join this one. */
+    val merged: List<String> = emptyList(),
 )
 
 /** What a proposal would replace: a scene has a summary, an element has a content. */
@@ -91,6 +93,8 @@ data class Proposal(
     val scene: Scene? = null,
     val sheet: Sheet? = null,
     val before: Before? = null,
+    /** Kept or thrown away as it is. */
+    val fixed: Boolean = false,
     @SerialName("turn_id") val turnId: String? = null,
 )
 
