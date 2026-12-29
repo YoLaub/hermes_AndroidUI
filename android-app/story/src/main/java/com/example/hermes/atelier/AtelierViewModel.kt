@@ -16,6 +16,7 @@ import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.PendingIdea
 import com.example.hermes.atelier.data.Scene
 import com.example.hermes.atelier.data.Settings
+import com.example.hermes.atelier.data.Sheet
 import com.example.hermes.atelier.data.Story
 import com.example.hermes.atelier.data.StoryApi
 import com.example.hermes.atelier.data.connectionFrom
@@ -41,6 +42,8 @@ sealed interface Screen {
     data class OpenStory(val id: String, val tab: Tab = Tab.Discussion) : Screen
     data class EditEntry(val id: String?, val kind: String, val text: String) : Screen
     data class EditScene(val scene: Scene) : Screen
+    data class Sheets(val kind: SheetKind) : Screen
+    data class EditSheet(val sheet: Sheet) : Screen
     data object ChooseFormat : Screen
     data object History : Screen
     data object Progress : Screen
@@ -246,9 +249,9 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
         load(id)
     }
 
-    /** The description of a scene, as the person changed it box by box. */
-    fun decideDetails(proposalId: String, details: Map<Detail, String>) = change("Gardé.") { api, id ->
-        api.decide(id, proposalId, true, buildJsonObject { details.forEach { (detail, text) -> put(detail.key, JsonPrimitive(text)) } })
+    /** The description of a scene or a sheet, as the person changed it box by box. */
+    fun decideBoxes(proposalId: String, boxes: Map<String, String>) = change("Gardé.") { api, id ->
+        api.decide(id, proposalId, true, buildJsonObject { boxes.forEach { (key, text) -> put(key, JsonPrimitive(text)) } })
     }
 
     /** [title] and [text] replace the agent's when the person changed them. */
@@ -272,6 +275,9 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The next exchange is about how this scene looks and sounds. */
     fun describe(title: String) = talkAbout("Décrivons la scène « $title ».")
+
+    /** The next exchange is about how this place or character looks. */
+    fun describe(kind: SheetKind, name: String) = talkAbout(if (kind == SheetKind.Place) "Faisons la fiche du lieu « $name »." else "Faisons la fiche du personnage « $name ».")
 
     private fun talkAbout(message: String) = act {
         val id = book?.story?.id ?: return@act
@@ -317,6 +323,10 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
     fun saveScene(scene: Scene) = change("Scène enregistrée.") { api, story -> api.saveScene(story, scene).also { back() } }
 
     fun removeScene(id: String) = change("Scène retirée.") { api, story -> api.removeScene(story, id).also { back() } }
+
+    fun saveSheet(sheet: Sheet) = change("Fiche enregistrée.") { api, story -> api.saveSheet(story, sheet).also { back() } }
+
+    fun removeSheet(id: String) = change("Fiche retirée.") { api, story -> api.removeSheet(story, id).also { back() } }
 
     fun moveScene(index: Int, by: Int) {
         val ids = book?.scenes?.map { it.id }?.toMutableList() ?: return

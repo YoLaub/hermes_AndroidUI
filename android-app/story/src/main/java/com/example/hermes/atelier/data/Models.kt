@@ -64,6 +64,20 @@ data class Scene(
     @SerialName("details_only") val detailsOnly: Boolean = false,
 )
 
+/** What a place or a character looks like, for all its scenes. [names]: the others it has there; [boxes]: only the filled ones. */
+@Serializable
+data class Sheet(
+    val id: String = "",
+    val kind: String,
+    val title: String,
+    val names: List<String> = emptyList(),
+    val boxes: Map<String, String> = emptyMap(),
+    val origin: String = "person",
+    /** Ids of its scenes, and keys of the boxes still needed; counted by the relay. */
+    val scenes: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+)
+
 /** What a proposal would replace: a scene has a summary, an element has a content. */
 @Serializable
 data class Before(val title: String = "", val content: String = "", val summary: String = "")
@@ -75,6 +89,7 @@ data class Proposal(
     val title: String = "",
     val content: String,
     val scene: Scene? = null,
+    val sheet: Sheet? = null,
     val before: Before? = null,
     @SerialName("turn_id") val turnId: String? = null,
 )
@@ -116,6 +131,14 @@ data class CorePoint(val name: String, val text: String, val known: Boolean = fa
 @Serializable
 data class Left(val kind: String, val text: String, @SerialName("scene_id") val sceneId: String? = null, val to: String? = null)
 
+/** Sheets of one kind that serve several scenes. */
+@Serializable
+data class Family(val done: Int = 0, val total: Int = 0)
+
+/** A sheet to finish, or to open when [sheetId] is null. */
+@Serializable
+data class SheetLeft(val text: String, val name: String, @SerialName("sheet_kind") val sheetKind: String, @SerialName("sheet_id") val sheetId: String? = null)
+
 /** How far the story is; counted by the relay (story/progress.py). */
 @Serializable
 data class Progress(
@@ -131,6 +154,8 @@ data class Progress(
     /** Scenes whose description is whole, and the others. */
     val described: Int = 0,
     @SerialName("to_describe") val toDescribe: List<Left> = emptyList(),
+    val sheets: Map<String, Family> = emptyMap(),
+    @SerialName("sheets_left") val sheetsLeft: List<SheetLeft> = emptyList(),
 )
 
 @Serializable
@@ -138,6 +163,9 @@ data class Notebook(
     val story: Story,
     val entries: List<Entry> = emptyList(),
     val scenes: List<Scene> = emptyList(),
+    val sheets: List<Sheet> = emptyList(),
+    /** Names of the scenes that no sheet holds, for each kind. */
+    @SerialName("names_left") val namesLeft: Map<String, List<String>> = emptyMap(),
     val proposals: List<Proposal> = emptyList(),
     val turns: List<Turn> = emptyList(),
     val ideas: List<Idea> = emptyList(),

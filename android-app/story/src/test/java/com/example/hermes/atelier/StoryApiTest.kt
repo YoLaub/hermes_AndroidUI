@@ -70,6 +70,37 @@ class StoryApiTest {
         assertTrue(fields.keys.containsAll(Detail.entries.map { it.key }))
     }
 
+    @Test fun `a sheet is read, proposed and sent back`() = runTest {
+        val api = api(200, recorded("sheets.json"))
+        val book = api.notebook("s1")
+        val place = book.sheets.first()
+        assertEquals(listOf("place", "Le phare", 2, emptyList<String>()), listOf(place.kind, place.title, place.scenes.size, place.missing))
+        assertTrue(place.boxes.getValue("size").isNotBlank())
+        val proposed = book.proposals.single().sheet!!
+        assertEquals(listOf("La gardienne"), proposed.names)
+        assertEquals(listOf("body", "face", "outfit"), SheetKind.Character.boxes.map { it.key }.filter { it in proposed.boxes })
+        assertEquals(listOf(1 to 1, 0 to 2), SheetKind.entries.map { kind -> book.progress!!.sheets.getValue(kind.key).let { it.done to it.total } })
+        assertEquals("Alice", book.progress!!.sheetsLeft.first().name)
+        assertEquals(listOf("La cave du phare", "En haut du phare"), book.namesLeft["place"])
+        api.saveSheet("s1", place.copy(title = "La tour", names = listOf("Le phare"), boxes = mapOf("size" to "Haute")))
+        api.saveSheet("s1", place.copy(id = ""))
+        assertEquals("""{"title":"La tour","names":["Le phare"],"boxes":{"size":"Haute"}}""", body(sent[1]))
+        assertEquals("PATCH" to "/api/story/stories/s1/sheets/${place.id}", sent[1].method to sent[1].url.encodedPath)
+        assertEquals("POST", sent[2].method)
+        assertTrue(body(sent[2]).startsWith("""{"kind":"place","title":"Le phare""""))
+    }
+
+    @Test fun `a notebook of an older relay has no sheet`() = runTest {
+        val book = api(200, recorded("notebook.json")).notebook("s1")
+        assertTrue(book.sheets.isEmpty() && book.namesLeft.isEmpty() && book.progress!!.sheetsLeft.isEmpty())
+    }
+
+    @Test fun `what a character wants is needed in a book only`() {
+        val wants = SheetKind.Character.boxes.first { it.key == "wants" }
+        assertEquals(listOf(true, true, false, false), listOf("novel", "short_story", "game", null).map(wants::neededFor))
+        assertEquals(listOf("size", "materials", "light", "traces"), SheetKind.Place.boxes.filter { it.neededFor("game") }.map { it.key })
+    }
+
     @Test fun `a notebook kept from before the progress is still read`() = runTest {
         assertNull(api(200, """{"story":{"id":"s","title":"A"}}""").notebook("s").progress)
     }

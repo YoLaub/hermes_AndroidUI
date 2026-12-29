@@ -61,9 +61,13 @@ Bold: needed for the sheet to count as done. The others are offered once, never 
 | Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won**, **what one plays with** (keyboard and mouse, pad, touch), how crude it may be |
 | Voice of the telling (one per novel) | **who tells**, **tense**, **distance**, rhythm, what is forbidden |
 
-- A sheet belongs to one story, like everything else. It is named once; scenes, shots and pages point to it by id, not by title.
+- A sheet belongs to one story, like everything else. **It holds every name it goes by in the scenes** (« La mort », « L'ange de la
+  mort »): one name settled once serves all the scenes that use it, and those written later. Renaming a sheet keeps its old name among
+  them. A name belongs to one sheet of its kind. The export gives ids.
 - A character or place already in the notebook is offered as the start of its sheet. Nothing is converted without the person.
-- Sheets are asked only for what the plan uses. A name found in a scene without a sheet is a point left.
+- Sheets are asked only for what comes back in two scenes or more; what is seen once is described in its scene, and may have a sheet if
+  the person wants one. Measured on the first real plan: 16 places and 21 names for 44 scenes, 9 and 11 of them used once.
+- What a whole sheet says is not asked again in its scenes: `setting` once the place is done, `outfits` once everybody there is.
 - A sheet can hold a reference: a link, or an image. See §8 for what is not known yet.
 
 ## 4. The scene
@@ -144,7 +148,7 @@ The JSON of the user's own film workflow is such an adapter, once its format is 
 ## 7. Technical consequences
 
 - **Data:** two tables, `sheet` (kind, title, boxes) and `block` (shot or page, scene, position, boxes), both by foreign key to the story
-  and in the change log. Links to sheets are kept by id in the scene and block boxes. A way (§4.2) and a key action (§4.3) are blocks too, of kind `way` and `action`.
+  and in the change log. The names of a scene lead to its sheets (§3), so a scene stores no link; blocks keep the ids of theirs. A way (§4.2) and a key action (§4.3) are blocks too, of kind `way` and `action`.
 - **New form:** `FORMATS` is a CHECK of the `story` table: SQLite needs the table rebuilt. Copy of the database first, test on a copy.
 - **What the agent reads:** sheets used by the scenes under discussion, whole; the others by name. Same rule as for the
   descriptions: it is told what it does not see, and cannot write over it.
@@ -158,7 +162,7 @@ The JSON of the user's own film workflow is such an adapter, once its format is 
 | Language of the prompts: the person's, English, or both | the same three shots generated in both languages with the first tool used |
 | Can the agent look at a reference image through the gateway? | one real request; until then the image is only stored and exported |
 | Minimum of words for each box | counted on the user's own stories, not guessed |
-| Screens of the sheets, shots and pages | mock-ups, with the existing design system |
+| Screens of the shots and pages | sheets are drawn in the current style of the app (**Decided** 2026-12-29); the others are still open |
 
 ## 9. Stages
 
@@ -166,7 +170,7 @@ Each one is used for real before the next.
 
 | Stage | Holds | Exit |
 |---|---|---|
-| 1. Sheets | places and characters, and the opening of a scene (§4.1), for every form; scenes point to them | a sheet corrected once shows in all its scenes and in the export |
+| 1. Sheets (coded 2026-12-29) | places and characters, and the opening of a scene (§4.1), for every form; scenes point to them | a sheet corrected once shows in all its scenes and in the export |
 | 2. Game | crowds, enemies, bosses, weapons, powers, rules, ways, key actions | the export of an invented game is given to a fresh session, which lists its questions: none is about a box of §3 or §4 |
 | 3. Film and series | style, objects, shots, neutral prompts | three shots of the same character generated from the prompts alone, compared by the user |
 | 4. Illustrated book | new form, pages, picture prompts | an invented book of eight double pages exported whole |

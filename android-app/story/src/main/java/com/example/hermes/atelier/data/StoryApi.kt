@@ -106,6 +106,21 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
     suspend fun removeScene(storyId: String, sceneId: String): Done =
         send("DELETE", "/stories/$storyId/scenes/$sceneId", Done.serializer())
 
+    /** Adds a sheet, or changes [Sheet.id]. An empty box is taken away. */
+    suspend fun saveSheet(storyId: String, sheet: Sheet): Done {
+        val fields = buildJsonObject {
+            if (sheet.id.isEmpty()) put("kind", JsonPrimitive(sheet.kind))
+            put("title", JsonPrimitive(sheet.title))
+            put("names", buildJsonArray { sheet.names.forEach { add(JsonPrimitive(it)) } })
+            put("boxes", body(*sheet.boxes.toList().toTypedArray()))
+        }
+        return if (sheet.id.isEmpty()) send("POST", "/stories/$storyId/sheets", Done.serializer(), fields)
+        else send("PATCH", "/stories/$storyId/sheets/${sheet.id}", Done.serializer(), fields)
+    }
+
+    suspend fun removeSheet(storyId: String, sheetId: String): Done =
+        send("DELETE", "/stories/$storyId/sheets/$sheetId", Done.serializer())
+
     suspend fun reorder(storyId: String, sceneIds: List<String>): Done = send("PUT", "/stories/$storyId/scenes/order",
         Done.serializer(), buildJsonObject { put("ids", buildJsonArray { sceneIds.forEach { add(JsonPrimitive(it)) } }) })
 
