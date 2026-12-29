@@ -24,7 +24,7 @@ _DATA = "story.json contient tout : elements (personnages, lieux, règles, déci
 _README = {
     "unity": "Copie le dossier Assets dans celui de ton projet Unity (il ajoute Assets/Atelier).\n"
              "Dans un script : Atelier.Story story = Atelier.Story.Load(); puis story.First et story.Next(choix).\n"
-             "Chaque scène dit aussi son ambiance, son décor, ses tenues, ses objets, ses armes et ses sons, si tu les as décrits.\n"
+             "Chaque scène dit aussi ce qui se passe avant, ce qui la déclenche, ce qui change, son ambiance, son décor, ses tenues, ses objets, ses armes et ses sons, si tu les as décrits.\n"
              "Après un nouvel export, remplace tout le dossier Assets/Atelier.\n\n" + _DATA,
     "godot": "Copie story.json dans ton projet, puis lis-le :\n"
              'var story = JSON.parse_string(FileAccess.get_file_as_string("res://story.json"))\n\n' + _DATA,

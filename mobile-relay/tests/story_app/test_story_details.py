@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 from story import contract
-from story.details import DETAILS, needed_for
+from story.details import DETAILS, OPENING, needed_for
 from story.progress import progress_of
 from story.service import Invalid, StoryService
 from story.store import NotFound, StoryStore
@@ -63,7 +63,7 @@ def of(format, *scenes, target=None):
 def test_each_form_needs_what_it_takes_to_make_it():
     assert set(needed_for("game")) == set(DETAILS)
     assert set(needed_for("film")) == set(needed_for("series")) == set(DETAILS) - {"play"}
-    assert set(needed_for("novel")) == set(needed_for("short_story")) == {"mood", "setting"}
+    assert set(needed_for("novel")) == set(needed_for("short_story")) == {"mood", "setting", *OPENING}
 
 
 def test_a_complete_plan_then_counts_the_scenes_described():
@@ -75,7 +75,23 @@ def test_a_complete_plan_then_counts_the_scenes_described():
 
 def test_when_every_scene_is_described_it_is_ready():
     assert of("film", ALL, target=1)["line"] == "Prêt à développer"
-    assert of("novel", {"mood": "x", "setting": "y"}, target=1)["line"] == "Prêt à écrire"
+    assert of("novel", {"mood": "x", "setting": "y", **dict.fromkeys(OPENING, "z")}, target=1)["line"] == "Prêt à écrire"
+
+
+def test_the_opening_of_a_scene_is_asked_first():
+    """Where one is, what the character does before anything happens, what sets it off, what changes: a game was built without it."""
+    assert OPENING == ("opening", "trigger", "shifts") and tuple(DETAILS)[:3] == OPENING
+    text = of("game", {})["to_describe"][0]["text"]
+    assert text.startswith("« S0 » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance")
+
+
+def test_scenes_described_before_the_opening_existed_are_not_opened_again():
+    """Only the first one, which everybody sees: someone who had finished must not have forty scenes to do again."""
+    old = {name: text for name, text in ALL.items() if name not in OPENING}
+    found = of("game", old, old, {**old, "sounds": ""})
+    assert [item["scene_id"] for item in found["to_describe"]] == ["0", "2"]
+    assert found["to_describe"][0]["text"] == "« S0 » : il manque ce qui se passe avant, ce qui déclenche la scène et ce qui change dans le décor."
+    assert "ce qui déclenche" in found["to_describe"][1]["text"] and found["described"] == 1
 
 
 def test_an_unfinished_plan_speaks_of_the_plan_first():
@@ -205,4 +221,4 @@ def test_the_description_is_exported(service, story, quay):
 
 def test_the_document_lists_the_scenes_still_to_describe(service, story, quay):
     document = next(text for name, text in files(service, story, "document").items() if name.endswith(".md"))
-    assert "« Le quai » : il manque l'ambiance, le décor" in document
+    assert "« Le quai » : il manque ce qui se passe avant," in document

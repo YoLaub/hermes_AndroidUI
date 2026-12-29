@@ -215,6 +215,8 @@ class StoryService:
         said = [t["text"] for t in self.store.rows("turn", story_id=story_id, author="person")]
         said += [d["raw_text"] for d in self.store.rows("idea_drop", story_id=story_id)]
         notes, moved = contract.split_notes(answer.notes, said)
+        with self.store.snapshot():
+            shown = contract.titles_shown(self.store, story_id, self.store.get("turn", turn_id)["text"])
         details = [d for d in answer.details if d.field in DETAILS and d.content.strip()]
         advice = answer.format_advice
         advised = contract.advised_format(advice.format) if advice else None
@@ -223,7 +225,7 @@ class StoryService:
             noted = [change.insert("entry", {
                 "story_id": story_id, "kind": note.kind, "title": note.title or "", "content": note.content,
                 "certainty": note.certainty, "origin": "person", "quote": note.quote})["id"] for note in notes]
-            described, added = self._describe(change, story_id, details, answer.proposals, said)
+            described, added = self._describe(change, story_id, details, answer.proposals, said, shown)
             reply = change.insert("turn", {
                 "story_id": story_id, "author": "agent", "text": answer.reply, "status": "answered",
                 "question": answer.question, "leads": json.dumps(answer.leads, ensure_ascii=False),
@@ -247,13 +249,17 @@ class StoryService:
                     len(notes), len(moved), len(answer.proposals), len(described), len(added))
 
     @staticmethod
-    def _describe(change: Change, story_id: str, details: list, proposals: list, said: list[str]) -> tuple[list[dict], list[dict]]:
-        """Writes what the person said of the scenes; what the agent adds becomes one proposal per scene."""
+    def _describe(change: Change, story_id: str, details: list, proposals: list, said: list[str],
+                  shown: set[str]) -> tuple[list[dict], list[dict]]:
+        """Writes what the person said of the scenes; what the agent adds becomes one proposal per scene.
+
+        So does what would replace a box the agent was not shown: the person sees what was there before."""
         nodes, told, added = _live(change, "plan_node", story_id, "archived = 0"), {}, {}
         for detail in details:
             node = _find(nodes, "title", detail.scene)
             if node is not None:
-                group = told if contract.was_said(detail.quote, said) else added
+                blind = node["title"] not in shown and json.loads(node["fields"]).get(detail.field)
+                group = told if contract.was_said(detail.quote, said) and not blind else added
                 group.setdefault(node["id"], (node, {}))[1][detail.field] = detail.content.strip()
                 continue
             for proposal in proposals:  # a scene of the same answer: its description goes with it
