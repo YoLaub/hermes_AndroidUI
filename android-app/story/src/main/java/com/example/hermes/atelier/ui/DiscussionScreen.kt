@@ -42,12 +42,14 @@ import com.example.hermes.atelier.AtelierViewModel
 import com.example.hermes.atelier.Detail
 import com.example.hermes.atelier.FORMATS
 import com.example.hermes.atelier.Screen
+import com.example.hermes.atelier.SheetKind
 import com.example.hermes.atelier.Step
 import com.example.hermes.atelier.Tab
 import com.example.hermes.atelier.data.Advice
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Proposal
 import com.example.hermes.atelier.data.Scene
+import com.example.hermes.atelier.data.Sheet
 import com.example.hermes.atelier.firstSize
 import com.example.hermes.atelier.formatName
 
@@ -154,7 +156,7 @@ private fun Warning(text: String) = Column(Modifier.fillMaxWidth().clip(Shapes.I
     Text(text, style = Type.Body, color = palette.ink)
 }
 
-private fun kindOf(proposal: Proposal): String = when (proposal.kind) {
+private fun kindOf(proposal: Proposal): String = proposal.sheet?.let { SheetKind.of(it.kind).one } ?: when (proposal.kind) {
     "scene" -> if (proposal.scene?.detailsOnly == true) "décrire une scène" else if (proposal.before == null) "une scène à ajouter" else "remplacer une scène"
     "character" -> "un personnage"
     "place" -> "un lieu"
@@ -169,6 +171,7 @@ private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
     val proposal = step.proposal
     val scene = proposal.scene
     if (scene?.detailsOnly == true) return ProposeDetails(vm, step, scene)
+    proposal.sheet?.let { return ProposeSheet(vm, step, it) }
     var editing by rememberSaveable(proposal.id) { mutableStateOf(false) }
     var title by rememberSaveable(proposal.id) { mutableStateOf(scene?.title.orEmpty()) }
     var text by rememberSaveable(proposal.id) { mutableStateOf(proposal.content) }
@@ -211,37 +214,57 @@ private fun ColumnScope.Propose(vm: AtelierViewModel, step: Step.Propose) {
     }
 }
 
-/** What the agent would add to the description of a scene; a box already filled shows what it held. */
+/** One box of a proposal; [before]: what it already holds. */
+private data class Filled(val key: String, val label: String, val hint: String, val text: String, val before: String?)
+
+/** What the agent would add to the description of a scene. */
 @Composable
 private fun ColumnScope.ProposeDetails(vm: AtelierViewModel, step: Step.Propose, scene: Scene) {
-    val id = step.proposal.id
     val current = vm.book?.scenes?.firstOrNull { it.title == step.proposal.before?.title }
-    val proposed = Detail.entries.filter { it.of(scene).isNotBlank() }
+    ProposeBoxes(vm, step, current?.title ?: scene.title, Detail.entries.filter { it.of(scene).isNotBlank() }
+        .map { Filled(it.key, it.label, it.hint, it.of(scene), current?.let(it.of)) })
+}
+
+@Composable
+private fun ColumnScope.ProposeSheet(vm: AtelierViewModel, step: Step.Propose, sheet: Sheet) {
+    val current = vm.book?.sheets?.firstOrNull { it.kind == sheet.kind && it.title == step.proposal.before?.title }
+    ProposeBoxes(vm, step, current?.title ?: sheet.title, SheetKind.of(sheet.kind).boxes.filter { !sheet.boxes[it.key].isNullOrBlank() }
+        .map { Filled(it.key, it.label, it.hint, sheet.boxes.getValue(it.key), current?.boxes?.get(it.key)) }, sheet.names)
+}
+
+/** Boxes to keep, change one by one or throw away; one already filled shows what it held. [names]: other names of the same sheet. */
+@Composable
+private fun ColumnScope.ProposeBoxes(vm: AtelierViewModel, step: Step.Propose, title: String, proposed: List<Filled>, names: List<String> = emptyList()) {
+    val id = step.proposal.id
     var editing by rememberSaveable(id) { mutableStateOf(false) }
-    val texts = rememberSaveable(id, saver = listSaver({ it.toList() }, { it.toMutableStateList() })) { proposed.map { it.of(scene) }.toMutableStateList() }
+    val texts = rememberSaveable(id, saver = listSaver({ it.toList() }, { it.toMutableStateList() })) { proposed.map { it.text }.toMutableStateList() }
     Middle {
         Spacer(Modifier.weight(1f, fill = false))
         ProposalFrame {
             AgentLine("Proposition ${step.number} sur ${step.total} : ${kindOf(step.proposal)}", strong = true)
-            Text(current?.title ?: scene.title, style = Type.Heading, color = palette.ink)
-            proposed.forEachIndexed { index, detail ->
-                if (editing) LabelledField(texts[index], { texts[index] = it }, detail.label, detail.hint)
+            Text(title, style = Type.Heading, color = palette.ink)
+            proposed.forEachIndexed { index, box ->
+                if (editing) LabelledField(texts[index], { texts[index] = it }, box.label, box.hint)
                 else Column {
-                    Text(detail.label, style = Type.Small, color = palette.muted)
-                    Text(detail.of(scene), style = Type.Body, color = palette.ink)
-                    current?.let(detail.of)?.takeIf { it.isNotBlank() }?.let { Text("Avant : $it", style = Type.Small, color = palette.muted) }
+                    Text(box.label, style = Type.Small, color = palette.muted)
+                    Text(box.text, style = Type.Body, color = palette.ink)
+                    box.before?.takeIf { it.isNotBlank() }?.let { Text("Avant : $it", style = Type.Small, color = palette.muted) }
                 }
+            }
+            if (names.isNotEmpty()) Column {
+                Text("Dans les scènes, c'est aussi", style = Type.Small, color = palette.muted)
+                Text(names.joinToString("\n"), style = Type.Body, color = palette.ink)
             }
         }
     }
     Bottom {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing) {
-                Tap("Garder ma version", { vm.decideDetails(id, proposed.zip(texts).toMap()) }, Modifier.weight(1f), enabled = !vm.busy)
+                Tap("Garder ma version", { vm.decideBoxes(id, proposed.map { it.key }.zip(texts).toMap()) }, Modifier.weight(1f), enabled = !vm.busy)
                 Tap("Annuler", { editing = false }, Modifier.weight(1f), Look.Outline)
             } else {
                 Tap("Garder", { vm.decide(id, true) }, Modifier.weight(1f), enabled = !vm.busy)
-                Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
+                if (proposed.isNotEmpty()) Tap("Modifier", { editing = true }, Modifier.weight(1f), Look.Outline)
                 Tap("Jeter", { vm.decide(id, false) }, Modifier.weight(1f), Look.Outline, enabled = !vm.busy)
             }
         }

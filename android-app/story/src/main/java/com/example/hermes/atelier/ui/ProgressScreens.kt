@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.hermes.atelier.AtelierViewModel
 import com.example.hermes.atelier.Screen
+import com.example.hermes.atelier.SheetKind
 import com.example.hermes.atelier.data.Left
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Progress
@@ -52,7 +53,7 @@ fun ProgressLine(progress: Progress, onClick: () -> Unit) = Row(
     Modifier.padding(16.dp, 4.dp).fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(Shapes.Item)
         .clickable(onClickLabel = "Voir l'avancement", role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    val here = if (!progress.complete) STAGES.indexOf(progress.stage) else if (progress.toDescribe.isNotEmpty()) STAGES.lastIndex else STAGES.size
+    val here = if (!progress.complete) STAGES.indexOf(progress.stage) else if (progress.toDescribe.isNotEmpty() || progress.sheetsLeft.isNotEmpty()) STAGES.lastIndex else STAGES.size
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         STAGES.indices.forEach { index ->
             Box(Modifier.width(18.dp).height(6.dp).clip(CircleShape).background(if (index < here) palette.accent else if (index == here) palette.muted else palette.line))
@@ -69,8 +70,8 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
     Header("Avancement", story.title, story, vm::back)
     Middle {
         Text(progress.line, style = Type.Heading, color = palette.ink)
-        if (progress.complete) Text(if (progress.toDescribe.isEmpty()) "Tu peux t'arrêter là, ou approfondir ce que tu veux : rien ne se ferme."
-            else "Le plan tient. Il reste à dire à quoi les scènes ressemblent, pour pouvoir les fabriquer. Tu peux aussi t'arrêter là.", style = Type.Body, color = palette.muted)
+        if (progress.complete) Text(if (progress.toDescribe.isEmpty() && progress.sheetsLeft.isEmpty()) "Tu peux t'arrêter là, ou approfondir ce que tu veux : rien ne se ferme."
+            else "Le plan tient. Il reste à dire à quoi tout cela ressemble, pour pouvoir le fabriquer. Tu peux aussi t'arrêter là.", style = Type.Body, color = palette.muted)
 
         SectionTitle("1. Le cœur")
         progress.core.forEach { point -> Point(point.text, point.known, if (point.known) null else "Pas encore dit") }
@@ -91,8 +92,15 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
             progress.left.forEach { left -> Item(left.text, if (left.kind == "size" || vm.busy) null else ({ open(vm, book, left) })) }
         }
 
+        val families = SheetKind.entries.filter { (progress.sheets[it.key]?.total ?: 0) > 0 }
+        if (families.isNotEmpty()) SectionTitle("4. Les fiches")
+        families.forEach { kind ->
+            val family = progress.sheets.getValue(kind.key)
+            Item(kind.plural, { vm.go(Screen.Sheets(kind)) }, detail = "${family.done} sur ${family.total} ${if (family.done > 1) "faites" else "faite"}")
+        }
+
         if (progress.described + progress.toDescribe.size > 0) {
-            SectionTitle("4. La description des scènes")
+            SectionTitle("${if (families.isEmpty()) 4 else 5}. La description des scènes")
             Point("${progress.described} sur ${progress.scenes} ${if (progress.described > 1) "décrites" else "décrite"}", progress.toDescribe.isEmpty(), "Ambiance, décor, tenues, objets, armes, sons")
             progress.toDescribe.take(TO_DESCRIBE_SHOWN).forEach { left -> Item(left.text, if (vm.busy) null else ({ open(vm, book, left) })) }
             (progress.toDescribe.size - TO_DESCRIBE_SHOWN).takeIf { it > 0 }?.let { Text(if (it > 1) "Et $it autres scènes." else "Et 1 autre scène.", style = Type.Small, color = palette.muted) }
@@ -109,8 +117,10 @@ fun ColumnScope.ProgressScreen(vm: AtelierViewModel, book: Notebook) {
         Tap("Exporter", { vm.go(Screen.Export) }, Modifier.fillMaxWidth(), Look.Soft)
         val next = book.scenes.firstOrNull { it.id == progress.toDescribe.firstOrNull()?.sceneId }
         if (next != null) Tap("Décrire les scènes avec l'agent", { vm.describe(next.title) }, Modifier.fillMaxWidth(), enabled = !vm.busy)
-        Tap("Terminer l'histoire", { vm.setState(story.id, "done") { vm.back() } }, Modifier.fillMaxWidth(), if (next != null) Look.Outline else Look.Main, enabled = !vm.busy)
-        if (next == null) Tap("Continuer à approfondir", vm::back, Modifier.fillMaxWidth(), Look.Soft)
+        val sheet = progress.sheetsLeft.firstOrNull().takeIf { next == null }
+        if (sheet != null) Tap("Faire les fiches avec l'agent", { vm.describe(SheetKind.of(sheet.sheetKind), sheet.name) }, Modifier.fillMaxWidth(), enabled = !vm.busy)
+        Tap("Terminer l'histoire", { vm.setState(story.id, "done") { vm.back() } }, Modifier.fillMaxWidth(), if (next != null || sheet != null) Look.Outline else Look.Main, enabled = !vm.busy)
+        if (next == null && sheet == null) Tap("Continuer à approfondir", vm::back, Modifier.fillMaxWidth(), Look.Soft)
     }
 }
 

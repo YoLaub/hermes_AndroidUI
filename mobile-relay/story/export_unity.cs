@@ -19,6 +19,7 @@ namespace Atelier
         public bool complete;
         public List<Element> elements = new List<Element>();
         public List<Scene> scenes = new List<Scene>();
+        public List<Sheet> sheets = new List<Sheet>();
         public List<string> left = new List<string>();
 
         public Scene First => Find(start);
@@ -26,6 +27,13 @@ namespace Atelier
         public Scene Find(string id) => string.IsNullOrEmpty(id) ? null : scenes.Find(scene => scene.id == id);
 
         public Scene Next(Choice choice) => Find(choice.toId);
+
+        /// <summary>Sa fiche ; null si le lieu de la scène n'en a pas.</summary>
+        public Sheet PlaceOf(Scene scene) => FindSheet(scene.placeSheet);
+
+        public List<Sheet> CharactersOf(Scene scene) => scene.whoSheets.ConvertAll(FindSheet);
+
+        public Sheet FindSheet(string id) => string.IsNullOrEmpty(id) ? null : sheets.Find(sheet => sheet.id == id);
 
         public static Story Load(string resource = "story")
         {
@@ -46,6 +54,34 @@ namespace Atelier
         public bool fromAgent;
     }
 
+    /// <summary>À quoi ressemble un lieu ou un personnage, pour toutes ses scènes. kind : place ou character ; une case vide n'a pas été remplie.</summary>
+    [Serializable]
+    public class Sheet
+    {
+        public string id;
+        public string kind;
+        public string title;
+        public List<string> names = new List<string>();   // ses autres noms dans les scènes
+        // Un lieu.
+        public string size;
+        public string materials;
+        public string light;
+        public string traces;    // ce qui raconte le lieu
+        public string far;       // ce qu'on voit au loin
+        public string weather;
+        public string sounds;
+        public string layout;    // plan du lieu
+        // Un personnage.
+        public string body;      // corps et âge
+        public string face;
+        public string outfit;
+        public string moves;     // façon de bouger
+        public string voice;
+        public string wants;
+        public string hides;     // ce qu'il cache
+        public string speech;    // façon de parler
+    }
+
     [Serializable]
     public class Scene
     {
@@ -54,6 +90,8 @@ namespace Atelier
         public string summary;
         public string place;
         public List<string> who = new List<string>();
+        public string placeSheet;   // id de la fiche du lieu
+        public List<string> whoSheets = new List<string>();
         public string wants;
         public string changes;
         public int act;

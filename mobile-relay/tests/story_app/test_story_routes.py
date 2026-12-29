@@ -111,6 +111,18 @@ def test_the_notebook_is_edited_by_hand(client, auth, story):
     assert (gone.status_code, gone.json()["error_code"]) == (404, "STORY_NOT_FOUND")
 
 
+def test_a_sheet_is_made_corrected_and_removed_from_the_app(client, auth, story):
+    base = f"/api/story/stories/{story}"
+    made = client.post(base + "/sheets", headers=auth, json={"kind": "place", "title": "Le quai", "boxes": {"size": "Long"}})
+    assert made.status_code == 201
+    one = f"{base}/sheets/{made.json()['id']}"
+    assert client.patch(one, headers=auth, json={"boxes": {"size": "Court"}}).status_code == 200
+    assert client.patch(one, headers=auth, json={"kind": "character"}).status_code == 400
+    assert client.get(base, headers=auth).json()["sheets"][0]["boxes"] == {"size": "Court"}
+    assert client.delete(one, headers=auth).status_code == 200
+    assert client.get(base, headers=auth).json()["sheets"] == []
+
+
 @pytest.mark.parametrize("body", [{}, {"text": 3}, {"text": "x", "other": 1}, {"text": "x", "client_id": 3}, {"text": "x" * 20_001}])
 def test_a_wrong_body_is_named_without_quoting_it(client, auth, story, body):
     answer = client.post(f"/api/story/stories/{story}/turns", headers=auth, json=body)

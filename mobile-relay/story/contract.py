@@ -12,14 +12,17 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 
 from story.details import DETAILS, to_describe
 from story.progress import progress_of
+from story.sheets import SHARED, SHEET_KINDS, find_sheet, names_used, sheet_of, sheets_of, wanted
 from story.store import MAX_SCENES, NotFound, StoryStore
 from story.text import normalise, words_of
 
 METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
 TO_DESCRIBE_TOLD = 4
+SHEETS_LEFT_TOLD = 4
 MAX_PART = 60_000
 DESCRIPTIONS_TOLD = 8_000  # characters of descriptions, the most useful scenes first: the thread of the story is always whole
+SHEETS_TOLD = 8_000  # characters of sheets, those of the scenes shown first; the others are named
 SPOKEN_OF = 6  # scenes the message seems to speak of, shown whatever the room
 LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
@@ -46,7 +49,7 @@ avancement dit ce qui manque pour que le plan soit complet ; c'est l'application
 - La taille visée est un plafond. Une fois atteinte, ou pour un jeu sans taille visée, aucune scène de plus, sauf une scène que avancement.reste réclame ou que la personne demande.
 - Pour un jeu, un choix mène à une scène du plan, écrite avec son titre exact, ou à une scène proposée dans la même réponse. N'invente une destination nouvelle que si la taille visée n'est pas atteinte. Pour une scène manquante, propose cette scène sous le titre attendu, et fais mener ses propres choix à des scènes existantes ou à une fin (aucun choix).
 - Quand on n'arrive jamais à une scène, ne la récris pas et n'en invente pas : retouche avec replaces une scène où l'on arrive déjà, en gardant tous ses choix et en ajoutant celui qui mène au titre exact de la scène perdue.
-- Si avancement.complet est vrai : ne propose aucune scène nouvelle ; décris les scènes de avancement.description.reste, dans l'ordre. Quand reste y est vide aussi : dis-le dans reply, et demande ce que la personne veut approfondir ou si elle s'arrête là.
+- Si avancement.complet est vrai : ne propose aucune scène nouvelle ; décris les scènes de avancement.description.reste, dans l'ordre. Quand il ne reste ni scène ni fiche : dis-le dans reply, et demande ce que la personne veut approfondir ou si elle s'arrête là.
 Décrire une scène, c'est remplir ses cases : opening (avant que quoi que ce soit arrive : où l'on est, ce que fait le personnage, dans quel état), trigger (ce qui déclenche la scène : un geste, un son, quelqu'un qui arrive, un choix), shifts (qui apparaît et comment ; ce qui apparaît, bouge, casse ou s'éteint dans le décor, et à quel moment), mood (ambiance, lumière, couleurs), setting (décor : taille du lieu, matières, état, deux ou trois choses précises qu'on y voit et ce qu'elles racontent, avec les mots écrits dessus s'il y en a ; jamais le seul nom du lieu), play (jeu seulement : ce que fait le joueur, ce qui le menace), outfits (tenue et allure de chacun), props (objets et outils, qui s'en sert), weapons (armes, qui les porte), sounds (sons, musique, silence). C'est l'étape qui suit un plan complet ; fais-la aussi avant, dès que la personne demande de décrire une scène, et reste sur cette scène jusqu'à ce qu'elle soit décrite.
 - Commence toujours par opening, trigger et shifts, ensemble : jamais une scène qui s'ouvre sur son événement. Rien ne change dans le décor : écris-le aussi.
 - details remplit ces cases ; jamais une scène à remplacer pour cela. scene = titre exact ; content = le texte entier de la case, court et concret, y compris ce qu'elle disait déjà de juste. quote = les mots exacts de la personne si cela vient d'elle, sinon vide : c'est alors une proposition qu'elle garde ou jette.
@@ -54,8 +57,16 @@ Décrire une scène, c'est remplir ses cases : opening (avant que quoi que ce so
 - Une case sans objet se remplit aussi : « Aucune arme. » Ce qui vaut ailleurs (tenue habituelle, même lieu) se reprend : remplis d'un coup jusqu'à trois autres scènes de reste qui partagent ce lieu et ces personnes.
 - description_non_montree : cette scène est déjà décrite, mais sa description n'est pas dans ce message, faute de place. Ne la redemande pas, ne la récris pas et n'invente pas ce qu'elle contient. Si la personne veut y toucher sans la nommer, demande-lui de quelle scène il s'agit.
 - Quand la personne décrit au passage une scène, à n'importe quelle étape, note-le dans details avec quote.
+Une fiche dit une seule fois à quoi ressemble un lieu ou un personnage, pour toutes ses scènes. Cases d'un lieu (kind place) : size (taille), materials (matières, état), light (lumière et couleurs), traces (trois choses précises qui racontent ce qui s'y est passé, avec les mots écrits dessus s'il y en a), et, facultatives : far (ce qu'on voit au loin), weather (météo), sounds (sons), layout (plan du lieu). Cases d'un personnage (kind character) : body (corps et âge), face (visage), outfit (tenue), et, facultatives : moves (façon de bouger), voice (voix), wants (ce qu'il veut), hides (ce qu'il cache), speech (façon de parler).
+- avancement.fiches.reste cite les fiches à faire, dans l'ordre. Une fois le plan complet, fais d'abord celles du lieu et des personnages de la prochaine scène à décrire, puis décris cette scène. Une ou deux fiches par tour.
+- sheets remplit ces cases. Propose la fiche entière d'un coup, sans attendre : toutes les cases que « manque » cite, courtes et concrètes, tirées du carnet et des scènes déjà décrites ; ta question porte sur le choix qui change le plus de choses dans cette fiche. quote = les mots exacts de la personne si la case vient d'elle, sinon vide. Les cases facultatives : seulement si tu as quelque chose de précis, ne les réclame jamais.
+- Ce que la personne dit du corps, du visage, de la tenue ou des manières d'un personnage, ou de l'aspect d'un lieu, va dans sa fiche (sheets), même si la fiche est déjà faite et même pendant la description d'une scène ; dans details seulement si elle dit que cela ne vaut que pour cette scène. N'en perds rien : chaque trait dit va dans une case, et la case garde aussi ce qu'elle disait déjà de juste.
+- Un même lieu ou personnage porte souvent plusieurs noms dans les scènes (avancement.fiches.reste et autres_noms) : une seule fiche, name = le nom le plus juste, also = ses autres noms, copiés exactement. Dans le doute, demande.
+- Si un nom couvre des lieux vraiment différents, dis-le dans warnings au lieu d'inventer un lieu moyen.
+- Une scène ne répète pas ses fiches : setting et outfits n'y disent que ce qui change par rapport à elles.
+- fiche_non_montree : cette fiche existe, mais son contenu n'est pas dans ce message, faute de place. Ne la redemande pas et ne la récris pas.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"sheets":[{"kind":"place|character","name":str,"also":[str],"boxes":[{"field":"une case de cette fiche","content":str,"quote":str}]}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -96,6 +107,20 @@ class Detail(BaseModel):
     field: str = Field(max_length=200)
     content: str = Field(max_length=4000)
     quote: str = Field("", max_length=4000)
+
+
+class Box(BaseModel):
+    field: str = Field(max_length=200)
+    content: str = Field(max_length=4000)
+    quote: str = Field("", max_length=4000)
+
+
+class FilledSheet(BaseModel):
+    """Boxes of the sheet of a place or a character. Like a detail, what nobody knows is left out later."""
+    kind: str = Field(max_length=200)
+    name: str = Field(max_length=500)
+    also: list[str] = Field(default_factory=list, max_length=60)
+    boxes: list[Box] = Field(default_factory=list, max_length=30)
 
 
 class Note(BaseModel):
@@ -144,6 +169,7 @@ class Answer(BaseModel):
     notes: list[Note] = Field(max_length=30)
     proposals: list[Proposal] = Field(max_length=12)
     details: list[Detail] = Field(default_factory=list, max_length=60)
+    sheets: list[FilledSheet] = Field(default_factory=list, max_length=12)
     warnings: list[str] = Field(default_factory=list, max_length=10)
     core_ready: bool = False
     format_advice: Optional[FormatAdvice] = None
@@ -161,8 +187,9 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
     if story is None:
         raise NotFound("story")
     entries = store.rows("entry", story_id=story_id)
-    scenes = _scenes(store, story_id)
-    seen = described_to_agent(story, scenes, store.rows("turn", story_id=story_id), message)
+    scenes, sheets = _scenes(store, story_id), _sheets(store, story_id)
+    seen = described_to_agent(story, scenes, store.rows("turn", story_id=story_id), message, sheets)
+    open_sheets = sheets_shown(store, story_id, message)
     data = {
         "etape": stage_of(story),
         "carnet": {
@@ -173,9 +200,10 @@ def build_request(store: StoryStore, story_id: str, message: str, model: Optiona
                           "certainty": e["certainty"], "origin": e["origin"]}
                          for e in entries],
             "scenes": [scene if scene["title"] in seen else _thread_of(scene) for scene in scenes],
+            "fiches": [_sheet_told(sheet, sheet["id"] in open_sheets) for sheet in sheets],
         },
-        "avancement": _progress_told(story, entries, scenes),
-        "propositions_en_attente": [{"kind": p["kind"], "content": p["content"]}
+        "avancement": _progress_told(story, entries, scenes, sheets),
+        "propositions_en_attente": [{"kind": p["kind"], **({"title": p["title"]} if p["title"] else {}), "content": p["content"]}
                                     for p in store.rows("proposal", story_id=story_id, status="open")],
         "echanges": [_spoken(turn) for turn in store.rows("turn", story_id=story_id)
                      if turn["status"] != "pending" and (turn["text"] or turn["question"])][-HISTORY_TURNS:],
@@ -197,21 +225,57 @@ def _thread_of(scene: dict) -> dict:
     return {**thread, "description_non_montree": True} if len(thread) < len(scene) else thread
 
 
+def _sheets(store: StoryStore, story_id: str) -> list[dict]:
+    return [sheet_of(row) for row in store.rows("sheet", story_id=story_id)]
+
+
+def _sheet_told(sheet: dict, shown: bool) -> dict:
+    told = {"kind": sheet["kind"], "name": sheet["title"], **({"also": sheet["names"]} if sheet["names"] else {})}
+    return {**told, **(sheet["boxes"] if shown else {"fiche_non_montree": True})}
+
+
+def sheets_shown(store: StoryStore, story_id: str, message: str) -> set[str]:
+    """The sheets the agent has read, for that message: those just named, those of the next scene, then of the scenes shown."""
+    scenes, sheets = _scenes(store, story_id), _sheets(store, story_id)
+    story, turns = store.get("story", story_id), store.rows("turn", story_id=story_id)
+    said = f" {normalise(_just_said(turns, message))} "
+    seen = described_to_agent(story, scenes, turns, message, sheets)
+    left = [n for n, _ in to_describe(scenes, story["format"], sheets)][:1]
+
+    def used_by(some: list) -> set[str]:
+        return {sheet["id"] for scene in some for kind in SHEET_KINDS for sheet in sheets_of(scene, sheets, kind)}
+    named = {s["id"] for s in sheets if any(f" {normalise(name)} " in said for name in (s["title"], *s["names"]))}
+    next_scene, around = used_by([scenes[n] for n in left]), used_by([scene for scene in scenes if scene["title"] in seen])
+    shown, room = set(), SHEETS_TOLD
+    for sheet in sorted(sheets, key=lambda s: (s["id"] not in named, s["id"] not in next_scene, s["id"] not in around)):
+        size = sum(map(len, sheet["boxes"].values()))
+        if sheet["id"] not in named and size > room:
+            break
+        room -= size
+        shown.add(sheet["id"])
+    return shown
+
+
+def _just_said(turns: list, message: str) -> str:
+    last = next((turn for turn in reversed(turns) if turn["author"] == "agent"), None)
+    return " ".join([message, last["text"], last["question"]] if last else [message])
+
+
 def titles_shown(store: StoryStore, story_id: str, message: str) -> set[str]:
     """The scenes whose description the agent has read, for that message."""
-    return described_to_agent(store.get("story", story_id), _scenes(store, story_id), store.rows("turn", story_id=story_id), message)
+    return described_to_agent(store.get("story", story_id), _scenes(store, story_id),
+                              store.rows("turn", story_id=story_id), message, _sheets(store, story_id))
 
 
-def described_to_agent(story: dict, scenes: list, turns: list, message: str) -> set[str]:
+def described_to_agent(story: dict, scenes: list, turns: list, message: str, sheets: list) -> set[str]:
     """Fixed rules rather than a search: a search leaves things out without anyone knowing.
 
     First the scenes named, then those the message seems to speak of, then those beside them, in the same place, with the same people, then the nearest.
     """
-    last = next((turn for turn in reversed(turns) if turn["author"] == "agent"), None)
-    said = f" {normalise(' '.join([message, last['text'], last['question']] if last else [message]))} "
+    said = f" {normalise(_just_said(turns, message))} "
     named = {n for n, scene in enumerate(scenes) if f" {normalise(scene['title'])} " in said}
     spoken = _spoken_of(scenes, said)
-    left = [n for n, _ in to_describe(scenes, story["format"])]
+    left = [n for n, _ in to_describe(scenes, story["format"], sheets)]
     about = named | set(left[:1]) or {len(scenes) - 1}
     places = {normalise(scenes[n].get("place") or "") for n in about if scenes} - {""}
     people = {normalise(name) for n in about if scenes for name in scenes[n].get("who") or []}
@@ -257,17 +321,31 @@ def parts_of(text: str) -> list[str]:
     return [*parts, text]
 
 
-def _progress_told(story: dict, entries: list, scenes: list) -> dict:
+def _progress_told(story: dict, entries: list, scenes: list, sheets: list) -> dict:
     """What is left, in words. The size is the person's to choose, not the agent's: it is not on the list."""
-    progress = progress_of(story, entries, scenes)
+    progress = progress_of(story, entries, scenes, sheets)
     left = [item["text"] for item in progress["left"] if item["kind"] != "size"]
     return {"taille_visee": story["target"], "scenes": len(scenes), "complet": progress["complete"],
             "reste_total": len(left), "reste": left[:LEFT_TOLD],
-            "description": {"decrites": progress["described"], "scenes": len(scenes), "reste": _to_describe_told(story, scenes)}}
+            "description": {"decrites": progress["described"], "scenes": len(scenes), "reste": _to_describe_told(story, scenes, sheets)},
+            "fiches": _sheets_left_told(story, scenes, sheets)}
 
 
-def _to_describe_told(story: dict, scenes: list) -> list[dict]:
-    left = to_describe(scenes, story["format"])[:TO_DESCRIBE_TOLD]
+def _sheets_left_told(story: dict, scenes: list, sheets: list) -> dict:
+    """Those of the next scene to describe come first. A name of one scene needs no sheet, but may be another name of one."""
+    needed = wanted(scenes, sheets, story["format"])
+    following = [n for n, _ in to_describe(scenes, story["format"], sheets)][:1]
+    left = sorted((item for item in needed if item["missing"]), key=lambda item: not set(following) & set(item["scenes"]))
+    others = {kind: [name for name, where in names_used(scenes, kind).values() if len(where) < SHARED and not find_sheet(sheets, kind, name)]
+              for kind in SHEET_KINDS}
+    return {"faites": sum(not item["missing"] for item in needed), "total": len(needed),
+            "reste": [{"kind": item["kind"], "name": item["name"], "manque": item["missing"], "scenes": len(item["scenes"])}
+                      for item in left[:SHEETS_LEFT_TOLD]],
+            "autres_noms": {kind: names for kind, names in others.items() if names} if left else {}}
+
+
+def _to_describe_told(story: dict, scenes: list, sheets: list) -> list[dict]:
+    left = to_describe(scenes, story["format"], sheets)[:TO_DESCRIBE_TOLD]
     return [{"scene": scenes[n]["title"], "manque": names} for n, names in left]
 
 

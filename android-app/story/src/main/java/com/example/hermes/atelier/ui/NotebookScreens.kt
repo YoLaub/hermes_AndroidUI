@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.hermes.atelier.AtelierViewModel
 import com.example.hermes.atelier.Screen
+import com.example.hermes.atelier.SheetKind
 import com.example.hermes.atelier.data.Entry
 import com.example.hermes.atelier.data.Notebook
 import com.example.hermes.atelier.data.Scene
@@ -35,6 +36,7 @@ private val CORE = mapOf("envie" to "Qui veut quoi", "obstacle" to "Ce qui l'emp
 
 @Composable
 fun ColumnScope.NotebookTab(vm: AtelierViewModel, book: Notebook) = Middle {
+    SheetsLinks(vm, book)
     if (book.entries.isEmpty()) Text("Ce que tu dis à l'agent s'écrira ici.", style = Type.Body, color = palette.muted)
     for ((kind, title) in SECTIONS) {
         val entries = book.entries.filter { it.kind == kind }
@@ -139,6 +141,9 @@ fun ColumnScope.SceneScreen(vm: AtelierViewModel, screen: Screen.EditScene) {
         LabelledField(summary, { summary = it }, "Ce qui se passe")
         LabelledField(place, { place = it }, "Lieu")
         LabelledField(who, { who = it }, "Qui est là", "Alice, le vieux monsieur")
+        val sheets = vm.book?.sheets.orEmpty().filter { scene.id in it.scenes }
+        if (sheets.isNotEmpty()) SectionTitle("Ses fiches")
+        sheets.forEach { sheet -> Item(sheet.title, if (unchanged) ({ vm.go(Screen.EditSheet(sheet)) }) else null, detail = SheetKind.of(sheet.kind).boxes.firstNotNullOfOrNull { sheet.boxes[it.key] }) }
         LabelledField(wants, { wants = it }, "Ce que chacun veut")
         LabelledField(changes, { changes = it }, "Ce qui change")
         if (vm.book?.story?.format == "film") {

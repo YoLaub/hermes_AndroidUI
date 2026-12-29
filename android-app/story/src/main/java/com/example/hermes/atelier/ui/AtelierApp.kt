@@ -71,6 +71,8 @@ fun AtelierApp(vm: AtelierViewModel) {
                 is Screen.OpenStory -> drafts.SaveableStateProvider("${screen.id}/${screen.tab}") { StoryScreen(vm, screen) }
                 is Screen.EditEntry -> EntryScreen(vm, screen)
                 is Screen.EditScene -> SceneScreen(vm, screen)
+                is Screen.Sheets -> vm.book?.let { SheetsScreen(vm, it, screen.kind) }
+                is Screen.EditSheet -> vm.book?.let { SheetScreen(vm, it, screen.sheet) }
                 Screen.ChooseFormat -> vm.book?.let { Header("Changer de format", it.story.title, it.story, vm::back); FormatChoice(vm, it, null) }
                 Screen.Export -> vm.book?.let { ExportScreen(vm, it) }
                 Screen.Progress -> vm.book?.let { ProgressScreen(vm, it) }

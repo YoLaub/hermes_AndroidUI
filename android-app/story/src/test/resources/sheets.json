@@ -1,0 +1,388 @@
+{
+ "story": {
+  "id": "18faf25afc55423db23969be76a0d86a",
+  "title": "Alice, gardienne d'un phare automatique…",
+  "pitch": "Alice, gardienne d'un phare automatique, l'allume encore à la main",
+  "state": "active",
+  "format": "game",
+  "mark": 0,
+  "target": 4,
+  "created_at": "2026-12-29T14:07:27.016401+00:00",
+  "core_ready": true
+ },
+ "entries": [
+  {
+   "id": "be6e63247ad4477bb1ae612c5a0e2d7f",
+   "kind": "core",
+   "title": "envie",
+   "content": "Alice veut que quelqu'un voie la lumière",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  },
+  {
+   "id": "a7bfdc5a7d2e4e28988ee71923ea252a",
+   "kind": "core",
+   "title": "obstacle",
+   "content": "Le phare va être vendu et vidé demain",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  },
+  {
+   "id": "55f8f8e30b2a47e6a3cc4986f392c1d6",
+   "kind": "core",
+   "title": "bascule",
+   "content": "Un bateau répond enfin",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  },
+  {
+   "id": "c557a7d558c642ec896df3b635ed34fb",
+   "kind": "core",
+   "title": "fin",
+   "content": "Elle guide le bateau et casse la machine",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  },
+  {
+   "id": "d57b2042ddcc41118d87ea06d1719cbf",
+   "kind": "character",
+   "title": "Alice",
+   "content": "Soixante ans, têtue, a grandi dans le phare",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  }
+ ],
+ "scenes": [
+  {
+   "id": "cc3a56b7a24944d5a9dc8e50c5956864",
+   "title": "La salle de la lampe",
+   "origin": "person",
+   "summary": "Alice allume la lampe à la main quand l'automate la coupe.",
+   "place": "Le phare",
+   "wants": "Alice veut finir la nuit",
+   "changes": "La lumière tient",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Aller : La cave inondée",
+     "to": "La cave inondée"
+    },
+    {
+     "label": "Aller : La voix du bateau",
+     "to": "La voix du bateau"
+    }
+   ]
+  },
+  {
+   "id": "092d13f1d01c41458827ce7eab62ea0d",
+   "title": "La cave inondée",
+   "origin": "person",
+   "summary": "Quelqu'un a coupé le générateur. Elle descend dans l'eau.",
+   "place": "La cave du phare",
+   "wants": "Elle veut le courant, le rôdeur veut le cuivre",
+   "changes": "Le générateur repart",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "La gardienne",
+    "Le rôdeur"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Aller : La voix du bateau",
+     "to": "La voix du bateau"
+    }
+   ]
+  },
+  {
+   "id": "44613c1379be47a1ad3ab232aa8c7071",
+   "title": "La voix du bateau",
+   "origin": "person",
+   "summary": "La radio répond.",
+   "place": "En haut du phare",
+   "wants": "Alice veut guider le bateau",
+   "changes": "Quelqu'un l'a vue",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Aller : Le matin",
+     "to": "Le matin"
+    }
+   ]
+  },
+  {
+   "id": "065c6b5566f14cd0ad8b3c3f3fc3a76a",
+   "title": "Le matin",
+   "origin": "person",
+   "summary": "Le notaire trouve la machine cassée.",
+   "place": "Le phare",
+   "wants": "Il veut vendre",
+   "changes": "Il renonce",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "La gardienne",
+    "Le notaire"
+   ],
+   "act": null,
+   "choices": []
+  }
+ ],
+ "sheets": [
+  {
+   "id": "9786edd4149440629742de13ad7a44df",
+   "kind": "place",
+   "title": "Le phare",
+   "origin": "agent_accepted",
+   "names": [],
+   "boxes": {
+    "size": "Une tour étroite de plusieurs étages.",
+    "materials": "Murs de pierre peints, peinture écaillée par endroits.",
+    "light": "Lumière blanche de la lampe ; couloirs éclairés en jaune.",
+    "traces": "Des marques de meubles déplacés au sol, une porte condamnée, des outils rangés près de la lampe."
+   },
+   "scenes": [
+    "cc3a56b7a24944d5a9dc8e50c5956864",
+    "065c6b5566f14cd0ad8b3c3f3fc3a76a"
+   ],
+   "missing": []
+  },
+  {
+   "id": "958b75ae379741118bd161b302e41c55",
+   "kind": "character",
+   "title": "Le rôdeur",
+   "origin": "person",
+   "names": [],
+   "boxes": {
+    "face": "Caché par une capuche."
+   },
+   "scenes": [
+    "092d13f1d01c41458827ce7eab62ea0d"
+   ],
+   "missing": [
+    "body",
+    "outfit"
+   ]
+  }
+ ],
+ "names_left": {
+  "place": [
+   "La cave du phare",
+   "En haut du phare"
+  ],
+  "character": [
+   "Alice",
+   "La gardienne",
+   "Le notaire"
+  ]
+ },
+ "progress": {
+  "stage": "plan",
+  "complete": true,
+  "line": "Plan complet · 0 scène sur 4 décrite",
+  "core": [
+   {
+    "name": "envie",
+    "text": "Qui veut quoi",
+    "known": true
+   },
+   {
+    "name": "obstacle",
+    "text": "Ce qui l'empêche",
+    "known": true
+   },
+   {
+    "name": "bascule",
+    "text": "Ce qui change",
+    "known": true
+   },
+   {
+    "name": "fin",
+    "text": "La fin",
+    "known": true
+   }
+  ],
+  "scenes": 4,
+  "target": 4,
+  "paths": 4,
+  "paths_closed": 4,
+  "reachable": 4,
+  "left": [],
+  "described": 0,
+  "to_describe": [
+   {
+    "kind": "describe",
+    "text": "« La salle de la lampe » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "cc3a56b7a24944d5a9dc8e50c5956864",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« La cave inondée » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "092d13f1d01c41458827ce7eab62ea0d",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« La voix du bateau » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "44613c1379be47a1ad3ab232aa8c7071",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« Le matin » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "065c6b5566f14cd0ad8b3c3f3fc3a76a",
+    "to": null
+   }
+  ],
+  "sheets": {
+   "place": {
+    "done": 1,
+    "total": 1
+   },
+   "character": {
+    "done": 0,
+    "total": 2
+   }
+  },
+  "sheets_left": [
+   {
+    "kind": "sheet",
+    "text": "« Alice », dans 2 scènes : pas encore de fiche.",
+    "sheet_kind": "character",
+    "name": "Alice",
+    "sheet_id": null
+   },
+   {
+    "kind": "sheet",
+    "text": "« La gardienne », dans 2 scènes : pas encore de fiche.",
+    "sheet_kind": "character",
+    "name": "La gardienne",
+    "sheet_id": null
+   }
+  ]
+ },
+ "proposals": [
+  {
+   "id": "cc7d249579c849a7866cca32a8d63e5c",
+   "turn_id": "f9b2010a6b4b4d2084ef1a12410776b1",
+   "kind": "character",
+   "title": "Alice",
+   "content": "Corps et âge : Soixante ans.\nVisage : Visage marqué par le vent, cheveux gris courts.\nTenue : Pull épais bleu marine, pantalon de travail et bottes.\nAutres noms : La gardienne",
+   "scene": null,
+   "sheet": {
+    "kind": "character",
+    "title": "Alice",
+    "names": [
+     "La gardienne"
+    ],
+    "boxes": {
+     "body": "Soixante ans.",
+     "face": "Visage marqué par le vent, cheveux gris courts.",
+     "outfit": "Pull épais bleu marine, pantalon de travail et bottes."
+    },
+    "sheet_id": null
+   },
+   "before": null
+  }
+ ],
+ "turns": [
+  {
+   "id": "e1e59c8f29f44941a77c707fb728ec85",
+   "author": "person",
+   "text": "",
+   "status": "answered",
+   "error_code": null,
+   "question": "",
+   "noted_group": null,
+   "created_at": "2026-12-29T14:07:27.025678+00:00",
+   "leads": [],
+   "noted": [],
+   "noted_details": [],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "f9b2010a6b4b4d2084ef1a12410776b1",
+   "author": "agent",
+   "text": "Pour préparer la première scène, je te propose une fiche pour le phare et une pour Alice. Leurs détails restent à prendre ou à changer.",
+   "status": "answered",
+   "error_code": null,
+   "question": "Dans quel état est le phare à la veille de sa vente, malgré les efforts d’Alice pour garder sa lumière allumée ?",
+   "noted_group": null,
+   "created_at": "2026-12-29T14:07:27.027933+00:00",
+   "leads": [
+    "Tout est entretenu, sauf une porte condamnée par l’acheteur.",
+    "La peinture s’écaille, mais la lampe brille de propreté.",
+    "Les pièces sont déjà vidées ; Alice a sauvé quelques outils."
+   ],
+   "noted": [],
+   "noted_details": [],
+   "warnings": [],
+   "advice": null
+  }
+ ],
+ "ideas": [
+  {
+   "id": "e56d228b9dfc4f6da645a4e62cb35fb5",
+   "text": "Alice, gardienne d'un phare automatique, l'allume encore à la main",
+   "created_at": "2026-12-29T14:07:27.015668+00:00"
+  }
+ ]
+}
