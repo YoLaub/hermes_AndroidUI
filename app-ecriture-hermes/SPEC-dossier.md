@@ -1,7 +1,7 @@
 # Atelier: the production file (v0, Proposal)
 
 Follows `SPEC-ecriture-hermes.md` §3.8 to §3.10. Asked for by the user on 2026-12-28 and 2026-12-29, after a real game was built from
-an export. Marked **Decided** when the user said so; everything else is a proposal to validate.
+an export, then played (§1.1). Marked **Decided** when the user said so; everything else is a proposal to validate.
 
 ## 1. Why
 
@@ -15,14 +15,30 @@ The export of a complete, fully described game still left most of the making to 
 **Success criterion:** someone who has never talked with the author starts making the work from the export alone, and every question they
 still have to ask is written down. Each of these questions is a defect of the Atelier, to be added here.
 
+### 1.1 What playing the game showed
+
+Everything below was missing from the export, was invented by whoever made the game, and came out wrong or empty. The code of stages 1
+and 2 must make each of these questions impossible to miss.
+
+| Seen while playing | Missing question | Where it goes now |
+|---|---|---|
+| The first scene opened in the wrong place, with the person already facing the event | Where are we, what is the character doing **before** anything happens, what sets it off? | opening of the scene, §4.1 |
+| Things that should appear during the scene were there from the start | What appears, disappears or changes in the place, and at which moment? | opening of the scene, §4.1 |
+| A character did not look like the one imagined | One look, fixed once, for every scene | character sheet, §3 |
+| Decoration generic: no object said what the person was living through | Which objects tell what happened here, and what do they say when one looks closely? | place sheet, §3 |
+| Corridors between two scenes empty | What does the way tell: words, traces, objects, those one meets? | way, §4.2 |
+| People of the background stood still | What do those who are not foes do, and how do they react when one comes near? | crowd, §3 |
+| Killing blows felt flat: the foe did not react | What does each press do, and what does the foe do in return? | key action, §4.3 |
+| Playing with a pad had been forgotten | What does one play with? | rules, §3 |
+
 ## 2. Principle
 
 One story, one core; what is asked next and what is exported depend on the form (**Decided**).
 
 | Form | Common sheets | Unit under the scene | Export |
 |---|---|---|---|
-| Game | style, place, character, enemy, boss, weapon, power, rules | none: the scene has a route and fights | data and document for the engine |
-| Film, series | style, place, character, object | shot | document, one image prompt and one video prompt for each shot |
+| Game | style, place, character, crowd, enemy, boss, weapon, power, rules | none: the scene has a way and fights | data and document for the engine |
+| Film, series | style, place, character, crowd, object | shot | document, one image prompt and one video prompt for each shot |
 | Illustrated book (new form) | style, place, character, object | page or double page | text of the pages, one image prompt for each picture |
 | Novel, short story | character, place, voice of the telling | none | detailed plan, no prompt |
 
@@ -35,13 +51,14 @@ Bold: needed for the sheet to count as done. The others are offered once, never 
 | Sheet | Boxes |
 |---|---|
 | Style | **medium** (photo, 3D, watercolour...), **palette**, **light**, grain and texture, what must never appear |
-| Place | **size**, **materials**, **light and colours**, **three things seen there**, what is seen far away, weather, sounds, plan |
+| Place | **size**, **materials**, **light and colours**, **three things that tell what happened there** (and what is written on them, if anything), what is seen far away, weather, sounds, plan |
 | Character | **body and age**, **face**, **outfit**, way of moving, voice; for a novel: **what they want**, **what they hide**, way of speaking |
+| Crowd | **who they are**, **look**, **what they do alone**, **what they do when one comes near**, how many, sounds |
 | Object | **shape and size**, **material and state**, who uses it |
-| Enemy | **look**, **size against the player**, **behaviour**, **attacks**, weak point, how many, how it dies |
+| Enemy | **look**, **size against the player**, **way of moving**, **behaviour**, **attacks**, **how it reacts when hurt**, weak point, how many, how it dies (§4.3) |
 | Boss | boxes of an enemy, plus **its place**, **phases**, arena, how it is finished |
 | Weapon, power | **look**, **what leaves it**, **what it does where it hits**, sound, strength, where it is found |
-| Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won** |
+| Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won**, **what one plays with** (keyboard and mouse, pad, touch), how crude it may be |
 | Voice of the telling (one per novel) | **who tells**, **tense**, **distance**, rhythm, what is forbidden |
 
 - A sheet belongs to one story, like everything else. It is named once; scenes, shots and pages point to it by id, not by title.
@@ -55,10 +72,34 @@ The boxes of §3.10 stay, and are filled from the sheets: only the difference is
 
 | Form | Added to the scene |
 |---|---|
-| Game | way in, what is met on the way and in which order, way out and passage to the next scene; who is fought, how many, when; gestures asked and what the screen shows; played or cinematic; lines and signs |
+| Game | way in, what is met on the way and in which order, way out, the way to the next scene (§4.2); who is fought, how many, when; gestures asked and what the screen shows; played or cinematic; lines and signs |
 | Film, series | list of shots (§5) |
 | Illustrated book | list of pages (§5) |
 | Novel, short story | point of view, what is felt, what the reader does not know yet, pace, last image |
+
+### 4.1 The opening, for every form
+
+A scene is not described by its event alone. Four boxes come before the others, all needed, in this order:
+
+1. **where** we are: one place sheet, never a new description;
+2. **before**: what the character is doing, and in what state, when nothing has happened yet;
+3. **what sets it off**: a gesture, a sound, someone coming, a choice;
+4. **what changes**: who appears and how, what appears, moves, breaks or goes out in the place, and at which moment.
+
+The agent proposes the four together, from what it already knows, and never starts a scene with its event. The first scene of the story
+is asked first: it is the one that is seen most.
+
+### 4.2 The way between two scenes, for a game
+
+One way for each passage, or one for a whole part of the story, whichever the author prefers. Boxes: **shape** (straight, winding, open),
+**what it tells**, **words found there** (and with what they are written), **objects and traces**, who wanders there, who attacks there,
+light, sounds. Words are proposed as a list, kept one by one: they are text of the story, and only the author accepts them.
+
+### 4.3 A key action, for a game
+
+For a killing blow, a rite, an opening: any gesture the player makes in several presses. A list of steps, each with **what the player does**
+(attack, parry, hold), **what the other does in return** and **what is seen and heard**; then **what a miss costs** and **the last image**.
+A step without a reaction is a point left. For a film the same list is a list of shots (§5).
 
 For a novel the agent prepares and does not write the text (§3.6 of the main spec, **Decided**).
 
@@ -103,7 +144,7 @@ The JSON of the user's own film workflow is such an adapter, once its format is 
 ## 7. Technical consequences
 
 - **Data:** two tables, `sheet` (kind, title, boxes) and `block` (shot or page, scene, position, boxes), both by foreign key to the story
-  and in the change log. Links to sheets are kept by id in the scene and block boxes.
+  and in the change log. Links to sheets are kept by id in the scene and block boxes. A way (§4.2) and a key action (§4.3) are blocks too, of kind `way` and `action`.
 - **New form:** `FORMATS` is a CHECK of the `story` table: SQLite needs the table rebuilt. Copy of the database first, test on a copy.
 - **What the agent reads:** sheets used by the scenes under discussion, whole; the others by name. Same rule as for the
   descriptions: it is told what it does not see, and cannot write over it.
@@ -125,8 +166,8 @@ Each one is used for real before the next.
 
 | Stage | Holds | Exit |
 |---|---|---|
-| 1. Sheets | places and characters, for every form; scenes point to them | a sheet corrected once shows in all its scenes and in the export |
-| 2. Game | enemies, bosses, weapons, powers, rules, route and fights | the export of an invented game is given to a fresh session, which lists its questions: none is about a box of §3 or §4 |
+| 1. Sheets | places and characters, and the opening of a scene (§4.1), for every form; scenes point to them | a sheet corrected once shows in all its scenes and in the export |
+| 2. Game | crowds, enemies, bosses, weapons, powers, rules, ways, key actions | the export of an invented game is given to a fresh session, which lists its questions: none is about a box of §3 or §4 |
 | 3. Film and series | style, objects, shots, neutral prompts | three shots of the same character generated from the prompts alone, compared by the user |
 | 4. Illustrated book | new form, pages, picture prompts | an invented book of eight double pages exported whole |
 | 5. Novel and short story | voice of the telling, boxes of the scene | a chapter plan judged useful by the user, with no sentence of the text written by the agent |
