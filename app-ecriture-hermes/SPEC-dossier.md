@@ -61,12 +61,11 @@ Bold: needed for the sheet to count as done. The others are offered once, never 
 | Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won**, **what one plays with** (keyboard and mouse, pad, touch), how crude it may be |
 | Voice of the telling (one per novel) | **who tells**, **tense**, **distance**, rhythm, what is forbidden |
 
-- A sheet belongs to one story, like everything else. **It holds every name it goes by in the scenes** (« La mort », « L'ange de la
-  mort »): one name settled once serves all the scenes that use it, and those written later. Renaming a sheet keeps its old name among
+- A sheet belongs to one story, like everything else. **It holds every name it goes by in the scenes** (« Alice », « La gardienne »): one name settled once serves all the scenes that use it, and those written later. Renaming a sheet keeps its old name among
   them. A name belongs to one sheet of its kind. The export gives ids.
 - A character or place already in the notebook is offered as the start of its sheet. Nothing is converted without the person.
 - Sheets are asked only for what comes back in two scenes or more; what is seen once is described in its scene, and may have a sheet if
-  the person wants one. Measured on the first real plan: 16 places and 21 names for 44 scenes, 9 and 11 of them used once.
+  the person wants one. On a real plan, about half of the names were used once.
 - What a whole sheet says is not asked again in its scenes: `setting` once the place is done, `outfits` once everybody there is.
 - A sheet can hold a reference: a link, or an image. See §8 for what is not known yet.
 
