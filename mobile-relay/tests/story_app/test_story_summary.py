@@ -74,6 +74,26 @@ def test_a_scene_named_by_the_person_or_by_the_last_question_is_shown(service, a
     assert "S33" in shown(sent(service, story, "la nuit"))
 
 
+def test_a_scene_spoken_of_without_its_title_is_shown(service):
+    """People say « the lighthouse », not the title of the scene: a first version could not answer them."""
+    story = game(service, 40, S20=EMPTY, S5={"place": "Vieux phare"}, S8={"who": ["Garde-côte"]}, S11={"props": "Une boussole cassée."},
+                 S14={"summary": "Les marées montent"})
+    assert "S5" in shown(sent(service, story, "Il y a quoi dans les phares ?"))
+    assert "S8" in shown(sent(service, story, "le garde-côte porte quoi"))
+    assert "S11" in shown(sent(service, story, "où est passée l’boussole"))
+    assert "S14" in shown(sent(service, story, "a la maree, que voit-on ?"))
+
+
+def test_what_is_spoken_of_is_shown_even_without_room_left(service):
+    story = game(service, 40, S20=EMPTY, **{f"S{n}": {"mood": "y" * 3_000, "place": "Phare"} for n in (3, 6, 9, 12)})
+    assert {"S3", "S6", "S9", "S12"} <= set(shown(sent(service, story, "le phare")))
+
+
+def test_words_found_everywhere_choose_nothing(service):
+    story = game(service, 40, S20=EMPTY)
+    assert shown(sent(service, story, "il se passe quoi")) == shown(sent(service, story, ""))
+
+
 def test_a_scene_named_is_shown_whatever_its_length(service):
     story = game(service, 3, S1={"mood": "y" * 12_000})
     assert "S1" in shown(sent(service, story, "S1 est trop sombre"))

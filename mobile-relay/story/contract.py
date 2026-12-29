@@ -4,6 +4,7 @@
 not trusted to say who had an idea: a note whose quote the person never said becomes a proposal.
 """
 import json
+import math
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -12,13 +13,14 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 from story.details import DETAILS, missing_in
 from story.progress import progress_of
 from story.store import MAX_SCENES, NotFound, StoryStore
-from story.text import normalise
+from story.text import normalise, words_of
 
 METHOD = (Path(__file__).parent / "method.md").read_text(encoding="utf-8")
 HISTORY_TURNS = 12
 TO_DESCRIBE_TOLD = 4
 MAX_PART = 60_000
 DESCRIPTIONS_TOLD = 8_000  # characters of descriptions, the most useful scenes first: the thread of the story is always whole
+SPOKEN_OF = 6  # scenes the message seems to speak of, shown whatever the room
 LEFT_TOLD = 8  # what is left to do, the first ones only: they are treated in this order
 FORMAT_NAMES = {"short_story": "nouvelle", "novel": "roman", "film": "film", "series": "série", "game": "jeu"}
 _FORMAT_IDS = {name: key for key, name in FORMAT_NAMES.items()} | {"serie": "series"}
@@ -199,11 +201,12 @@ def titles_shown(store: StoryStore, story_id: str, message: str) -> set[str]:
 def described_to_agent(story: dict, scenes: list, turns: list, message: str) -> set[str]:
     """Fixed rules rather than a search: a search leaves things out without anyone knowing.
 
-    First the scenes talked about, then those beside them, in the same place, with the same people, then the nearest.
+    First the scenes named, then those the message seems to speak of, then those beside them, in the same place, with the same people, then the nearest.
     """
     last = next((turn for turn in reversed(turns) if turn["author"] == "agent"), None)
     said = f" {normalise(' '.join([message, last['text'], last['question']] if last else [message]))} "
     named = {n for n, scene in enumerate(scenes) if f" {normalise(scene['title'])} " in said}
+    spoken = _spoken_of(scenes, said)
     left = [n for n, scene in enumerate(scenes) if story["format"] and missing_in(scene, story["format"])]
     about = named | set(left[:1]) or {len(scenes) - 1}
     places = {normalise(scenes[n].get("place") or "") for n in about if scenes} - {""}
@@ -212,16 +215,27 @@ def described_to_agent(story: dict, scenes: list, turns: list, message: str) -> 
     def rank(n: int) -> tuple:
         scene, far = scenes[n], min(abs(n - other) for other in about)
         shared = people & {normalise(name) for name in scene.get("who") or []}
-        return (n not in about, far > 1, normalise(scene.get("place") or "") not in places, not shared, far, n)
+        return (n not in about, n not in spoken, far > 1, normalise(scene.get("place") or "") not in places, not shared, far, n)
 
     shown, room = set(), DESCRIPTIONS_TOLD
     for n in sorted(range(len(scenes)), key=rank):
         size = sum(len(scenes[n].get(name) or "") for name in DETAILS)
-        if n not in about and size > room:
+        if n not in about and n not in spoken and size > room:
             break
         room -= size
         shown.add(scenes[n]["title"])
     return shown
+
+
+def _spoken_of(scenes: list, said: str) -> set[int]:
+    """The scenes that share words with what was just said. A word found everywhere weighs nothing."""
+    words = words_of(said)
+    texts = [(words_of(scene["title"]), words_of(" ".join([scene.get("place") or "", *(scene.get("who") or [])])),
+              words_of(" ".join(str(value) for key, value in scene.items() if key == "summary" or key in DETAILS))) for scene in scenes]
+    weight = {word: math.log(len(scenes) / found) for word in words if (found := sum(any(word in part for part in text) for text in texts))}
+    scores = {n: sum(weight.get(word, 0) * worth for part, worth in zip(text, (3, 2, 1)) for word in words & part)
+              for n, text in enumerate(texts)}
+    return set([n for n in sorted(scores, key=lambda n: (-scores[n], n)) if scores[n] > 0][:SPOKEN_OF])
 
 
 def parts_of(text: str) -> list[str]:
