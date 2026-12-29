@@ -40,12 +40,17 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -186,7 +191,9 @@ private fun RetryWhileCutOff(cutOff: Boolean, onRetry: () -> Unit) {
 @Composable
 private fun Tabs(selected: Tab, waiting: Int, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    NavigationBar(containerColor = colors.surfaceContainer) {
+    // The bar has the colour of the page: this soft edge, the same by day and by night in the mock-ups, sets it apart.
+    val edge = Shadow(radius = 14.dp, color = Color(0x38687062), offset = DpOffset(0.dp, (-4).dp))
+    NavigationBar(Modifier.dropShadow(RectangleShape, edge), containerColor = colors.surfaceContainer) {
         for (tab in Tab.entries) NavigationBarItem(
             selected = tab == selected, onClick = { onSelect(tab) },
             icon = {

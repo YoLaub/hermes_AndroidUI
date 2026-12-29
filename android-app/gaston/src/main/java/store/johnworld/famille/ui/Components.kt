@@ -2,6 +2,7 @@ package store.johnworld.famille.ui
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -29,13 +30,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -74,6 +79,7 @@ import store.johnworld.famille.ago
 import store.johnworld.famille.drawing.DrawnShape
 import store.johnworld.famille.parisNow
 import store.johnworld.famille.ui.theme.LocalExtras
+import store.johnworld.famille.ui.theme.LocalNight
 
 /** A surface that stands out of the page: light from the top left, shade at the bottom right. */
 @Composable
@@ -97,7 +103,24 @@ fun Modifier.inset(shape: Shape): Modifier {
 fun PageTitle(text: String, onSettings: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        if (onSettings != null) RoundButton(Icons.Outlined.Settings, "Réglages", onSettings)
+        if (onSettings != null) {
+            NightSwitch(Modifier.padding(end = 12.dp))
+            RoundButton(Icons.Outlined.Settings, "Réglages", onSettings)
+        }
+    }
+}
+
+/** A sun on the left by day, a moon on the right by night. */
+@Composable
+private fun NightSwitch(modifier: Modifier = Modifier) {
+    val night = LocalNight.current
+    val place by animateFloatAsState(if (night.on) 1f else -1f, label = "night")
+    Box(modifier.toggleable(night.on, role = Role.Switch, onValueChange = night.choose).semantics { contentDescription = "Mode nuit" }
+        .size(72.dp, 48.dp).padding(vertical = 6.dp).inset(CircleShape).padding(4.dp), BiasAlignment(place, 0f)) {
+        Box(Modifier.size(28.dp).raised(CircleShape, MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+            Icon(if (night.on) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
     }
 }
 
