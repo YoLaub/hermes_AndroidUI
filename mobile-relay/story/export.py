@@ -109,7 +109,7 @@ def _document(book: dict) -> str:
         lines += [f"## {_SHEETS[kind]}", ""] if sheets else []
         for sheet in sheets:
             facts = [(label, sheet["boxes"].get(box)) for box, label in BOXES[kind].items()]
-            facts += [("Aussi appelé", ", ".join(sheet["names"])), ("Scènes", ", ".join(numbers[i] for i in sheet["scenes"]))]
+            facts += [("Autres noms", ", ".join(sheet["names"])), ("Scènes", ", ".join(numbers[i] for i in sheet["scenes"]))]
             lines += [f"### {sheet['title']}", "", *[f"- {label} : {value}" for label, value in facts if value], ""]
     if book["scenes"]:
         lines += ["## Le plan", ""]

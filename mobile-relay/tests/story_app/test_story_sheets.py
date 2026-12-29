@@ -67,7 +67,7 @@ def test_only_what_comes_back_needs_a_sheet(service, story):
     progress = service.notebook(story)["progress"]
     assert progress["sheets"] == {"place": {"done": 0, "total": 1}, "character": {"done": 0, "total": 1}}
     assert [(i["sheet_kind"], i["name"], i["sheet_id"]) for i in progress["sheets_left"]] == [("place", "Le phare", None), ("character", "Alice", None)]
-    assert progress["sheets_left"][0]["text"] == "« Le phare », vu dans 2 scènes : pas encore de fiche."
+    assert progress["sheets_left"][0]["text"] == "« Le phare », dans 2 scènes : pas encore de fiche."
 
 
 def test_no_sheet_is_asked_before_the_form_is_chosen():
@@ -166,7 +166,7 @@ def test_a_whole_sheet_is_proposed_and_kept(service, story, replies):
     assert book["sheets"] == [] and proposal["scene"] is None
     assert (proposal["kind"], proposal["title"], proposal["sheet"]["kind"], proposal["sheet"]["boxes"]) == ("character", "Alice", "character", PERSON)
     assert proposal["sheet"]["names"] == ["La gardienne"]  # a name found nowhere is not one of hers
-    assert proposal["content"].startswith("Corps et âge : body dit\n") and proposal["content"].endswith("Aussi appelé : La gardienne")
+    assert proposal["content"].startswith("Corps et âge : body dit\n") and proposal["content"].endswith("Autres noms : La gardienne")
     group = service.decide(story, proposal["id"], True)["change_group"]
     assert (sheets(service, story)[0]["title"], sheets(service, story)[0]["names"], sheets(service, story)[0]["missing"]) == ("Alice", ["La gardienne"], [])
     service.undo(story, group)
@@ -276,4 +276,4 @@ def test_a_sheet_corrected_once_shows_in_all_its_scenes(service, story):
 
 def test_the_document_lists_the_sheets_left(service, story):
     document = next(text for name, text in files(service, story, "document").items() if name.endswith(".md"))
-    assert "## Fiches à faire" in document and "« Alice », vu dans 2 scènes : pas encore de fiche." in document
+    assert "## Fiches à faire" in document and "« Alice », dans 2 scènes : pas encore de fiche." in document

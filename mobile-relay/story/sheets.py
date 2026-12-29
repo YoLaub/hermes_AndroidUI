@@ -13,10 +13,10 @@ BOXES = {
     "place": {"size": "Taille", "materials": "Matières", "light": "Lumière et couleurs", "traces": "Ce qui raconte le lieu",
               "far": "Ce qu'on voit au loin", "weather": "Météo", "sounds": "Sons", "layout": "Plan du lieu"},
     "character": {"body": "Corps et âge", "face": "Visage", "outfit": "Tenue", "moves": "Façon de bouger", "voice": "Voix",
-                  "wants": "Ce que le personnage veut", "hides": "Ce qu'il cache", "speech": "Façon de parler"},
+                  "wants": "Ce que le personnage veut", "hides": "Ce que le personnage cache", "speech": "Façon de parler"},
 }
 _WORDS = {"size": "la taille", "materials": "les matières", "light": "la lumière et les couleurs", "traces": "ce qui raconte le lieu",
-          "body": "le corps et l'âge", "face": "le visage", "outfit": "la tenue", "wants": "ce que le personnage veut", "hides": "ce qu'il cache"}
+          "body": "le corps et l'âge", "face": "le visage", "outfit": "la tenue", "wants": "ce que le personnage veut", "hides": "ce que le personnage cache"}
 _NEEDED = {"place": ("size", "materials", "light", "traces"), "character": ("body", "face", "outfit")}
 SHARED = 2  # scenes: what is seen in one scene only is described there
 
@@ -32,7 +32,7 @@ def sheet_of(row: dict) -> dict:
 
 def text_of(kind: str, boxes: dict, names: list) -> str:
     lines = [f"{label} : {boxes[name]}" for name, label in BOXES[kind].items() if boxes.get(name)]
-    return "\n".join([*lines, *([f"Aussi appelé : {', '.join(names)}"] if names else [])])
+    return "\n".join([*lines, *([f"Autres noms : {', '.join(names)}"] if names else [])])
 
 
 def missing_in_sheet(sheet: dict, format: str) -> list[str]:
@@ -96,6 +96,6 @@ def said_by_sheets(scene: dict, sheets: list, format: str) -> set[str]:
 def missing_words(item: dict) -> str:
     """One thing left, as the person reads it."""
     if item["sheet"] is None:
-        return f"« {item['name']} », vu dans {len(item['scenes'])} scènes : pas encore de fiche."
+        return f"« {item['name']} », dans {len(item['scenes'])} scènes : pas encore de fiche."
     names = [_WORDS[name] for name in item["missing"]]
     return f"« {item['name']} » : il manque {' et '.join(filter(None, [', '.join(names[:-1]), names[-1]]))}."
