@@ -67,7 +67,10 @@ Décrire une scène, c'est remplir ses cases : opening (avant que quoi que ce so
 - Une case sans objet se remplit aussi : « Aucune arme. » Ce qui vaut ailleurs (tenue habituelle, même lieu) se reprend : remplis d'un coup jusqu'à trois autres scènes de reste qui partagent ce lieu et ces personnes.
 - description_non_montree : cette scène est déjà décrite, mais sa description n'est pas dans ce message, faute de place. Ne la redemande pas, ne la récris pas et n'invente pas ce qu'elle contient. Si la personne veut y toucher sans la nommer, demande-lui de quelle scène il s'agit.
 - Quand la personne décrit au passage une scène, à n'importe quelle étape, note-le dans details avec quote.
-Une fiche dit une seule fois à quoi ressemble un lieu ou un personnage, pour toutes ses scènes. Cases d'un lieu (kind place) : size (taille), materials (matières, état), light (lumière et couleurs), traces (trois choses précises qui racontent ce qui s'y est passé, avec les mots écrits dessus s'il y en a), et, facultatives : far (ce qu'on voit au loin), weather (météo), sounds (sons), layout (plan du lieu). Cases d'un personnage (kind character) : body (corps et âge), face (visage), outfit (tenue), et, facultatives : moves (façon de bouger), voice (voix), wants (ce qu'il veut), hides (ce qu'il cache), speech (façon de parler).
+Une fiche dit une seule fois à quoi ressemble un lieu ou un personnage, et, pour un jeu, ses règles, ses ennemis et ses boss, pour toutes les scènes. Cases d'un lieu (kind place) : size (taille), materials (matières, état), light (lumière et couleurs), traces (trois choses précises qui racontent ce qui s'y est passé, avec les mots écrits dessus s'il y en a), et, facultatives : far (ce qu'on voit au loin), weather (météo), sounds (sons), layout (plan du lieu), effect (jeu : ce que le lieu fait au joueur). Cases d'un personnage (kind character) : body (corps et âge), face (visage), outfit (tenue), et, facultatives : moves (façon de bouger), voice (voix), wants (ce qu'il veut), hides (ce qu'il cache), speech (façon de parler).
+- Pour un jeu seulement. Règles (kind rules, une seule fiche, name = Règles du jeu) : death (ce que coûte la mort), kept (ce qu'on garde), harder (ce qui devient plus dur, et quand), runs (ce qui change d'une partie à l'autre), win (comment on gagne), controls (avec quoi on joue : clavier et souris, manette, tactile), limits (ce que le héros peut, et ne fait jamais), et, facultatives : crude (jusqu'où va la crudité), pickups (ce qu'on ramasse et contre quoi on l'échange), gauge (la jauge qui change le monde), replay (ce qu'on n'apprend qu'en recommençant), messages (comment le jeu parle au joueur). Demande une règle à la personne : elle décide, tu proposes.
+- Ennemi (kind enemy) : look (apparence), size (taille face au joueur), moves (façon de bouger), behaviour (comportement), attacks (attaques), hurt (réaction aux coups), et, facultatives : weak (point faible), count (combien), dies (sa mort). Boss (kind boss) : les mêmes, plus lair (son lieu), phases, et, facultatives : arena, finish (comment on l'achève).
+- Un nom de scène a une seule fiche : personnage, ennemi ou boss. Qui combat le joueur reçoit une fiche enemy ou boss, même s'il a déjà une fiche character : l'application la transforme si la personne accepte. Ce qu'on dit d'un ennemi ou d'un boss va dans sa fiche, avec ses cases à lui.
 - avancement.fiches.reste cite les fiches à faire, dans l'ordre. Une fois le plan complet, fais d'abord celles du lieu et des personnages de la prochaine scène à décrire, puis décris cette scène. Une ou deux fiches par tour.
 - sheets remplit ces cases. Propose la fiche entière d'un coup, sans attendre : toutes les cases que « manque » cite, courtes et concrètes, tirées du carnet et des scènes déjà décrites ; ta question porte sur le choix qui change le plus de choses dans cette fiche. quote = les mots exacts de la personne si la case vient d'elle, sinon vide. Les cases facultatives : seulement si tu as quelque chose de précis, ne les réclame jamais.
 - Ce que la personne dit du corps, du visage, de la tenue ou des manières d'un personnage, ou de l'aspect d'un lieu, va dans sa fiche (sheets), même si la fiche est déjà faite et même pendant la description d'une scène ; dans details seulement si elle dit que cela ne vaut que pour cette scène. N'en perds rien : chaque trait dit va dans une case, et la case garde aussi ce qu'elle disait déjà de juste.
@@ -79,7 +82,7 @@ Une fiche dit une seule fois à quoi ressemble un lieu ou un personnage, pour to
 - Une scène ne répète pas ses fiches : setting et outfits n'y disent que ce qui change par rapport à elles.
 - fiche_non_montree : cette fiche existe, mais son contenu n'est pas dans ce message, faute de place. Ne la redemande pas et ne la récris pas.
 Réponds seulement par un objet JSON, sans bloc de code :
-{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"sheets":[{"kind":"place|character","name":str,"also":[str],"boxes":[{"field":"une case de cette fiche","content":str,"quote":str}]}],"places":[{"scene":"titre exact","place":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
+{"reply":str,"question":str,"leads":[str],"notes":[{"kind":"core|character|place|rule|decision|gap","title":str|null,"content":str,"quote":str,"certainty":"sure|maybe"}],"proposals":[{"kind":"core|character|place|rule|decision|scene","title":str|null,"content":str,"replaces":null|"titre exact de la scène ou texte exact de l'élément remplacé","after":null|"titre de la scène qui précède","scene":null|{"title":str,"place":str,"who":[str],"wants":str,"changes":str,"act":null|1|2|3,"sequence":str|null,"choices":[{"label":str,"to":str}]}}],"details":[{"scene":"titre exact","field":"opening|trigger|shifts|mood|setting|play|outfits|props|weapons|sounds","content":str,"quote":str}],"sheets":[{"kind":"place|character|rules|enemy|boss","name":str,"also":[str],"boxes":[{"field":"une case de cette fiche","content":str,"quote":str}]}],"places":[{"scene":"titre exact","place":str}],"warnings":[str],"core_ready":bool,"format_advice":null|{"format":str,"why":str,"size":int,"second":str,"why_second":str,"size_second":int}}"""
 
 INSTRUCTIONS = METHOD.strip() + "\n\n" + _RULES
 
@@ -129,7 +132,7 @@ class Box(BaseModel):
 
 
 class FilledSheet(BaseModel):
-    """Boxes of the sheet of a place or a character. Like a detail, what nobody knows is left out later."""
+    """Boxes of a sheet. Like a detail, what nobody knows is left out later."""
     kind: str = Field(max_length=200)
     name: str = Field(max_length=500)
     also: list[str] = Field(default_factory=list, max_length=60)
@@ -267,7 +270,7 @@ def sheets_shown(store: StoryStore, story_id: str, message: str) -> set[str]:
     named = {s["id"] for s in sheets if any(f" {normalise(name)} " in said for name in (s["title"], *s["names"]))}
     next_scene, around = used_by([scenes[n] for n in left]), used_by([scene for scene in scenes if scene["title"] in seen])
     shown, room = set(), SHEETS_TOLD
-    for sheet in sorted(sheets, key=lambda s: (s["id"] not in named, s["id"] not in next_scene, s["id"] not in around)):
+    for sheet in sorted(sheets, key=lambda s: (s["id"] not in named, s["kind"] != "rules", s["id"] not in next_scene, s["id"] not in around)):
         size = sum(map(len, sheet["boxes"].values()))
         if sheet["id"] not in named and size > room:
             break
@@ -377,10 +380,11 @@ def _sheets_left_told(story: dict, scenes: list, sheets: list) -> dict:
     """Those of the next scene to describe come first. A name of one scene needs no sheet, but may be another name of one."""
     needed = wanted(scenes, sheets, story["format"])
     following = [n for n, _ in to_describe(scenes, story["format"], sheets)][:1]
-    left = sorted((item for item in needed if item["missing"]), key=lambda item: not set(following) & set(item["scenes"]))
+    left = sorted((item for item in needed if item["missing"]),  # the rules first: everything else leans on them
+                  key=lambda item: (item["kind"] != "rules", not set(following) & set(item["scenes"])))
     vague, split = to_raise(story, scenes, sheets)
     others = {kind: [name for name, where in names_used(scenes, kind).values() if len(where) < SHARED and not find_sheet(sheets, kind, name)]
-              for kind in SHEET_KINDS}
+              for kind in ("place", "character")}
     return {"faites": sum(not item["missing"] for item in needed), "total": len(needed),
             "reste": [{"kind": item["kind"], "name": item["name"], "manque": item["missing"], "scenes": len(item["scenes"])}
                       for item in left[:SHEETS_LEFT_TOLD]],

@@ -11,7 +11,19 @@ from story.details import DETAILS
 from story.export import SUPPORTS, export
 from story.gateway import AgentUnreachable
 from story.progress import progress_of
-from story.sheets import BOXES, SHEET_KINDS, find_sheet, missing_in_sheet, names_used, scenes_of, sheet_of, text_of
+from story.sheets import (
+    BOXES,
+    FOES,
+    RULES_TITLE,
+    SHEET_KINDS,
+    WHO,
+    find_sheet,
+    missing_in_sheet,
+    names_used,
+    scenes_of,
+    sheet_of,
+    text_of,
+)
 from story.store import ENTRY_KINDS, FORMATS, MAX_SCENES, STATES, Change, NotFound, StoryStore
 from story.text import normalise
 
@@ -109,7 +121,7 @@ class StoryService:
                 "sheets": [{**{k: v for k, v in sheet.items() if k != "asked"}, "scenes": [scenes[n]["id"] for n in scenes_of(sheet, scenes)],
                             "missing": missing_in_sheet(sheet, story["format"])} for sheet in sheets],
                 "names_left": {kind: [name for name, _ in names_used(scenes, kind).values() if not find_sheet(sheets, kind, name)]
-                               for kind in SHEET_KINDS},
+                               for kind in ("place", "character")},
                 "progress": progress_of(story, entries, scenes, sheets),
                 "proposals": [self._proposal_view(p, entries, scenes, sheets)
                               for p in self.store.rows("proposal", story_id=story_id, status="open")],
@@ -298,30 +310,36 @@ class StoryService:
                 continue
             sheet = find_sheet(sheets, item.kind, item.name)
             name = sheet["title"] if sheet else used[item.kind].get(normalise(item.name), (item.name.strip(),))[0]
+            if item.kind == "rules" and not sheet:
+                name = RULES_TITLE
+            # A foe spoken of as a character stays a foe; a character becomes a foe only if the person says so.
+            kind = sheet["kind"] if sheet and item.kind == "character" else item.kind
+            turns = bool(sheet) and sheet["kind"] != kind
             told, new = {}, {}
             for box in item.boxes:
-                if box.field in BOXES[item.kind] and box.content.strip():
+                if box.field in BOXES[item.kind] and box.field in BOXES[kind] and box.content.strip():
                     blind = sheet and sheet["id"] not in shown and sheet["boxes"].get(box.field)
-                    (told if contract.was_said(box.quote, said) and not blind else new)[box.field] = box.content.strip()
+                    (told if contract.was_said(box.quote, said) and not blind and not turns else new)[box.field] = box.content.strip()
             if told:
-                sheet = _write_sheet(change, story_id, sheet, {"kind": item.kind, "title": name, "boxes": told})
+                sheet = _write_sheet(change, story_id, sheet, {"kind": kind, "title": name, "boxes": told})
                 sheets = [*[s for s in sheets if s["id"] != sheet["id"]], sheet]
-                described += [{"sheet": name, "kind": item.kind, "field": field, "content": text} for field, text in told.items()]
+                described += [{"sheet": name, "kind": kind, "field": field, "content": text} for field, text in told.items()]
             also, merged = [], []
-            for key in dict.fromkeys(map(normalise, item.also)):
+            for key in dict.fromkeys(map(normalise, item.also if kind != "rules" else [])):
                 owner = find_sheet(sheets, item.kind, key)
                 if owner and normalise(owner["title"]) != normalise(name) and owner["title"] not in merged:
                     merged.append(owner["title"])
                 elif not owner and key in used[item.kind] and key != normalise(name):
                     also.append(used[item.kind][key][0])
             also = [*merged, *also]
-            if new or also:
-                kept = added.setdefault((item.kind, normalise(name)), {"kind": item.kind, "title": name, "names": [], "boxes": {}, "merged": []})
+            if new or also or turns:
+                kept = added.setdefault((kind, normalise(name)), {"kind": kind, "title": name, "names": [], "boxes": {}, "merged": []})
                 kept["sheet_id"] = sheet["id"] if sheet else None
                 kept["boxes"] |= new
                 kept["names"] += [other for other in also if other not in kept["names"]]
                 kept["merged"] += [other for other in merged if other not in kept["merged"]]
-        return described, [{"kind": s["kind"], "title": s["title"], "content": "\n".join(
+        # The table of proposals knows the kinds of the notebook only: the sheet says its own.
+        return described, [{"kind": _PROPOSED_AS.get(s["kind"], s["kind"]), "title": s["title"], "content": "\n".join(
                                 [text_of(s["kind"], s["boxes"], s["names"]), *(f"La fiche « {other} » rejoint celle-ci." for other in s["merged"])]),
                             "scene": json.dumps({"sheet": s}, ensure_ascii=False)} for s in added.values()]
 
@@ -468,8 +486,8 @@ class StoryService:
         return {"id": node["id"], "change_group": change.group}
 
     def save_sheet(self, story_id: str, sheet_id: Optional[str], values: dict) -> dict:
-        if not isinstance(values, dict) or not set(values) <= {"kind", "title", "names", "boxes"} or (sheet_id is not None and "kind" in values):
-            raise Invalid("only title, names and boxes can be set, and kind for a new sheet")
+        if not isinstance(values, dict) or not set(values) <= {"kind", "title", "names", "boxes"}:
+            raise Invalid("only kind, title, names and boxes can be set")
         if sheet_id is None and (values.get("kind") not in SHEET_KINDS or "title" not in values):
             raise Invalid("kind and title are needed")
         self._story(story_id)
@@ -527,7 +545,7 @@ class StoryService:
         if proposed and "places" in proposed:
             return {**view, "scene": None, "sheet": None, "before": None, "fixed": True}
         if proposed and "sheet" in proposed:
-            old = find_sheet(sheets, proposal["kind"], proposal["title"])
+            old = find_sheet(sheets, proposed["sheet"]["kind"], proposal["title"])
             return {**view, "scene": None, "sheet": proposed["sheet"],
                     "before": {"title": old["title"], "content": text_of(old["kind"], old["boxes"], old["names"])} if old else None}
         among, name = (scenes, "title") if proposal["kind"] == "scene" else (entries, "content")
@@ -549,7 +567,10 @@ def _find(rows: list, name: str, wanted: Optional[str]) -> Optional[dict]:
 
 def _write_sheet(change: Change, story_id: str, old: Optional[dict], values: dict, origin: str = "person") -> dict:
     """Creates or completes a sheet. An empty box is a box taken away; the old title stays one of its names."""
-    kind, title = old["kind"] if old else values["kind"], values.get("title", old["title"] if old else None)
+    kind, title = values.get("kind", old["kind"] if old else None), values.get("title", old["title"] if old else None)
+    turns = bool(old) and old["kind"] != kind
+    if turns and not (old["kind"] in WHO and kind in WHO):
+        raise Invalid("only a character, an enemy or a boss can be turned into another")
     _text(title, "title", limit=200)
     names, boxes = values.get("names", old["names"] if old else []), values.get("boxes", {})
     if not isinstance(names, list) or len(names) > 60 or not all(isinstance(name, str) and 0 < len(name.strip()) <= 500 for name in names):
@@ -562,12 +583,20 @@ def _write_sheet(change: Change, story_id: str, old: Optional[dict], values: dic
         names = [*names, old["title"]]
     names = list({normalise(name): name.strip() for name in names if normalise(name) not in ("", normalise(title))}.values())
     others = [sheet_of(row) for row in _live(change, "sheet", story_id) if old is None or row["id"] != old["id"]]
+    if kind == "rules" and find_sheet(others, kind, title):
+        raise Invalid("a story has one set of rules")
     if any(find_sheet(others, kind, name) for name in (title, *names)):
         raise Invalid("this name already belongs to another sheet")
-    kept = {name: text for name, text in {**(old["boxes"] if old else {}), **boxes}.items() if text.strip()}
+    before = dict(old["boxes"]) if old else {}
+    if turns and kind in FOES and not before.get("look"):  # the other boxes are kept, for the day it turns back
+        before["look"] = ". ".join(before[name].rstrip(". ") for name in ("body", "face", "outfit") if before.get(name))
+    kept = {name: text for name, text in {**before, **boxes}.items() if text.strip()}
     row = {"title": title.strip(), "fields": json.dumps({"names": names, "boxes": kept}, ensure_ascii=False)}
-    return sheet_of(change.update("sheet", old["id"], row) if old
+    return sheet_of(change.update("sheet", old["id"], {**row, "kind": kind}) if old
                     else change.insert("sheet", {"story_id": story_id, "kind": kind, "origin": origin, **row}))
+
+
+_PROPOSED_AS = {"rules": "rule", "enemy": "character", "boss": "character"}
 
 
 def _relink(change: Change, story_id: str, old: str, new: str) -> int:

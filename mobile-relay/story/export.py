@@ -17,12 +17,13 @@ from story.text import normalise
 
 SUPPORTS = ("unity", "godot", "web", "twine", "document")
 UNITY_CODE = (Path(__file__).parent / "export_unity.cs").read_text(encoding="utf-8")
-_SHEETS = {"place": "Fiches des lieux", "character": "Fiches des personnages"}
+_SHEETS = {"rules": "Règles du jeu", "place": "Fiches des lieux", "character": "Fiches des personnages",
+           "enemy": "Fiches des ennemis", "boss": "Fiches des boss"}
 _BOX_NAMES = list(dict.fromkeys(name for boxes in BOXES.values() for name in boxes))
 _KINDS = (("core", "Le cœur"), ("character", "Personnages"), ("place", "Lieux"), ("rule", "Règles"),
           ("decision", "Décisions"), ("gap", "À trouver"))
 _FORMATS = {"short_story": "Nouvelle", "novel": "Roman", "film": "Film", "series": "Série", "game": "Jeu"}
-_DATA = "story.json contient tout : elements (personnages, lieux, règles, décisions), scenes, sheets (les fiches des lieux et des personnages), et start, l'id de la première scène.\n" \
+_DATA = "story.json contient tout : elements (personnages, lieux, règles, décisions), scenes, sheets (les fiches : lieux, personnages, et pour un jeu règles, ennemis et boss ; kind dit laquelle), et start, l'id de la première scène.\n" \
         "Un choix mène à la scène dont l'id est toId ; toId vide veut dire que la scène reste à écrire (son titre est dans toTitle).\n" \
         "Une scène dit son lieu et ses personnages par l'id de leurs fiches : placeSheet et whoSheets. Vide : pas de fiche.\n"
 _README = {
@@ -110,7 +111,8 @@ def _document(book: dict) -> str:
         for sheet in sheets:
             facts = [(label, sheet["boxes"].get(box)) for box, label in BOXES[kind].items()]
             facts += [("Autres noms", ", ".join(sheet["names"])), ("Scènes", ", ".join(numbers[i] for i in sheet["scenes"]))]
-            lines += [f"### {sheet['title']}", "", *[f"- {label} : {value}" for label, value in facts if value], ""]
+            heading = [] if kind == "rules" else [f"### {sheet['title']}", ""]
+            lines += [*heading, *[f"- {label} : {value}" for label, value in facts if value], ""]
     if book["scenes"]:
         lines += ["## Le plan", ""]
     for number, scene in enumerate(book["scenes"], 1):
