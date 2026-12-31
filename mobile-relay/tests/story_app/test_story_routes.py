@@ -146,3 +146,17 @@ def test_logs_never_hold_the_text(client, auth, story, caplog):
     answered(client, auth, story)
     assert "outcome=ok" in caplog.text
     assert "MOTSECRET" not in caplog.text and "Et après" not in caplog.text
+
+
+def test_a_change_through_the_story_is_prepared_then_applied(client, auth, story):
+    made = client.post(f"/api/story/stories/{story}/revisions", headers=auth, json={"text": "Plus de train.", "client_id": "r"})
+    assert made.status_code == 202
+    for _ in range(200):
+        found = client.get(f"/api/story/stories/{story}", headers=auth).json()["revision"]
+        if found["status"] != "pending":
+            break
+        time.sleep(0.01)
+    assert (found["status"], found["changes"]) == ("ready", [])
+    done = client.post(f"/api/story/stories/{story}/revisions/{found['id']}", headers=auth, json={"apply": []})
+    assert done.status_code == 200
+    assert client.get(f"/api/story/stories/{story}", headers=auth).json()["revision"] is None

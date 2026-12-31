@@ -6,7 +6,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
-from story import contract
+from story import contract, revision
 from story.details import DETAILS
 from story.export import SUPPORTS, export
 from story.gateway import AgentUnreachable
@@ -127,7 +127,8 @@ class StoryService:
                               for p in self.store.rows("proposal", story_id=story_id, status="open")],
                 "turns": [_turn_view(t) for t in self.store.rows("turn", story_id=story_id)],
                 "ideas": [{"id": d["id"], "text": d["raw_text"], "created_at": d["created_at"]}
-                          for d in self.store.rows("idea_drop", story_id=story_id)]}
+                          for d in self.store.rows("idea_drop", story_id=story_id)],
+                "revision": self._open_revision(story_id)}
 
     def export(self, story_id: str, support: str) -> dict:
         """The story as files for the tool it will be developed with, finished or not."""
@@ -203,6 +204,8 @@ class StoryService:
         """At start: what was being answered when the relay stopped can be sent again."""
         for turn in self.store.rows("turn", status="pending"):
             self._fail(turn["story_id"], turn["id"], "AGENT_INTERRUPTED")
+        for row in self.store.rows("revision", status="pending"):
+            self._revision_failed(row["story_id"], row["id"], "AGENT_INTERRUPTED")
 
     def _answer(self, story_id: str, turn_id: str) -> None:
         try:
@@ -360,6 +363,120 @@ class StoryService:
         try:
             with self.store.change(story_id, logged=False) as change:
                 change.update("turn", turn_id, {"status": "failed", "error_code": code})
+        except NotFound:
+            pass
+
+    # ── A change through the whole story (§3.12) ─────────────────────────────
+
+    def revise(self, story_id: str, text: str, client_id: Optional[str]) -> dict:
+        """Has the agent read the whole story for one change. It only prepares: nothing is written in the story."""
+        _text(text, "text", limit=2000)
+        self._story(story_id)
+        try:
+            row = self.store.insert("revision", {"story_id": story_id, "client_id": client_id, "request": text.strip(),
+                                                 "status": "pending"})
+        except sqlite3.IntegrityError:
+            known = self.store.rows("revision", client_id=client_id) if client_id else []
+            if not known or known[0]["story_id"] != story_id:
+                raise Busy() from None
+            return self._revision_view(known[0])
+        self._start(lambda: self._prepare(story_id, row["id"]))
+        return self._revision_view(row)
+
+    def retry_revision(self, story_id: str, revision_id: str) -> dict:
+        """Goes on from the last batch read."""
+        with self.store.change(story_id, logged=False) as change:
+            row = change.get("revision", revision_id)
+            if row["status"] != "failed":
+                raise Invalid("only a failed change can be sent again")
+            row = change.update("revision", revision_id, {"status": "pending", "error_code": None})
+        self._start(lambda: self._prepare(story_id, revision_id))
+        return self._revision_view(row)
+
+    def apply_revision(self, story_id: str, revision_id: str, chosen: list) -> dict:
+        """Writes the chosen changes, as one change that can be undone. None chosen: the revision is dropped."""
+        if not isinstance(chosen, list) or not all(isinstance(i, str) for i in chosen):
+            raise Invalid("apply: the changes kept, as a list")
+        self._story(story_id)
+        with self.store.change(story_id) as change:
+            row = change.get("revision", revision_id)
+            if row["status"] not in ("pending", "ready", "failed") or (chosen and row["status"] != "ready"):
+                raise Invalid("this change cannot be applied")
+            change.update("revision", revision_id, {"status": "applied" if chosen else "dropped"}, logged=False)
+            if not chosen:
+                return {"change_group": None, "skipped": 0}
+            kept = [c for c in json.loads(row["changes"]) if c["id"] in chosen]
+            skipped = _apply(change, story_id, kept)
+            change.insert("entry", {"story_id": story_id, "kind": "decision", "title": "", "content": row["request"],
+                                    "origin": "person"})
+            for proposal in _live(change, "proposal", story_id, "status = 'open'"):  # made before the change
+                change.update("proposal", proposal["id"], {"status": "rejected"})
+        return {"change_group": change.group, "skipped": skipped}
+
+    def _revised_items(self, story_id: str) -> tuple[list, list]:
+        scenes = self.store.rows("plan_node", story_id=story_id, archived=0)
+        return scenes, revision.items_of(scenes, self.store.rows("sheet", story_id=story_id),
+                                         self.store.rows("entry", story_id=story_id))
+
+    def _open_revision(self, story_id: str) -> Optional[dict]:
+        row = next((r for r in self.store.rows("revision", story_id=story_id)
+                    if r["status"] in ("pending", "ready", "failed")), None)
+        return self._revision_view(row) if row else None
+
+    def _revision_view(self, row: dict) -> dict:
+        _, items = self._revised_items(row["story_id"])
+        return revision.view_of(row, max(len(items), len(json.loads(row["seen"]))))
+
+    def _prepare(self, story_id: str, revision_id: str) -> None:
+        try:
+            while self._read_batch(story_id, revision_id):
+                pass
+        except NotFound:
+            logger.info("event=story_revision outcome=story_deleted")
+        except contract.Unreadable as error:
+            self._revision_failed(story_id, revision_id, "AGENT_UNREADABLE", str(error))
+        except AgentUnreachable as error:
+            self._revision_failed(story_id, revision_id, "AGENT_UNREACHABLE", str(error))
+        except Exception as error:  # it must never stay pending for ever
+            self._revision_failed(story_id, revision_id, "AGENT_INTERRUPTED", type(error).__name__)
+
+    def _read_batch(self, story_id: str, revision_id: str) -> bool:
+        """One call to the agent. False once everything is read, or the person gave the change up."""
+        with self.store.snapshot():
+            row = self.store.get("revision", revision_id)
+            if row is None or row["status"] != "pending":
+                return False
+            story = self._story(story_id)
+            scenes, items = self._revised_items(story_id)
+        seen, changes = json.loads(row["seen"]), json.loads(row["changes"])
+        batch = revision.next_batch(items, set(seen))
+        answer = None
+        if batch:
+            request = revision.build_request(story, row["request"], scenes, batch, changes, self._model)
+            try:
+                answer = revision.read_answer(self._ask(request))
+            except contract.Unreadable as error:
+                logger.warning("event=story_revision_unreadable attempt=1 detail=%s", error)
+                answer = revision.read_answer(self._ask(request))
+        with self.store.change(story_id, logged=False) as change:
+            if change.get("revision", revision_id)["status"] != "pending":
+                return False
+            if answer is None:
+                change.update("revision", revision_id, {"status": "ready"})
+                logger.info("event=story_revision outcome=ready changes=%d", len(changes))
+                return False
+            changes += [{"id": f"c{n}", **found} for n, found in enumerate(revision.changes_of(answer, batch), len(changes) + 1)]
+            change.update("revision", revision_id, {
+                "seen": json.dumps([*seen, *(item["id"] for _, item in batch)]),
+                "changes": json.dumps(changes, ensure_ascii=False), "summary": row["summary"] or answer.summary})
+        return True
+
+    def _revision_failed(self, story_id: str, revision_id: str, code: str, detail: str = "") -> None:
+        logger.warning("event=story_revision outcome=%s detail=%s", code, detail)
+        try:
+            with self.store.change(story_id, logged=False) as change:
+                if change.get("revision", revision_id)["status"] == "pending":
+                    change.update("revision", revision_id, {"status": "failed", "error_code": code})
         except NotFound:
             pass
 
@@ -594,6 +711,72 @@ def _write_sheet(change: Change, story_id: str, old: Optional[dict], values: dic
     row = {"title": title.strip(), "fields": json.dumps({"names": names, "boxes": kept}, ensure_ascii=False)}
     return sheet_of(change.update("sheet", old["id"], {**row, "kind": kind}) if old
                     else change.insert("sheet", {"story_id": story_id, "kind": kind, "origin": origin, **row}))
+
+
+def _apply(change: Change, story_id: str, kept: list) -> int:
+    """How many changes were left alone, because what they change was edited or removed since they were prepared."""
+    tables = {"scene": "plan_node", "sheet": "sheet", "entry": "entry"}
+    ready, skipped = [], 0
+    for item in kept:  # all checked before anything is written: a change may touch another's row
+        try:
+            row = change.get(tables[item["type"]], item["target"])
+        except NotFound:
+            row = None
+        if row is None or row["updated_at"] != item["stamp"]:
+            skipped += 1
+        else:
+            ready.append(item)
+    removed = {}
+    for item in ready:
+        table, target, values = tables[item["type"]], item["target"], item["values"]
+        if item["action"] == "remove":
+            if item["type"] == "scene":
+                node = change.get(table, target)
+                removed[normalise(node["title"])] = [c["to"] for c in json.loads(node["fields"]).get("choices", [])]
+                change.update(table, target, {"archived": 1})
+            else:
+                change.delete(table, target)
+        elif item["type"] == "scene":
+            node = change.get(table, target)
+            title = values.get("title", node["title"])
+            others = [n for n in _live(change, "plan_node", story_id, "archived = 0") if n["id"] != target]
+            if _find(others, "title", title):  # two scenes cannot be told apart: the old title stays
+                title = node["title"]
+            fields = _scene_values({**values, "title": title}, json.loads(node["fields"]))[1]
+            change.update(table, target, {"title": title, "fields": json.dumps(fields, ensure_ascii=False)})
+            _relink(change, story_id, node["title"], title)
+        elif item["type"] == "sheet":
+            try:
+                _write_sheet(change, story_id, sheet_of(change.get(table, target)), values)
+            except Invalid:  # the new name already belongs to another sheet
+                skipped += 1
+        else:
+            change.update(table, target, {"content": values["content"], "origin": "agent_accepted", "quote": ""})
+    if removed:
+        _bridge(change, story_id, removed)
+    return skipped
+
+
+def _bridge(change: Change, story_id: str, removed: dict) -> None:
+    """A path that led to a removed scene goes on to where that scene led, or is taken away."""
+    def onward(target: str, passed: frozenset) -> Optional[str]:
+        key = normalise(target)
+        if key not in removed:
+            return target
+        if key in passed:
+            return None
+        return next((found for after in removed[key] if (found := onward(after, passed | {key}))), None)
+
+    for node in _live(change, "plan_node", story_id, "archived = 0"):
+        fields = json.loads(node["fields"])
+        choices = []
+        for choice in fields.get("choices", []):
+            to = onward(choice["to"], frozenset())
+            followed = {**choice, "to": to}
+            if to and followed not in choices and (to == choice["to"] or normalise(to) != normalise(node["title"])):
+                choices.append(followed)
+        if choices != fields.get("choices", []):
+            change.update("plan_node", node["id"], {"fields": json.dumps({**fields, "choices": choices}, ensure_ascii=False)})
 
 
 _PROPOSED_AS = {"rules": "rule", "enemy": "character", "boss": "character"}
