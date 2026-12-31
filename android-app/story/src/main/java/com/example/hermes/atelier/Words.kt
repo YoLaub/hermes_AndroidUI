@@ -74,3 +74,11 @@ private val MONTHS = listOf("janvier", "février", "mars", "avril", "mai", "juin
 fun dayOf(iso: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = runCatching {
     java.time.OffsetDateTime.parse(iso).atZoneSameInstant(zone).let { "${it.dayOfMonth} ${MONTHS[it.monthValue - 1]}" }
 }.getOrDefault("")
+
+/** What was done when a change through the story is applied. */
+fun appliedText(chosen: Int, skipped: Int): String {
+    if (chosen == 0) return "Changement abandonné."
+    val applied = chosen - skipped
+    val said = if (applied > 1) "$applied changements appliqués." else "$applied changement appliqué."
+    return if (skipped == 0) said else "$said $skipped laissé${if (skipped > 1) "s" else ""} : retouché depuis."
+}

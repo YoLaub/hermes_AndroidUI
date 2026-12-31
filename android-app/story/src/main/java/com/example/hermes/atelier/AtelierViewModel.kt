@@ -48,6 +48,8 @@ sealed interface Screen {
     data object History : Screen
     data object Progress : Screen
     data object Export : Screen
+    /** A change through the whole story; [draft] is what the field starts with. */
+    data class Revise(val draft: String = "") : Screen
     /** Paths of a game lead to [to], a scene that does not exist. */
     data class MissingScene(val left: Left) : Screen
 }
@@ -290,6 +292,30 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
 
     fun chooseSize(size: Int) = change("Taille changée.") { api, story -> api.updateStory(story, target = size) }
 
+    // ── A change through the whole story ──
+
+    private var asked: Pair<String, String>? = null
+
+    fun revise(text: String) = act { api ->
+        val id = book?.story?.id ?: return@act
+        val clientId = asked?.takeIf { it.first == "$id/$text" }?.second ?: UUID.randomUUID().toString()
+        asked = "$id/$text" to clientId
+        api.revise(id, text, clientId)
+        asked = null
+        load(id)
+    }
+
+    fun retryRevision(revisionId: String) = act { api -> book?.story?.id?.let { api.retryRevision(it, revisionId); load(it) } }
+
+    /** Nothing [chosen] gives the change up. */
+    fun applyRevision(revisionId: String, chosen: List<String>) = act { api ->
+        val id = book?.story?.id ?: return@act
+        val done = api.applyRevision(id, revisionId, chosen)
+        back()
+        notice = Notice(appliedText(chosen.size, done.skipped), done.changeGroup?.let { { undo(done) } })
+        load(id)
+    }
+
     // ── Out of the app ──
 
     /** Writes the export where another app can be allowed to read it; the previous one is erased. */
@@ -380,13 +406,16 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
             book = fresh
             offline = false
             settings.cacheNotebook(fresh)
-            if (fresh.turns.lastOrNull()?.status == "pending") poll(id)
+            if (waiting(fresh)) poll(id)
         } catch (error: IOException) {
             offline = error !is StoryApi.Refused && error !is StoryApi.TokenRejected
             if (!offline || book == null) notice = Notice(troubleText(error))
-            if (book?.turns?.lastOrNull()?.status == "pending") poll(id)
+            if (book?.let(::waiting) == true) poll(id)
         }
     }
+
+    /** The agent is still at work on this story. */
+    private fun waiting(book: Notebook) = book.turns.lastOrNull()?.status == "pending" || book.revision?.status == "pending"
 
     /** Reads the story again until the agent has answered; the answer takes about twenty seconds. */
     private fun poll(id: String) {

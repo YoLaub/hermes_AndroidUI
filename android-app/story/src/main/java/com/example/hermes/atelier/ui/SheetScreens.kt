@@ -96,6 +96,11 @@ fun ColumnScope.SheetScreen(vm: AtelierViewModel, book: Notebook, sheet: Sheet) 
         if (scenes.isNotEmpty()) SectionTitle("Ses scènes")
         scenes.forEach { scene -> Item(scene.title, if (draft == sheet) ({ vm.go(Screen.EditScene(scene)) }) else null) }
 
+        if (!isNew && kind != SheetKind.Rules) {
+            SectionTitle("Dans toute l'histoire")
+            Tap("Retirer ou changer partout", { vm.go(Screen.Revise("Retire « ${sheet.title} » de l'histoire.")) }, Modifier.fillMaxWidth(), Look.Outline, enabled = draft == sheet)
+        }
+
         val turns = kind.turnsInto(book.story.format)
         if (!isNew && turns.isNotEmpty()) {
             SectionTitle("Ce n'est pas la bonne famille ?")

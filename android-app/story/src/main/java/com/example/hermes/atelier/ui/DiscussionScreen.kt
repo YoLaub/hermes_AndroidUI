@@ -120,7 +120,7 @@ private fun ColumnScope.Ask(vm: AtelierViewModel, step: Step.Ask, finished: Bool
     val dictation = rememberDictation(text) { text = it }
     Middle {
         if (turn.text.isNotBlank()) Text(turn.text, style = Type.Body, color = palette.muted)
-        turn.warnings.forEach { Warning(it) }
+        turn.warnings.forEach { warning -> Warning(warning) { vm.go(Screen.Revise()) } }
         Spacer(Modifier.weight(1f, fill = false))
         AgentLine("Question de l'agent")
         Text(turn.question, Modifier.semantics { heading() }, style = Type.Question, color = palette.ink)
@@ -147,13 +147,14 @@ private fun ColumnScope.Ask(vm: AtelierViewModel, step: Step.Ask, finished: Bool
 }
 
 @Composable
-private fun Warning(text: String) = Column(Modifier.fillMaxWidth().clip(Shapes.Item).background(palette.card).border(2.dp, palette.ink, Shapes.Item).padding(14.dp),
+private fun Warning(text: String, treat: () -> Unit) = Column(Modifier.fillMaxWidth().clip(Shapes.Item).background(palette.card).border(2.dp, palette.ink, Shapes.Item).padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Icons.Rounded.Warning, null, tint = palette.ink)
         Text("Un point à vérifier", style = Type.Strong, color = palette.ink)
     }
     Text(text, style = Type.Body, color = palette.ink)
+    Tap("Changer dans toute l'histoire", treat, Modifier.fillMaxWidth(), Look.Outline)
 }
 
 private fun kindOf(proposal: Proposal): String = proposal.sheet?.let { SheetKind.of(it.kind).one } ?: when (proposal.kind) {

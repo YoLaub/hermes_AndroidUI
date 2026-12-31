@@ -72,4 +72,10 @@ class WordsTest {
         assertEquals("À", initialOf("« à chaque gare »"))
         assertEquals("?", initialOf("…"))
     }
+
+    @Test fun `applying a change says what was left alone`() {
+        assertEquals("Changement abandonné.", appliedText(0, 0))
+        assertEquals("1 changement appliqué.", appliedText(1, 0))
+        assertEquals("2 changements appliqués. 1 laissé : retouché depuis.", appliedText(3, 1))
+    }
 }

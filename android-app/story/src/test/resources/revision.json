@@ -1,0 +1,319 @@
+{
+ "story": {
+  "id": "d4e19aa651654da6923078051eef925e",
+  "title": "Un phare et un enfant",
+  "pitch": "un phare et un enfant",
+  "state": "active",
+  "format": "game",
+  "mark": 0,
+  "target": null,
+  "created_at": "2026-12-31T15:03:52.395333+00:00",
+  "core_ready": false
+ },
+ "entries": [
+  {
+   "id": "0897f68a3d0e4f558480636b3705955c",
+   "kind": "character",
+   "title": "Enfant",
+   "content": "Un enfant attend en bas.",
+   "certainty": "sure",
+   "origin": "person",
+   "quote": ""
+  }
+ ],
+ "scenes": [
+  {
+   "id": "40e76868a73d49d2909f77a1992339c3",
+   "title": "La lampe",
+   "origin": "person",
+   "summary": "",
+   "place": "Le phare",
+   "wants": "Partir",
+   "changes": "La porte s'ouvre",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "Alice porte le petit.",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice",
+    "L'enfant"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Descendre",
+     "to": "La cave"
+    }
+   ]
+  },
+  {
+   "id": "37b9b477cadd421c805c16872e207ef8",
+   "title": "La cave",
+   "origin": "person",
+   "summary": "",
+   "place": "Le phare",
+   "wants": "Partir",
+   "changes": "La porte s'ouvre",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "L'enfant"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Remonter",
+     "to": "Le toit"
+    }
+   ]
+  },
+  {
+   "id": "9f068f8644bb4d8cb89fc69c7495b705",
+   "title": "Le toit",
+   "origin": "person",
+   "summary": "",
+   "place": "Le phare",
+   "wants": "Partir",
+   "changes": "La porte s'ouvre",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice"
+   ],
+   "act": null,
+   "choices": []
+  }
+ ],
+ "sheets": [
+  {
+   "id": "f224f00590504e41aceca8e599c88f7d",
+   "kind": "character",
+   "title": "L'enfant",
+   "origin": "person",
+   "names": [],
+   "boxes": {
+    "body": "Six ans"
+   },
+   "scenes": [
+    "40e76868a73d49d2909f77a1992339c3",
+    "37b9b477cadd421c805c16872e207ef8"
+   ],
+   "missing": [
+    "face",
+    "outfit"
+   ]
+  }
+ ],
+ "names_left": {
+  "place": [
+   "Le phare"
+  ],
+  "character": [
+   "Alice"
+  ]
+ },
+ "progress": {
+  "stage": "plan",
+  "complete": true,
+  "line": "Plan complet · 0 scène sur 3 décrite",
+  "core": [
+   {
+    "name": "envie",
+    "text": "Qui veut quoi",
+    "known": false
+   },
+   {
+    "name": "obstacle",
+    "text": "Ce qui l'empêche",
+    "known": false
+   },
+   {
+    "name": "bascule",
+    "text": "Ce qui change",
+    "known": false
+   },
+   {
+    "name": "fin",
+    "text": "La fin",
+    "known": false
+   }
+  ],
+  "scenes": 3,
+  "target": null,
+  "paths": 2,
+  "paths_closed": 2,
+  "reachable": 3,
+  "left": [],
+  "described": 0,
+  "to_describe": [
+   {
+    "kind": "describe",
+    "text": "« La lampe » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "40e76868a73d49d2909f77a1992339c3",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« La cave » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "37b9b477cadd421c805c16872e207ef8",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« Le toit » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "9f068f8644bb4d8cb89fc69c7495b705",
+    "to": null
+   }
+  ],
+  "sheets": {
+   "rules": {
+    "done": 0,
+    "total": 1
+   },
+   "place": {
+    "done": 0,
+    "total": 1
+   },
+   "character": {
+    "done": 0,
+    "total": 2
+   }
+  },
+  "sheets_left": [
+   {
+    "kind": "sheet",
+    "text": "Règles du jeu : pas encore de fiche.",
+    "sheet_kind": "rules",
+    "name": "Règles du jeu",
+    "sheet_id": null
+   },
+   {
+    "kind": "sheet",
+    "text": "« Le phare », dans 3 scènes : pas encore de fiche.",
+    "sheet_kind": "place",
+    "name": "Le phare",
+    "sheet_id": null
+   },
+   {
+    "kind": "sheet",
+    "text": "« L'enfant » : il manque le visage et la tenue.",
+    "sheet_kind": "character",
+    "name": "L'enfant",
+    "sheet_id": "f224f00590504e41aceca8e599c88f7d"
+   },
+   {
+    "kind": "sheet",
+    "text": "« Alice », dans 2 scènes : pas encore de fiche.",
+    "sheet_kind": "character",
+    "name": "Alice",
+    "sheet_id": null
+   }
+  ]
+ },
+ "proposals": [],
+ "turns": [],
+ "ideas": [
+  {
+   "id": "c264bfdfe1554da88506a761cb6f8e59",
+   "text": "un phare et un enfant",
+   "created_at": "2026-12-31T15:03:52.394676+00:00"
+  }
+ ],
+ "revision": {
+  "id": "f0c7dc883c2343d381d428df52929b16",
+  "request": "Retire l'enfant.",
+  "status": "ready",
+  "error_code": null,
+  "summary": "L'enfant sort de l'histoire.",
+  "done": 5,
+  "total": 5,
+  "changes": [
+   {
+    "id": "c1",
+    "title": "Scène « La lampe »",
+    "remove": false,
+    "fields": [
+     {
+      "label": "Personnages",
+      "before": "Alice, L'enfant",
+      "after": "Alice"
+     },
+     {
+      "label": "Ambiance",
+      "before": "Alice porte le petit.",
+      "after": "Alice est seule."
+     }
+    ]
+   },
+   {
+    "id": "c2",
+    "title": "Scène « La cave »",
+    "remove": true,
+    "fields": [
+     {
+      "label": "Personnages",
+      "before": "L'enfant",
+      "after": ""
+     },
+     {
+      "label": "Ce qui change",
+      "before": "La porte s'ouvre",
+      "after": ""
+     }
+    ]
+   },
+   {
+    "id": "c3",
+    "title": "Fiche « L'enfant »",
+    "remove": true,
+    "fields": [
+     {
+      "label": "Corps et âge",
+      "before": "Six ans",
+      "after": ""
+     }
+    ]
+   },
+   {
+    "id": "c4",
+    "title": "Carnet · Enfant",
+    "remove": true,
+    "fields": [
+     {
+      "label": "Texte",
+      "before": "Un enfant attend en bas.",
+      "after": ""
+     }
+    ]
+   }
+  ]
+ }
+}
