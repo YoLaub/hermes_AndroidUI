@@ -75,6 +75,7 @@ fun AtelierApp(vm: AtelierViewModel) {
                 is Screen.EditSheet -> vm.book?.let { SheetScreen(vm, it, screen.sheet) }
                 Screen.ChooseFormat -> vm.book?.let { Header("Changer de format", it.story.title, it.story, vm::back); FormatChoice(vm, it, null) }
                 Screen.Export -> vm.book?.let { ExportScreen(vm, it) }
+                is Screen.Revise -> vm.book?.let { ReviseScreen(vm, it, screen.draft) }
                 Screen.Progress -> vm.book?.let { ProgressScreen(vm, it) }
                 is Screen.MissingScene -> vm.book?.let { MissingSceneScreen(vm, it, screen.left) }
                 Screen.History -> vm.book?.let { HistoryScreen(vm, it) }
@@ -122,6 +123,7 @@ private fun ColumnScope.StoryScreen(vm: AtelierViewModel, screen: Screen.OpenSto
             Tab.entries.forEach { tab -> TabTap(tab.label, tab == screen.tab, Modifier.weight(1f)) { vm.showTab(tab) } }
         }
         book.progress?.let { ProgressLine(it) { vm.go(Screen.Progress) } }
+        book.revision?.let { RevisionLine(it) { vm.go(Screen.Revise()) } }
     }
     when (screen.tab) {
         Tab.Discussion -> Discussion(vm, book)
@@ -153,6 +155,7 @@ private fun StoryMenu(vm: AtelierViewModel, book: Notebook, close: () -> Unit) {
                 }
                 else -> {
                     Text(story.title, style = Type.Heading, color = palette.ink)
+                    Tap("Changer tout un pan", { close(); vm.go(Screen.Revise()) }, Modifier.fillMaxWidth(), Look.Soft)
                     Tap("Échanges passés", { close(); vm.go(Screen.History) }, Modifier.fillMaxWidth(), Look.Soft)
                     Tap("Exporter", { close(); vm.go(Screen.Export) }, Modifier.fillMaxWidth(), Look.Soft)
                     Tap("Renommer", { renaming = true }, Modifier.fillMaxWidth(), Look.Soft)

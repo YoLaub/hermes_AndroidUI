@@ -190,6 +190,21 @@ tools and the weapons. The method even forbade such questions. Each scene now ha
 Common sheets (places, characters, enemies, weapons, rules), boxes that depend on the form, an illustrated book as a new form, and
 neutral image and video prompts assembled from the sheets: see `SPEC-dossier.md`.
 
+### 3.12 Changing a whole part (Decided 2026-12-31)
+
+Seen in real use: the person wants a character out of the plot, the agent warns of the consequences, and nothing lets them
+act but opening the scenes one by one.
+
+- The person writes the change in their words (remove, or turn into something else), from the story menu, a sheet or a
+  warning of the agent.
+- The agent reads every scene, sheet and notebook element, in batches, not only those that name the thing: it may be spoken
+  of without its name. Ideas and past exchanges are the person's words: never rewritten.
+- Nothing is written while it reads. The person sees each change, before and after, unticks what they keep, then applies.
+- Applying is one change: one « Annuler » puts everything back. What was edited since the change was prepared is left alone.
+- A removed scene leaves the plan; a path that led to it goes on to where that scene led.
+- The change is noted in the notebook as a decision, and the proposals still open are dropped.
+- One such change at a time in a story. It costs several agent calls, more than a message.
+
 ## 4. Technical choices (Proposal)
 
 | Area | Choice | Why |

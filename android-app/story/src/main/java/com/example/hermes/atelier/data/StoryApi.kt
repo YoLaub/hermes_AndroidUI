@@ -89,6 +89,18 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
             edits?.let { put("edits", it) }
         })
 
+    /** Has the agent prepare a change through the whole story. */
+    suspend fun revise(storyId: String, text: String, clientId: String): Revision =
+        send("POST", "/stories/$storyId/revisions", Revision.serializer(), body("text" to text, "client_id" to clientId))
+
+    /** Writes the changes [chosen]; none chosen gives the revision up. */
+    suspend fun applyRevision(storyId: String, revisionId: String, chosen: List<String>): Done =
+        send("POST", "/stories/$storyId/revisions/$revisionId", Done.serializer(),
+            buildJsonObject { put("apply", buildJsonArray { chosen.forEach { add(JsonPrimitive(it)) } }) })
+
+    suspend fun retryRevision(storyId: String, revisionId: String): Revision =
+        send("POST", "/stories/$storyId/revisions/$revisionId/retry", Revision.serializer(), JsonObject(emptyMap()))
+
     /** Adds an element, or corrects [entryId]. */
     suspend fun saveEntry(storyId: String, entryId: String?, kind: String, content: String): Done =
         if (entryId == null) send("POST", "/stories/$storyId/entries", Done.serializer(), body("kind" to kind, "content" to content))

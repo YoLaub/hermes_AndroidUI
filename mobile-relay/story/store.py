@@ -122,6 +122,20 @@ CREATE TABLE IF NOT EXISTS proposal (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_proposal_story ON proposal (story_id, status);
+CREATE TABLE IF NOT EXISTS revision (
+    id TEXT PRIMARY KEY,
+    story_id TEXT NOT NULL REFERENCES story(id) ON DELETE CASCADE,
+    client_id TEXT UNIQUE,
+    request TEXT NOT NULL CHECK (length(trim(request)) > 0),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed', 'applied', 'dropped')),
+    error_code TEXT,
+    summary TEXT NOT NULL DEFAULT '',
+    changes TEXT NOT NULL DEFAULT '[]',
+    seen TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_revision_one_open ON revision (story_id) WHERE status IN ('pending', 'ready', 'failed');
 CREATE TABLE IF NOT EXISTS change_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     change_group TEXT NOT NULL,
@@ -142,7 +156,7 @@ CREATE TABLE IF NOT EXISTS app_token (
 );
 """
 
-ENTITIES = ("story", "idea_drop", "turn", "entry", "plan_node", "sheet", "proposal")
+ENTITIES = ("story", "idea_drop", "turn", "entry", "plan_node", "sheet", "proposal", "revision")
 _ORDER = {"plan_node": "position, created_at, rowid", "proposal": "created_at, position, rowid"}
 
 

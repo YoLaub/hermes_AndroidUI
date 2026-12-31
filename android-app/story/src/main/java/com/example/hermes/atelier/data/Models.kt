@@ -162,6 +162,28 @@ data class Progress(
     @SerialName("sheets_left") val sheetsLeft: List<SheetLeft> = emptyList(),
 )
 
+/** One box a change would rewrite, ready to show. */
+@Serializable
+data class RevisionField(val label: String, val before: String = "", val after: String = "")
+
+/** A scene, a sheet or an element of the notebook that a change would rewrite or take away. */
+@Serializable
+data class RevisionChange(val id: String, val title: String, val remove: Boolean = false, val fields: List<RevisionField> = emptyList())
+
+/** A change through the whole story (`pending`, `ready`, `failed`): nothing of it is written before the person applies it. */
+@Serializable
+data class Revision(
+    val id: String,
+    val request: String,
+    val status: String,
+    @SerialName("error_code") val errorCode: String? = null,
+    val summary: String = "",
+    /** How much of the story the agent has read. */
+    val done: Int = 0,
+    val total: Int = 0,
+    val changes: List<RevisionChange> = emptyList(),
+)
+
 @Serializable
 data class Notebook(
     val story: Story,
@@ -175,6 +197,7 @@ data class Notebook(
     val ideas: List<Idea> = emptyList(),
     /** Null in a copy kept from an older version. */
     val progress: Progress? = null,
+    val revision: Revision? = null,
 )
 
 /** What a write answers: the change to undo, and the row or story it made. */
@@ -183,4 +206,6 @@ data class Done(
     @SerialName("change_group") val changeGroup: String? = null,
     val id: String? = null,
     @SerialName("story_id") val storyId: String? = null,
+    /** Changes of a revision left alone, because what they change was edited since. */
+    val skipped: Int = 0,
 )

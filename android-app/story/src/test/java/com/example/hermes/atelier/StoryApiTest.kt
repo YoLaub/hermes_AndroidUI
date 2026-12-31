@@ -169,4 +169,26 @@ class StoryApiTest {
         val turn = api(202, """{"id":"t","author":"person","status":"pending","new":[1]}""").say("s1", "", null)
         assertNull(turn.advice)
     }
+
+    @Test fun `a change through the story is read, change by change`() = runTest {
+        val revision = api(200, recorded("revision.json")).notebook("s1").revision!!
+        assertEquals("ready", revision.status)
+        assertEquals("Retire l'enfant.", revision.request)
+        assertEquals(listOf(false, true, true, true), revision.changes.map { it.remove })
+        val who = revision.changes.first().fields.first { it.label == "Personnages" }
+        assertEquals("Alice, L'enfant" to "Alice", who.before to who.after)
+        assertEquals(5 to 5, revision.done to revision.total)
+    }
+
+    @Test fun `a change is asked, applied or sent again`() = runTest {
+        val answer = """{"id":"r1","request":"x","status":"pending","change_group":"g","skipped":1}"""
+        val api = api(200, answer)
+        assertEquals("pending", api.revise("s1", "Retire l'enfant.", "c1").status)
+        assertEquals(1, api.applyRevision("s1", "r1", listOf("c1", "c3")).skipped)
+        api.retryRevision("s1", "r1")
+        assertEquals(listOf("/api/story/stories/s1/revisions", "/api/story/stories/s1/revisions/r1",
+            "/api/story/stories/s1/revisions/r1/retry"), sent.map { it.url.encodedPath })
+        assertEquals("""{"text":"Retire l'enfant.","client_id":"c1"}""", body(sent[0]))
+        assertEquals("""{"apply":["c1","c3"]}""", body(sent[1]))
+    }
 }
