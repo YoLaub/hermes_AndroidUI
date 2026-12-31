@@ -54,7 +54,7 @@ namespace Atelier
         public bool fromAgent;
     }
 
-    /// <summary>À quoi ressemble un lieu ou un personnage, pour toutes ses scènes. kind : place ou character ; une case vide n'a pas été remplie.</summary>
+    /// <summary>À quoi ressemble un lieu ou un personnage, pour toutes ses scènes. kind : rules, place, character, enemy ou boss ; une case vide n'a pas été remplie.</summary>
     [Serializable]
     public class Sheet
     {
@@ -71,6 +71,32 @@ namespace Atelier
         public string weather;
         public string sounds;
         public string layout;    // plan du lieu
+        public string effect;    // ce que le lieu fait au joueur
+        // Les règles du jeu.
+        public string death;     // ce que coûte la mort
+        public string kept;
+        public string harder;
+        public string runs;      // ce qui change d'une partie à l'autre
+        public string win;
+        public string controls;
+        public string limits;    // ce que le héros peut, et ne fait jamais
+        public string crude;
+        public string pickups;
+        public string gauge;
+        public string replay;
+        public string messages;
+        // Un ennemi ou un boss (moves : voir plus bas).
+        public string look;
+        public string behaviour;
+        public string attacks;
+        public string hurt;
+        public string weak;
+        public string count;
+        public string dies;      // sa mort
+        public string lair;      // son lieu
+        public string phases;
+        public string arena;
+        public string finish;
         // Un personnage.
         public string body;      // corps et âge
         public string face;

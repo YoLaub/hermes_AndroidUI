@@ -79,7 +79,7 @@ class StoryApiTest {
         val proposed = book.proposals.single().sheet!!
         assertEquals(listOf("La gardienne"), proposed.names)
         assertEquals(listOf("body", "face", "outfit"), SheetKind.Character.boxes.map { it.key }.filter { it in proposed.boxes })
-        assertEquals(listOf(1 to 1, 0 to 2), SheetKind.entries.map { kind -> book.progress!!.sheets.getValue(kind.key).let { it.done to it.total } })
+        assertEquals(listOf(1 to 1, 0 to 2), listOf(SheetKind.Place, SheetKind.Character).map { kind -> book.progress!!.sheets.getValue(kind.key).let { it.done to it.total } })
         assertEquals("Alice", book.progress!!.sheetsLeft.first().name)
         assertEquals(listOf("La cave du phare", "En haut du phare"), book.namesLeft["place"])
         api.saveSheet("s1", place.copy(title = "La tour", names = listOf("Le phare"), boxes = mapOf("size" to "Haute")))
@@ -88,6 +88,13 @@ class StoryApiTest {
         assertEquals("PATCH" to "/api/story/stories/s1/sheets/${place.id}", sent[1].method to sent[1].url.encodedPath)
         assertEquals("POST", sent[2].method)
         assertTrue(body(sent[2]).startsWith("""{"kind":"place","title":"Le phare""""))
+    }
+
+    @Test fun `a sheet is turned into another kind`() = runTest {
+        val api = api(200, """{"change_group":"g","id":"f1"}""")
+        api.turnSheet("s1", "f1", "boss")
+        assertEquals("""{"kind":"boss"}""", body(sent.single()))
+        assertEquals("PATCH" to "/api/story/stories/s1/sheets/f1", sent.single().method to sent.single().url.encodedPath)
     }
 
     @Test fun `a notebook of an older relay has no sheet`() = runTest {

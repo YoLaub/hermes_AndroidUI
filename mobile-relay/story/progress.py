@@ -43,7 +43,8 @@ def progress_of(story: dict, entries: list, scenes: list, sheets: Iterable = ())
             "target": story["target"], "paths": len(links), "paths_closed": sum(end is not None for _, _, end in links),
             "reachable": len(_reached(links, {0})) if story["format"] == "game" and scenes else None, "left": left,
             "described": described, "to_describe": to_describe,
-            "sheets": {kind: _family(kind, needed) for kind in SHEET_KINDS} if story["format"] else {},
+            "sheets": {kind: found for kind in SHEET_KINDS
+                       if (found := _family(kind, needed))["total"] or kind in ("place", "character")} if story["format"] else {},
             "sheets_left": [{"kind": "sheet", "text": missing_words(item), "sheet_kind": item["kind"], "name": item["name"],
                              "sheet_id": item["sheet"]["id"] if item["sheet"] else None} for item in sheets_left]}
 

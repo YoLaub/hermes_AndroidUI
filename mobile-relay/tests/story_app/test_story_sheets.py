@@ -46,6 +46,10 @@ def story(service):
     return story
 
 
+def rules(service, story):
+    service.save_sheet(story, None, {"kind": "rules", "title": "Règles du jeu", "boxes": dict.fromkeys(needed_for("rules", "game"), "dit")})
+
+
 def sheets(service, story):
     return service.notebook(story)["sheets"]
 
@@ -64,8 +68,9 @@ def test_a_novel_needs_what_a_character_wants_and_hides():
 
 def test_only_what_comes_back_needs_a_sheet(service, story):
     """One scene describes well enough what is seen only there: twenty-one names must not make twenty-one sheets."""
+    rules(service, story)
     progress = service.notebook(story)["progress"]
-    assert progress["sheets"] == {"place": {"done": 0, "total": 1}, "character": {"done": 0, "total": 1}}
+    assert progress["sheets"] == {"rules": {"done": 1, "total": 1}, "place": {"done": 0, "total": 1}, "character": {"done": 0, "total": 1}}
     assert [(i["sheet_kind"], i["name"], i["sheet_id"]) for i in progress["sheets_left"]] == [("place", "Le phare", None), ("character", "Alice", None)]
     assert progress["sheets_left"][0]["text"] == "« Le phare », dans 2 scènes : pas encore de fiche."
 
@@ -82,7 +87,7 @@ def test_a_sheet_holds_every_name_it_has_in_the_scenes(service, story):
     assert (sheet["id"], sheet["title"], sheet["names"], sheet["boxes"]["face"], sheet["missing"]) == (
         made["id"], "Alice", ["La gardienne"], "Ridée", ["body", "outfit"])
     assert sheet["scenes"] == [scene["id"] for scene in service.notebook(story)["scenes"]]
-    left = service.notebook(story)["progress"]["sheets_left"][1]
+    left = service.notebook(story)["progress"]["sheets_left"][2]  # after the rules and the lighthouse
     assert left["text"] == "« Alice » : il manque le corps et l'âge et la tenue." and left["sheet_id"] == made["id"]
     service.save_sheet(story, made["id"], {"boxes": PERSON})
     assert service.notebook(story)["progress"]["sheets"]["character"] == {"done": 1, "total": 1}
@@ -149,7 +154,8 @@ def test_a_scene_does_not_describe_again_what_its_sheets_say(service, story):
 def test_once_the_scenes_are_described_the_line_speaks_of_the_sheets(service, story):
     for scene in service.notebook(story)["scenes"]:
         service.save_scene(story, scene["id"], dict.fromkeys(DETAILS, "dit"))
-    assert service.notebook(story)["progress"]["line"] == "Scènes décrites · 0 fiche sur 2"
+    assert service.notebook(story)["progress"]["line"] == "Scènes décrites · 0 fiche sur 3"
+    rules(service, story)
     service.save_sheet(story, None, {"kind": "place", "title": "Le phare", "boxes": PLACE})
     service.save_sheet(story, None, {"kind": "character", "title": "Alice", "boxes": PERSON})
     progress = service.notebook(story)["progress"]
@@ -214,10 +220,11 @@ def test_two_proposals_of_one_name_make_one_sheet(service, story, replies):
 
 def test_the_agent_is_told_the_sheets_left_those_of_the_next_scene_first(service, story, asked):
     service.save_sheet(story, None, {"kind": "place", "title": "Le phare", "boxes": {"size": "Haut"}})
+    rules(service, story)
     service.say(story, "suite", None)
-    assert asked[-1]["carnet"]["fiches"] == [{"kind": "place", "name": "Le phare", "size": "Haut"}]
+    assert asked[-1]["carnet"]["fiches"][0] == {"kind": "place", "name": "Le phare", "size": "Haut"}
     told = asked[-1]["avancement"]["fiches"]
-    assert (told["faites"], told["total"]) == (0, 2)
+    assert (told["faites"], told["total"]) == (1, 3)
     assert told["reste"][0] == {"kind": "place", "name": "Le phare", "manque": ["materials", "light", "traces"], "scenes": 2}
     assert told["reste"][1]["manque"] == ["body", "face", "outfit"]
     assert told["autres_noms"] == {"place": ["Le port"], "character": ["La gardienne", "Un rôdeur"]}
@@ -229,7 +236,9 @@ def finish(service, story, **boxes):
         service.save_scene(story, scene["id"], dict.fromkeys(DETAILS, "dit"))
     long = "un ciré jaune trop grand avec deux boutons perdus"
     service.save_sheet(story, None, {"kind": "place", "title": "Le phare", "boxes": dict.fromkeys(PLACE, long)})
-    return service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["La gardienne"], "boxes": {**dict.fromkeys(PERSON, long), **boxes}})["id"]
+    made = service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["La gardienne"], "boxes": {**dict.fromkeys(PERSON, long), **boxes}})
+    rules(service, story)
+    return made["id"]
 
 
 def told(asked):
@@ -357,6 +366,7 @@ def test_a_sheet_corrected_once_shows_in_all_its_scenes(service, story):
     alice = service.save_sheet(story, None, {"kind": "character", "title": "Alice", "names": ["La gardienne"], "boxes": PERSON})["id"]
     light = service.save_sheet(story, None, {"kind": "place", "title": "Le phare", "boxes": PLACE})["id"]
     service.save_sheet(story, light, {"boxes": {"size": "Trente mètres"}})
+    rules(service, story)
     made = files(service, story, "unity")
     text = made["Assets/Atelier/Resources/story.json"]
     data = json.loads(text)

@@ -118,6 +118,10 @@ class StoryApi(private val connection: Connection, transport: Interceptor? = nul
         else send("PATCH", "/stories/$storyId/sheets/${sheet.id}", Done.serializer(), fields)
     }
 
+    /** Character, enemy or boss: the relay keeps every box. */
+    suspend fun turnSheet(storyId: String, sheetId: String, kind: String): Done =
+        send("PATCH", "/stories/$storyId/sheets/$sheetId", Done.serializer(), body("kind" to kind))
+
     suspend fun removeSheet(storyId: String, sheetId: String): Done =
         send("DELETE", "/stories/$storyId/sheets/$sheetId", Done.serializer())
 
