@@ -1,0 +1,268 @@
+{
+ "story": {
+  "id": "4ed2d9f559ed470d96e2770d570caf4f",
+  "title": "Un phare",
+  "pitch": "un phare",
+  "state": "active",
+  "format": "game",
+  "mark": 0,
+  "target": null,
+  "created_at": "2026-12-31T11:39:31.241227+00:00",
+  "core_ready": false
+ },
+ "entries": [],
+ "scenes": [
+  {
+   "id": "2cae6bef9dd34b55acb466695f99f565",
+   "title": "La lampe",
+   "origin": "person",
+   "summary": "",
+   "place": "Le phare",
+   "wants": "Partir",
+   "changes": "Un siège vide",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice"
+   ],
+   "act": null,
+   "choices": [
+    {
+     "label": "Aller",
+     "to": "La cave"
+    }
+   ]
+  },
+  {
+   "id": "d18e0a6290d044a79d75006d1f7e2483",
+   "title": "La cave",
+   "origin": "person",
+   "summary": "",
+   "place": "Le phare",
+   "wants": "Partir",
+   "changes": "Un siège vide",
+   "sequence": "",
+   "notes": "",
+   "opening": "",
+   "trigger": "",
+   "shifts": "",
+   "mood": "",
+   "setting": "",
+   "play": "",
+   "outfits": "",
+   "props": "",
+   "weapons": "",
+   "sounds": "",
+   "who": [
+    "Alice",
+    "Le noyé"
+   ],
+   "act": null,
+   "choices": []
+  }
+ ],
+ "sheets": [
+  {
+   "id": "5c17ca638da24ae0adae117f6a5f539d",
+   "kind": "rules",
+   "title": "Règles du jeu",
+   "origin": "person",
+   "names": [],
+   "boxes": {
+    "death": "On repart"
+   },
+   "scenes": [],
+   "missing": [
+    "kept",
+    "harder",
+    "runs",
+    "win",
+    "controls",
+    "limits"
+   ]
+  },
+  {
+   "id": "8f22a1d214ba4fdf920fbae6d62f4e84",
+   "kind": "character",
+   "title": "Le noyé",
+   "origin": "person",
+   "names": [],
+   "boxes": {
+    "body": "Grand"
+   },
+   "scenes": [
+    "d18e0a6290d044a79d75006d1f7e2483"
+   ],
+   "missing": [
+    "face",
+    "outfit"
+   ]
+  }
+ ],
+ "names_left": {
+  "place": [
+   "Le phare"
+  ],
+  "character": [
+   "Alice"
+  ]
+ },
+ "progress": {
+  "stage": "plan",
+  "complete": true,
+  "line": "Plan complet · 0 scène sur 2 décrite",
+  "core": [
+   {
+    "name": "envie",
+    "text": "Qui veut quoi",
+    "known": false
+   },
+   {
+    "name": "obstacle",
+    "text": "Ce qui l'empêche",
+    "known": false
+   },
+   {
+    "name": "bascule",
+    "text": "Ce qui change",
+    "known": false
+   },
+   {
+    "name": "fin",
+    "text": "La fin",
+    "known": false
+   }
+  ],
+  "scenes": 2,
+  "target": null,
+  "paths": 1,
+  "paths_closed": 1,
+  "reachable": 2,
+  "left": [],
+  "described": 0,
+  "to_describe": [
+   {
+    "kind": "describe",
+    "text": "« La lampe » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "2cae6bef9dd34b55acb466695f99f565",
+    "to": null
+   },
+   {
+    "kind": "describe",
+    "text": "« La cave » : il manque ce qui se passe avant, ce qui déclenche la scène, ce qui change dans le décor, l'ambiance, le décor, ce que fait le joueur, les tenues, les objets et outils, les armes et les sons.",
+    "scene_id": "d18e0a6290d044a79d75006d1f7e2483",
+    "to": null
+   }
+  ],
+  "sheets": {
+   "rules": {
+    "done": 0,
+    "total": 1
+   },
+   "place": {
+    "done": 0,
+    "total": 1
+   },
+   "character": {
+    "done": 0,
+    "total": 1
+   }
+  },
+  "sheets_left": [
+   {
+    "kind": "sheet",
+    "text": "« Règles du jeu » : il manque ce qu'on garde, ce qui devient plus dur, ce qui change d'une partie à l'autre, comment on gagne, avec quoi on joue et ce que le héros ne fait jamais.",
+    "sheet_kind": "rules",
+    "name": "Règles du jeu",
+    "sheet_id": "5c17ca638da24ae0adae117f6a5f539d"
+   },
+   {
+    "kind": "sheet",
+    "text": "« Le phare », dans 2 scènes : pas encore de fiche.",
+    "sheet_kind": "place",
+    "name": "Le phare",
+    "sheet_id": null
+   },
+   {
+    "kind": "sheet",
+    "text": "« Alice », dans 2 scènes : pas encore de fiche.",
+    "sheet_kind": "character",
+    "name": "Alice",
+    "sheet_id": null
+   }
+  ]
+ },
+ "proposals": [
+  {
+   "id": "94174ecbb24d4f4bb16b1da426120478",
+   "turn_id": "4cf48e250eb44a92bcf081e9e840b470",
+   "kind": "character",
+   "title": "Le noyé",
+   "content": "Phases : Deux",
+   "scene": null,
+   "sheet": {
+    "kind": "boss",
+    "title": "Le noyé",
+    "names": [],
+    "boxes": {
+     "phases": "Deux"
+    },
+    "merged": [],
+    "sheet_id": "8f22a1d214ba4fdf920fbae6d62f4e84"
+   },
+   "before": {
+    "title": "Le noyé",
+    "content": "Corps et âge : Grand"
+   }
+  }
+ ],
+ "turns": [
+  {
+   "id": "ebe1ab4c91da4268b9bfcd0232042c74",
+   "author": "person",
+   "text": "x",
+   "status": "answered",
+   "error_code": null,
+   "question": "",
+   "noted_group": null,
+   "created_at": "2026-12-31T11:39:31.244414+00:00",
+   "leads": [],
+   "noted": [],
+   "noted_details": [],
+   "warnings": [],
+   "advice": null
+  },
+  {
+   "id": "4cf48e250eb44a92bcf081e9e840b470",
+   "author": "agent",
+   "text": "Oui.",
+   "status": "answered",
+   "error_code": null,
+   "question": "Et ?",
+   "noted_group": null,
+   "created_at": "2026-12-31T11:39:31.245923+00:00",
+   "leads": [],
+   "noted": [],
+   "noted_details": [],
+   "warnings": [],
+   "advice": null
+  }
+ ],
+ "ideas": [
+  {
+   "id": "29b151ba30ef418199d848c48508e436",
+   "text": "un phare",
+   "created_at": "2026-12-31T11:39:31.240575+00:00"
+  }
+ ]
+}

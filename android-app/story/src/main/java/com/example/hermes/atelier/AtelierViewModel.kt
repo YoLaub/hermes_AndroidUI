@@ -277,7 +277,7 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
     fun describe(title: String) = talkAbout("Décrivons la scène « $title ».")
 
     /** The next exchange is about how this place or character looks. */
-    fun describe(kind: SheetKind, name: String) = talkAbout(if (kind == SheetKind.Place) "Faisons la fiche du lieu « $name »." else "Faisons la fiche du personnage « $name ».")
+    fun describe(kind: SheetKind, name: String) = talkAbout(kind.talk(name))
 
     private fun talkAbout(message: String) = act {
         val id = book?.story?.id ?: return@act
@@ -325,6 +325,8 @@ class AtelierViewModel(app: Application) : AndroidViewModel(app) {
     fun removeScene(id: String) = change("Scène retirée.") { api, story -> api.removeScene(story, id).also { back() } }
 
     fun saveSheet(sheet: Sheet) = change("Fiche enregistrée.") { api, story -> api.saveSheet(story, sheet).also { back() } }
+
+    fun turnSheet(id: String, kind: SheetKind) = change("Fiche changée : ${kind.one}.") { api, story -> api.turnSheet(story, id, kind.key).also { back() } }
 
     fun removeSheet(id: String) = change("Fiche retirée.") { api, story -> api.removeSheet(story, id).also { back() } }
 

@@ -227,7 +227,8 @@ private fun ColumnScope.ProposeDetails(vm: AtelierViewModel, step: Step.Propose,
 
 @Composable
 private fun ColumnScope.ProposeSheet(vm: AtelierViewModel, step: Step.Propose, sheet: Sheet) {
-    val current = vm.book?.sheets?.firstOrNull { it.kind == sheet.kind && it.title == step.proposal.before?.title }
+    // Not by kind: a proposal may turn a character into an enemy or a boss. A place may bear the name of someone.
+    val current = vm.book?.sheets?.firstOrNull { (it.kind == "place") == (sheet.kind == "place") && it.title == step.proposal.before?.title }
     ProposeBoxes(vm, step, current?.title ?: sheet.title, SheetKind.of(sheet.kind).boxes.filter { !sheet.boxes[it.key].isNullOrBlank() }
         .map { Filled(it.key, it.label, it.hint, sheet.boxes.getValue(it.key), current?.boxes?.get(it.key)) }, sheet.names, sheet.merged)
 }
