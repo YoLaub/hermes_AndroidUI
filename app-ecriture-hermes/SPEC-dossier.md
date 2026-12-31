@@ -31,6 +31,18 @@ and 2 must make each of these questions impossible to miss.
 | Killing blows felt flat: the foe did not react | What does each press do, and what does the foe do in return? | key action, §4.3 |
 | Playing with a pad had been forgotten | What does one play with? | rules, §3 |
 
+Seen in later plays, added on 2026-12-31:
+
+| Seen while playing | Missing question | Where it goes now |
+|---|---|---|
+| The hero did things with bare hands that a person cannot do | What can the hero do, and what does the hero never do? | rules, §3 |
+| Someone was wanted who comes to help in a fight | Who helps, when, and within what limit? | ally, §3 |
+| Things to pick up, and someone to trade them with, had to be invented | What does one gather, and what is it exchanged for? | rules, §3 |
+| Those met behaved the same whatever had been done before | Which gauge changes how the world behaves? | rules, §3 |
+| Parts of the story differed by their colour only | What does the place do to the player? | place sheet, §3 |
+| Playing again brought nothing new to know | What is learnt only by starting again? | rules, §3 |
+| Text floating on the screen broke the setting | How does the game speak to the player? | rules, §3 |
+
 ## 2. Principle
 
 One story, one core; what is asked next and what is exported depend on the form (**Decided**).
@@ -51,16 +63,19 @@ Bold: needed for the sheet to count as done. The others are offered once, never 
 | Sheet | Boxes |
 |---|---|
 | Style | **medium** (photo, 3D, watercolour...), **palette**, **light**, grain and texture, what must never appear |
-| Place | **size**, **materials**, **light and colours**, **three things that tell what happened there** (and what is written on them, if anything), what is seen far away, weather, sounds, plan |
+| Place | **size**, **materials**, **light and colours**, **three things that tell what happened there** (and what is written on them, if anything), what is seen far away, weather, sounds, plan, what it does to the player (game) |
 | Character | **body and age**, **face**, **outfit**, way of moving, voice; for a novel: **what they want**, **what they hide**, way of speaking |
 | Crowd | **who they are**, **look**, **what they do alone**, **what they do when one comes near**, how many, sounds |
 | Object | **shape and size**, **material and state**, who uses it |
 | Enemy | **look**, **size against the player**, **way of moving**, **behaviour**, **attacks**, **how it reacts when hurt**, weak point, how many, how it dies (§4.3) |
 | Boss | boxes of an enemy, plus **its place**, **phases**, arena, how it is finished |
+| Ally | **look**, **what it does**, **when it comes**, **its limit**, how one calls it |
 | Weapon, power | **look**, **what leaves it**, **what it does where it hits**, sound, strength, where it is found |
-| Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won**, **what one plays with** (keyboard and mouse, pad, touch), how crude it may be |
+| Rules (one per game) | **what dying costs**, **what is kept**, **what gets harder and when**, **what changes from one run to the next**, **how it is won**, **what one plays with** (keyboard and mouse, pad, touch), **what the hero can and never does**, how crude it may be, what one gathers and exchanges, the gauge that changes the world, what is learnt only by starting again, how the game speaks to the player |
 | Voice of the telling (one per novel) | **who tells**, **tense**, **distance**, rhythm, what is forbidden |
 
+- Among those a scene names, one name has one sheet: character, enemy or boss. A character sheet can be turned into an enemy or a boss, and back; no box is lost.
+- Enemy and boss sheets are asked for once they exist, even when seen in one scene; the rules of a game are always asked for.
 - A sheet belongs to one story, like everything else. **It holds every name it goes by in the scenes** (« Alice », « La gardienne »): one name settled once serves all the scenes that use it, and those written later. Renaming a sheet keeps its old name among
   them. A name belongs to one sheet of its kind. The export gives ids.
 - A character or place already in the notebook is offered as the start of its sheet. Nothing is converted without the person.
@@ -172,7 +187,7 @@ Each one is used for real before the next.
 | Stage | Holds | Exit |
 |---|---|---|
 | 1. Sheets (coded 2026-12-29) | places and characters, and the opening of a scene (§4.1), for every form; scenes point to them | a sheet corrected once shows in all its scenes and in the export |
-| 2. Game | crowds, enemies, bosses, weapons, powers, rules, ways, key actions | the export of an invented game is given to a fresh session, which lists its questions: none is about a box of §3 or §4 |
+| 2. Game (first slice coded 2026-12-31: rules, enemies, bosses) | crowds, enemies, bosses, allies, weapons, powers, rules, ways, key actions | the export of an invented game is given to a fresh session, which lists its questions: none is about a box of §3 or §4 |
 | 3. Film and series | style, objects, shots, neutral prompts | three shots of the same character generated from the prompts alone, compared by the user |
 | 4. Illustrated book | new form, pages, picture prompts | an invented book of eight double pages exported whole |
 | 5. Novel and short story | voice of the telling, boxes of the scene | a chapter plan judged useful by the user, with no sentence of the text written by the agent |
