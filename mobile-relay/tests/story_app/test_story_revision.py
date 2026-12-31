@@ -182,3 +182,12 @@ def test_a_revision_cut_off_by_a_restart_can_be_sent_again(service, story, agent
     waiting.revise(story, "Retire l'enfant.", None)
     waiting.recover()
     assert book(service, story)["revision"]["error_code"] == "AGENT_INTERRUPTED"
+
+
+def test_a_sheet_that_changed_family_can_be_removed(service, story, agent):
+    sheet = book(service, story)["sheets"][0]["id"]
+    service.save_sheet(story, sheet, {"kind": "boss"})  # "body" stays, hidden: a boss has no such box
+    agent.sheets = {"L'enfant": {"action": "remove"}}
+    found = prepared(service, story)
+    assert found["status"] == "ready"
+    assert [f["label"] for f in found["changes"][0]["fields"]] == ["Apparence"]

@@ -181,7 +181,8 @@ def changes_of(answer: Answer, batch: list) -> list[dict]:
             continue
         title = f"Fiche « {sheet['title']} »"
         if item.action == "remove":
-            add("sheet", row, "remove", title, [_field(BOXES[sheet["kind"]][k], v, "") for k, v in sheet["boxes"].items()], {})
+            add("sheet", row, "remove", title, [_field(BOXES[sheet["kind"]][k], v, "") for k, v in sheet["boxes"].items()
+                                          if k in BOXES[sheet["kind"]]], {})  # the hidden ones of another family go unseen
             continue
         boxes = {k: v[:4000] for k, v in item.boxes.items() if k in BOXES[sheet["kind"]] and v != sheet["boxes"].get(k, "")}
         renamed = (item.title or "").strip()
